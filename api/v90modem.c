@@ -54,6 +54,30 @@ uint8_t v90m_g711_encode(int alaw, int16_t linear) { return pcm_encode(alaw != 0
 int16_t v90m_g711_decode(int alaw, uint8_t codeword) { return (int16_t)v90_octet_linear(alaw != 0, codeword); }
 
 /* ------------------------------------------------------------------ modem */
+/* the decision records (0.9.0, #23 stage 1): an engine's note (supnote_t)
+ * as the API read it at the end of a block, with the line as measured
+ * then and the host's link counts */
+#define DEC_Q 4
+typedef struct {
+    uint8_t  have, pad[3];
+    int32_t  peer_busy;
+    uint32_t i_sent, i_again, rej_sent, rej_got, bad, t401;
+} dec_link_t;
+typedef struct {
+    uint32_t seq;
+    uint8_t  rule, action, cause, mod;      /* SUPR_*, SUPA_*, CEV_*, V90M_CONN_* */
+    uint16_t to100;
+    uint8_t  b1, pad;
+    int32_t  rx_bps, tx_bps;
+    sup_meas_t meas;
+    dec_link_t link;
+} dec_rec_t;
+typedef char dec_check_names[((int)SUPA_GIVE_UP == (int)V90M_ACT_GIVE_UP && (int)SUPA_RENEG_SAME == (int)V90M_ACT_RENEG_SAME
+                              && SUP_EV_STEP == V90M_EVID_STEP && SUP_EV_B1_BAD == V90M_EVID_B1_BAD
+                              && SUP_EV_FRAMES == V90M_EVID_FRAMES && SUP_EV_HOST_SLIP == V90M_EVID_HOST_SLIP
+                              && CEV_B1 == (int)V90M_CAUSE_B1 && CEV_RATE_UP == (int)V90M_CAUSE_RATE_UP
+                              && CEV_FRAMES == (int)V90M_CAUSE_RX_FRAMES && SUP_NA == V90M_NA) ? 1 : -1];
+
 struct v90m {
     v90m_cfg cfg;
     uint8_t  owned;             /* from v90m_create: v90m_destroy frees it */
@@ -86,6 +110,14 @@ struct v90m {
         v90m_line_events n;     /* the reports taken */
     } line;
     sup_t    sup;               /* the link supervisor's measurements (0.9.0, #23 stage 1) */
+    struct {                    /* its decision records (v90m_get_decision) */
+        dec_rec_t q[DEC_Q];
+        uint8_t  head, n;       /* the oldest's slot; how many wait */
+        uint8_t  src;           /* the note last read (src_of), 0 none */
+        uint8_t  last;          /* its seq as last seen */
+        uint32_t seq;           /* decisions this call */
+        dec_link_t link;        /* the host's last v90m_link_report */
+    } dec;
     union { answer_t a; orig_t o; } u;     /* by cfg.role */
 };
 
@@ -100,7 +132,7 @@ struct v90m {
  * analogue modem; x2 and K56flex as their client, 0.8.0) */
 #define V90M_MOD_ORIG (V90M_MOD_ALL & ~V90M_MOD_HST)
 /* options valid in .options only (0.9.0: bits 16 and up being all taken, so one below them that no modulation uses) */
-#define V90M_OPTS_FIELD (V90M_OPT_NO_V8 | V90M_OPT_HST_FWD_FULL | V90M_OPT_HST_FULL_LEVEL)
+#define V90M_OPTS_FIELD (V90M_OPT_NO_V8 | V90M_OPT_HST_FWD_FULL | V90M_OPT_HST_FULL_LEVEL | V90M_OPT_DECISION_EVENTS)
 /* the option bits (bits 16 and up) */
 #define V90M_OPTS (V90M_OPT_V34_TX_CAP | V90M_OPT_K56_V2_ONLY | V90M_OPT_K56_V1 | V90M_OPT_NO_QC \
                    | V90M_OPT_NEG_EVENTS | V90M_OPT_X2_SERVER_RETRAIN | V90M_OPT_X2_ALAW | V90M_OPT_X2_UP31200 \
@@ -198,6 +230,12 @@ static unsigned modes_of(unsigned mods)
 /* every option is above the modulations' 16 bits: options join .modulations
  * there without touching a modulation */
 typedef char v90m_check_opts_high[(V90M_OPTS & 0xFFFFu) == 0 && (V90M_MOD_ALL & ~0xFFFFu) == 0 ? 1 : -1];
+/* the options in .options alone (0.9.0): below bit 16. The supervisor's
+ * (0x2000) is no modulation's either (in .modulations it is V90M_EINVAL),
+ * and clashes with no other option */
+typedef char v90m_check_opts_field[(V90M_OPTS_FIELD & ~0xFFFFu) == 0 && (V90M_OPT_DECISION_EVENTS & V90M_MOD_ALL) == 0
+                                   && (V90M_OPT_DECISION_EVENTS & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_DECISION_EVENTS))) == 0
+                                   ? 1 : -1];
 
 /* V.23's way, answer_cfg / orig_cfg .v23_opts (ANS_V23_OPT_*, the same
  * numbers as ORIG_V23_OPT_*): half duplex, turned round, and mode 1
@@ -560,16 +598,72 @@ static void after_orig(v90m_t *m) { after(m, 1); }
 
 /* The end of a block: when a callback destroyed the modem after sample i,
  * the rest of the block is silence and the modem is freed (when owned). */
+/* the note of the engine whose decisions count now, by the modulation of
+ * the connection (set at data mode, kept through its retrains: a retrain's
+ * decision is read after it began); *src says whose (0 none) */
+static const supnote_t *note_of(const v90m_t *m, uint8_t *src)
+{
+    if (ORIGINATING(m)) {
+        const orig_t *o = &m->u.o;
+        *src = (uint8_t)(64 + o->modulation);
+        switch (o->modulation) {
+        case ORIG_MOD_V34:    return &o->e.v34.dx.note;
+        case ORIG_MOD_V90: case ORIG_MOD_V92: return &o->e.v90.note;
+        case ORIG_MOD_V32BIS: return &o->e.leg.v32.note;
+        case ORIG_MOD_V22BIS: return &o->e.leg.v22.note;
+        default: break;
+        }
+    } else {
+        const answer_t *a = &m->u.a;
+        *src = (uint8_t)(1 + a->modulation);
+        switch (a->modulation) {
+        case ANS_MOD_V34:    return &a->v34.dx.note;
+        case ANS_MOD_V90:    return &a->p34.note;
+        case ANS_MOD_X2:     return &a->u.x2.note;
+        case ANS_MOD_V32BIS: return &a->u.v32.note;
+        case ANS_MOD_HST:    return &a->u.hst.note;
+        default: break;
+        }
+    }
+    *src = 0;
+    return NULL;
+}
+
+/* a new decision in the note of the engine in force: a record of it (the
+ * oldest dropped when four wait), and V90M_EV_DECISION. A note of none (an
+ * engine made afresh in a retrain) or another engine's is taken as seen */
+static void dec_check(v90m_t *m)
+{
+    uint8_t src;
+    const supnote_t *nt = note_of(m, &src);
+    dec_rec_t *r;
+    if (!nt) { m->dec.src = 0; return; }
+    if (src != m->dec.src || nt->seq == m->dec.last) { m->dec.src = src; m->dec.last = nt->seq; return; }
+    m->dec.last = nt->seq;
+    if (nt->rule == SUPR_NONE) return;
+    if (m->dec.n == DEC_Q) { m->dec.head = (uint8_t)((m->dec.head + 1) % DEC_Q); m->dec.n--; }
+    r = &m->dec.q[(m->dec.head + m->dec.n) % DEC_Q];
+    m->dec.n++;
+    r->seq = ++m->dec.seq;
+    r->rule = nt->rule; r->action = nt->action; r->cause = nt->cause; r->mod = (uint8_t)m->was_mod;
+    r->to100 = nt->to100; r->b1 = nt->evid;
+    r->tx_bps = m->was_tx; r->rx_bps = m->was_rx;
+    r->meas = m->sup.m;
+    r->link = m->dec.link;
+    if (m->cfg.options & V90M_OPT_DECISION_EVENTS) event(m, V90M_EV_DECISION);
+}
+
 static int block_end(v90m_t *m, size_t i, size_t n, uint8_t *tx8, int16_t *tx16)
 {
-    m->busy = 0;
     if (!m->dead) {
         if (m->was_connected && !m->was_ended && (m->sup.due += (uint32_t)i) >= SUP_TICK) {
             sup_measure(m, ORIGINATING(m), m->was_moving, m->sup.due);
             m->sup.due = 0;
         }
-        return V90M_OK;
+        dec_check(m);       /* (its events may destroy the modem: m->dead below) */
     }
+    m->busy = 0;
+    if (!m->dead) return V90M_OK;
     if (tx8) { if (n > i + 1) memset(tx8 + i + 1, m->cfg.alaw ? 0xD5 : 0xFF, n - i - 1); }
     else for (i++; i < n; i++) tx16[i] = 0;
     if (m->owned) free(m);
@@ -1364,6 +1458,83 @@ int v90m_get_echo(const v90m_t *m, v90m_echo *e, size_t size)
     memcpy(e, &t, n);
     if (size > n) memset((uint8_t *)e + n, 0, size - n);
     return (int)sizeof t;
+}
+
+int v90m_link_report(v90m_t *m, const v90m_link_counts *c)
+{
+    v90m_link_counts t;
+    dec_link_t *l;
+    if (!m || !c || c->size < sizeof t.size) return V90M_EINVAL;
+    memset(&t, 0, sizeof t);
+    memcpy(&t, c, c->size < sizeof t ? c->size : sizeof t);
+    l = &m->dec.link;
+    l->have = 1; l->peer_busy = t.peer_busy != 0;
+    l->i_sent = t.i_sent; l->i_again = t.i_again; l->rej_sent = t.rej_sent; l->rej_got = t.rej_got;
+    l->bad = t.bad; l->t401 = t.t401;
+    return V90M_OK;
+}
+
+static int na_or(int v, int scale) { return v == SUP_NA ? V90M_NA : v * scale; }
+
+int v90m_get_decision(v90m_t *m, v90m_decision *d, size_t size)
+{
+    v90m_decision t;
+    const dec_rec_t *r;
+    size_t k;
+    if (!m || !d || size < sizeof t.size) return V90M_EINVAL;
+    if (!m->dec.n) return V90M_ESTATE;
+    r = &m->dec.q[m->dec.head];
+    memset(&t, 0, sizeof t);
+    t.seq = r->seq; t.ms = r->meas.ms;
+    t.modulation = (v90m_conn)r->mod; t.cause = (v90m_cause)r->cause; t.action = (v90m_action)r->action;
+    t.rule = (v90m_rule)r->rule;
+    t.rx_bps = r->rx_bps; t.tx_bps = r->tx_bps; t.rx_bps_to = r->to100 * 100;
+    t.snr_db10 = na_or(r->meas.snr_db10, 1); t.avg_db10 = na_or(r->meas.avg_db10, 1);
+    t.margin_db10 = na_or(r->meas.margin_db10, 1); t.fit_bps = na_or(r->meas.fit_bps100, 100);
+    t.step_db10 = na_or(r->meas.step_db10, 1); t.best_db10 = na_or(r->meas.best_db10, 1);
+    t.level_db10 = na_or(r->meas.level_db10, 1); t.below_best_s = r->meas.below_best_s;
+    t.since_hole_ms = r->meas.since_hole_ms == SUP_NONE_MS ? -1 : r->meas.since_hole_ms;
+    t.evid = r->meas.evid | (r->b1 ? SUP_EV_B1_BAD : 0u);
+    t.echo_move = r->meas.echo_move;
+    if (r->link.have) {
+        t.link.size = sizeof t.link; t.link.peer_busy = r->link.peer_busy;
+        t.link.i_sent = r->link.i_sent; t.link.i_again = r->link.i_again;
+        t.link.rej_sent = r->link.rej_sent; t.link.rej_got = r->link.rej_got;
+        t.link.bad = r->link.bad; t.link.t401 = r->link.t401;
+    }
+    m->dec.head = (uint8_t)((m->dec.head + 1) % DEC_Q); m->dec.n--;
+    k = size < sizeof t ? size : sizeof t;
+    t.size = k;
+    memcpy(d, &t, k);
+    if (size > k) memset((uint8_t *)d + k, 0, size - k);
+    return (int)sizeof t;
+}
+
+const char *v90m_action_name(v90m_action a)
+{
+    static const char *const names[] = { "none", "coast", "repair", "reneg_same", "rate_down", "retrain", "rate_up", "give_up" };
+    return (unsigned)a < sizeof names / sizeof names[0] ? names[a] : "?";
+}
+
+typedef char dec_check_rules[(int)V90M_RULE_RESYNC == SUPR_RESYNC && (int)V90M_RULE_UP_REFUSED == SUPR_UP_REFUSED
+                              && (int)V90M_RULE_V90A_UP == SUPR_V90A_UP && (int)V90M_RULE_V32_GIVE_UP == SUPR_V32_GIVE_UP
+                              && (int)V90M_RULE_X2_DEAF == SUPR_X2_DEAF && (int)V90M_RULE_V22_LOST == SUPR_V22_LOST
+                              && (int)V90M_RULE_HST_ASK == SUPR_HST_ASK && SUPR_HST_ASK + 1 == SUPR_COUNT ? 1 : -1];
+
+const char *v90m_rule_name(v90m_rule rule)
+{
+    static const char *const names[] = {
+        "none", "b1_ours_step", "b1_far_retrain", "b1_fail", "dead", "slow_frames", "resync", "resync_bypass",
+        "resync_f19", "drop", "lost", "frames", "host_slip", "host_slip_bypass", "host_slip_refused",
+        "up_step", "far_restore", "up_refused",
+        "v90a_level", "v90a_collapse", "v90a_regrace", "v90a_spent", "v90a_noise", "v90a_up",
+        "v32_drop", "v32_up", "v32_retrain", "v32_give_up",
+        "x2_b1", "x2_frames", "x2_lost", "x2_deaf",
+        "v22_no_sync", "v22_no_answer", "v22_lost",
+        "hst_ask" };
+    typedef char rows[sizeof names / sizeof names[0] == SUPR_COUNT ? 1 : -1];
+    (void)sizeof(rows);
+    return (unsigned)rule < sizeof names / sizeof names[0] ? names[rule] : "?";
 }
 
 /* API-I1 (owner D-F3): every getter's struct, filled by the getter itself,
