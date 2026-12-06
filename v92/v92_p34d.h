@@ -119,6 +119,7 @@ enum {
                                tolerated (see put_data) */
 #define V92D_UP_EST 144    /* B1u symbols the caller's gain is measured on (within the
                                255 samples the training receiver keeps) */
+#define V92D_EQ_TAPS 9
 #define V92D_SBUF  (324 + 17 * (V92_DSN_LZ2 + V92_DSN_LP1 + V92_MAX_LC) + 72)  /* our CPd, bits */
 
 typedef struct {
@@ -141,6 +142,8 @@ typedef struct {
     int64_t    et_pw;               /* ... and the smoothed power of its two inputs */
     ecdly_t    ecd;                 /* what we sent; ecd.delay is the echo delay in use, given or measured */
     int32_t    base_q4;             /* data mode: the baseline under the caller's symbols, Q4 */
+    int16_t    up_eq_q14[V92D_EQ_TAPS];
+    int        up_equalized;
     int32_t    up_scale;            /* data mode: what the received samples are multiplied by
                                        before the decoder, Q14: 1 / the caller's gain over
                                        the design, measured on B1u; 0 = not yet (1) */
