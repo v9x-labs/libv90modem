@@ -112,8 +112,12 @@
 #define MNP_XID_K   8
 /* HST: the reversal policy, backlog and the far end's time on the forward
  * channel (`Reversal`, P1:416, P1:466, D14) [PUB] */
+#ifndef MNP_HST_BACKLOG
 #define MNP_HST_BACKLOG     64
+#endif
+#ifndef MNP_HST_FAR_MS
 #define MNP_HST_FAR_MS      2000
+#endif
 /* HST: an attention's hold on our LTs at most this long, the longest a
  * call goes without a far signal (spec "Retrain, watchdogs") [OURS] */
 #define MNP_HST_HOLD_MAX_MS 12000

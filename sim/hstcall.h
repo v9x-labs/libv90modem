@@ -356,6 +356,7 @@ typedef struct {
     int     ld_at_ms;      /* > 0: LD 255 then */
     int     drop_at_ms;    /* > 0: every carrier off then */
     int     rev_backlog;   /* > 0: asks for the forward channel above this backlog, octets */
+    int     rev_hold_ms;   /* the time it holds back before it asks (0: 2000) */
     int     force_rate_code, force_rate_at_ms, force_kind;   /* force_kind 0x20 or 0x30 */
     int     level_dbm0;    /* transmit level (0: -12) */
     /* for the later tasks */

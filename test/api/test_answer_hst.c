@@ -3043,7 +3043,7 @@ static void courier_take_ln(void)
     courier_take_run(450, 480, 3911u);
 }
 
-#define NCASES 49
+#define NCASES 55
 /* The program is built as several (make: api_test_answer_hst_<k>, from
  * this file with -DHST_PART=k), so that none runs much over 30 s on
  * x86-64 (the whole set took 187 s; the final review's m7). With no case
@@ -3084,6 +3084,63 @@ static int in_part(int c)
     }
 }
 #endif
+/* reversal policy under interactive load (the tuning of 2026-12): both
+ * ends write `pkt` octets every `every` ms for `secs` s (a ping each way),
+ * then drain. Counts the switches and whether all arrived intact */
+#ifndef HST_TEST_CALLER_HOLD
+#define HST_TEST_CALLER_HOLD 2000
+#endif
+static void rev_interactive(long pkt, long every, long secs, uint32_t seed)
+{
+    hstcall_cfg hc;
+    our_cfg oc = hst_ours();
+    long end_s = secs * 1000L, drained = -1;
+    hc_defaults(&hc);
+    hc.back_bps = 450; hc.rev_backlog = 64; hc.rev_hold_ms = HST_TEST_CALLER_HOLD;
+    our_init(&O, &oc);
+    line_init(0, seed);
+    cal_init_hst(&hc, 0, 0, seed);
+    rv_init();
+    run_start();
+    while (now_ms < end_s) {
+        run_ms(now_ms + every, NULL);
+        C.to_send += pkt; O.to_send += pkt;
+    }
+    while (now_ms < end_s + 600000L) {
+        run_ms(now_ms + 200, NULL);
+        if (drained < 0 && data_done()) drained = now_ms;
+        if (drained >= 0 || O.end_ms >= 0) break;
+    }
+    printf("rev_interactive pkt %ld every %ld ms, %ld s, caller hold %d, our backlog %d / hold %d: switches %d (%.1f a minute)\n",
+           pkt, every, secs, HST_TEST_CALLER_HOLD, (int)MNP_HST_BACKLOG, (int)MNP_HST_FAR_MS, (int)RV.n, RV.n * 60000.0 / (double)end_s);
+    printf("  data: %ld of %ld to the caller, %ld of %ld to us, %ld wrong; drained %ld ms after the load; end %ld\n",
+           C.r, O.to_send, O.r, C.to_send, C.bad + O.bad, drained < 0 ? -1L : drained - end_s, O.end_ms);
+}
+
+/* one-way bulk (the tuning's regression): `bytes` from us, nothing back,
+ * on the same policy: switches and the time to drain */
+static void rev_bulk(long bytes, int from_caller, uint32_t seed)
+{
+    hstcall_cfg hc;
+    our_cfg oc = hst_ours();
+    long drained = -1;
+    hc_defaults(&hc);
+    hc.back_bps = 450; hc.rev_backlog = 64; hc.rev_hold_ms = HST_TEST_CALLER_HOLD;
+    our_init(&O, &oc);
+    line_init(0, seed);
+    if (from_caller) cal_init_hst(&hc, bytes, 0, seed);
+    else cal_init_hst(&hc, 0, bytes, seed);
+    rv_init();
+    run_start();
+    while (now_ms < 900000L) {
+        run_ms(now_ms + 200, NULL);
+        if (drained < 0 && data_done()) drained = now_ms;
+        if (drained >= 0 || O.end_ms >= 0) break;
+    }
+    printf("rev_bulk %ld bytes from %s: switches %d, drained at %ld ms; got %ld of %ld, %ld wrong\n",
+           bytes, from_caller ? "the caller" : "us", (int)RV.n, drained, from_caller ? O.r : C.r, from_caller ? C.to_send : O.to_send, C.bad + O.bad);
+}
+
 static void run_case(int c)
 {
     switch (c) {
@@ -3139,6 +3196,12 @@ static void run_case(int c)
     case 47: rev_splice(); break;
     case 48: rc_lna_hold(); break;
     case 49: retrain_no_lna(); break;
+    case 50: rev_interactive(64, 3000, 120, 601u); break;
+    case 51: rev_interactive(128, 2000, 120, 601u); break;
+    case 52: rev_interactive(256, 3000, 120, 601u); break;
+    case 53: rev_interactive(64, 1000, 120, 601u); break;
+    case 54: rev_bulk(16384, 0, 611u); break;
+    case 55: rev_bulk(16384, 1, 613u); break;
     default: break;
     }
 }

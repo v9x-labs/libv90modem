@@ -1251,7 +1251,7 @@ static void every_ms(hstcall_t *c)
         }
     }
     if (c->linked && c->cfg.rev_backlog > 0 && c->phase == HC_BACK && c->ln_pend < 0
-        && hstcall_backlog(c) > c->cfg.rev_backlog && c->ms - c->t_switch >= 2000) {
+        && hstcall_backlog(c) > c->cfg.rev_backlog && c->ms - c->t_switch >= (c->cfg.rev_hold_ms > 0 ? c->cfg.rev_hold_ms : 2000)) {
         c->ln_pend = 0x10 | c->fwd_code;
         mnppeer_send_ln(m, c->ln_pend);
     }
