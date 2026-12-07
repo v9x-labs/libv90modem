@@ -4,6 +4,7 @@
 #include "clock.h"
 #include "v90_pcm.h"
 #include "fixmath.h"
+#include "v92_mod.h"
 
 #define MS(ms) ((int32_t)(ms) * 8)
 
@@ -157,6 +158,7 @@ static void upstream_start(v92d_t *p, int32_t m)
     if (p->dsn_state != 2 || v92_dec_init(&p->dec, &p->cpd.map, put_data, p) != 0) { fail(p, V92D_ERR_B1); return; }
     v92_dec_any_start(&p->dec);
     p->base_q4 = 0; p->up_scale = 0;
+    p->up_equalized = 0;
     p->m_b1u = m;
     p->data_k = m + p->dsn.dly;
     p->b1_left = (int32_t)V92_B1U_FRAMES * p->cpd.map.K; p->b1_bad = p->b1_bad_tail = 0;
@@ -241,6 +243,126 @@ static int32_t up_in(const v92d_t *p, int32_t s)
     return (s * p->up_scale + 8192) >> 14;
 }
 
+/* Cancel residual intersymbol interference left by the caller's data-mode
+ * filters. The delayed taps span 1.375 to 2.25 ms, around the delayed copy
+ * observed on the A-law link. Tap zero also allows a small gain correction. */
+static const uint8_t eq_lag[V92D_EQ_TAPS] = {0, 11, 12, 13, 14, 15, 16, 17, 18};
+enum {
+    EQ_HISTORY = 18,       /* all taps have B1u inputs from this symbol on */
+    EQ_TRAIN_END = 84,     /* seven whole frames; keep five for validation */
+    EQ_WEIGHT_KNEE = 160,  /* linear PCM units; limit influence of outliers */
+    EQ_COST_CLIP = 200,    /* linear PCM units, before squaring */
+    EQ_ONE = 16384,
+    EQ_TAP_LIMIT = EQ_ONE / 8
+};
+
+static int32_t eq_sample(const v92_trn_t *trn, int32_t k, int available, const int16_t *coef)
+{
+    int32_t correction = 0;
+    int j;
+    for (j = 0; j < V92D_EQ_TAPS && eq_lag[j] <= available; ++j)
+        correction += (int32_t)coef[j] * v92_trn_sample(trn, k - eq_lag[j]);
+    return (correction + EQ_ONE / 2) >> 14;
+}
+
+static int32_t up_sample(const v92d_t *p, int32_t k, int16_t raw)
+{
+    if (!p->up_equalized) return up_in(p, raw);
+    return raw + eq_sample(&p->trn, k, k - (p->m_b1u + p->dsn.dly), p->up_eq_q14);
+}
+
+static int32_t eq_error(const v92_map_t *map, int i, int ki, int32_t sample)
+{
+    int eta, lc = v92_lc(map, i);
+    int paired = i % V92_TFRAME == V92_TFRAME - 1;
+    int period = paired ? 2 * map->M[i] : map->M[i];
+    int residue = paired ? 2 * ki : ki;
+    int first = -lc + (residue + lc) % period;
+    int32_t best = INT32_MAX, error = 0;
+
+    /* The final symbol of each trellis frame has both parities in its
+     * modulus class. Start one period earlier to keep its odd member
+     * when the even one falls just outside the constellation. */
+    for (eta = first - (paired ? period : 0); eta < lc; eta += period) {
+        int j;
+        for (j = eta; j <= eta + paired && j < lc; j++) {
+            int32_t diff, magnitude;
+            if (j < -lc) continue;
+            diff = v92_point(map, i, j) - sample;
+            magnitude = diff < 0 ? -diff : diff;
+            if (magnitude < best) { error = diff; best = magnitude; }
+        }
+    }
+    return error;
+}
+
+/* Reassign the nearest point in each known class, then fit the residual.
+ * Weighted normal equations and a diagonal penalty keep an occasional
+ * bad assignment from dominating the fit. Coordinate sweeps bound the
+ * work and coefficients without floating point. */
+static int eq_fit(v92d_t *p, int32_t k0)
+{
+    const v92_map_t *map = &p->cpd.map;
+    v92_mod_t mod;
+    v90_scr_t scr;
+    uint8_t bits[V92_MAX_K];
+    uint8_t ki[V92D_UP_EST];
+    int16_t coef[V92D_EQ_TAPS] = {0};
+    int i, j, k, pass, sweep;
+    int32_t before = 0, after = 0;
+    if (v92_mod_init(&mod, map->M, map->K) != 0) return 0;
+    v90_scr_init(&scr);
+    for (i = 0; i < V92D_UP_EST; i += V92_DFRAME) {
+        memset(bits, 1, map->K);
+        v90_scramble_gpa_bits(&scr, bits, map->K);
+        v92_mod_encode(&mod, bits, ki + i);
+    }
+    for (pass = 0; pass < 3; ++pass) {
+        int64_t cov[V92D_EQ_TAPS][V92D_EQ_TAPS] = {{0}};
+        int64_t rhs[V92D_EQ_TAPS] = {0};
+        for (i = EQ_HISTORY; i < EQ_TRAIN_END; ++i) {
+            int32_t hist[V92D_EQ_TAPS];
+            int32_t correction = eq_sample(&p->trn, k0 + i, i, coef);
+            int32_t raw = v92_trn_sample(&p->trn, k0 + i);
+            int32_t err = eq_error(map, i % V92_DFRAME, ki[i], raw + correction);
+            int32_t mag = err < 0 ? -err : err;
+            int32_t weight = mag > EQ_WEIGHT_KNEE ? (EQ_WEIGHT_KNEE * 256) / mag : 256;
+            for (j = 0; j < V92D_EQ_TAPS; ++j)
+                hist[j] = v92_trn_sample(&p->trn, k0 + i - eq_lag[j]);
+            for (j = 0; j < V92D_EQ_TAPS; ++j) {
+                int64_t weighted = (int64_t)hist[j] * weight;
+                rhs[j] += weighted * (err + correction) * EQ_ONE;
+                for (k = 0; k < V92D_EQ_TAPS; ++k) cov[j][k] += weighted * hist[k];
+            }
+        }
+        if (cov[0][0] == 0) return 0;
+        for (j = 0; j < V92D_EQ_TAPS; ++j) cov[j][j] += 1 + cov[0][0] / 128;
+        for (sweep = 0; sweep < 6; ++sweep) {
+            for (j = 0; j < V92D_EQ_TAPS; ++j) {
+                int64_t value = rhs[j];
+                for (k = 0; k < V92D_EQ_TAPS; ++k)
+                    if (k != j) value -= cov[j][k] * coef[k];
+                value /= cov[j][j];
+                if (value < -EQ_TAP_LIMIT) value = -EQ_TAP_LIMIT;
+                if (value > EQ_TAP_LIMIT) value = EQ_TAP_LIMIT;
+                coef[j] = (int16_t)value;
+            }
+        }
+    }
+    /* Do not let a fit to the first frames choose itself. Require a
+     * substantial improvement on the next frames before rewinding. */
+    for (i = EQ_TRAIN_END; i < V92D_UP_EST; ++i) {
+        int32_t raw = v92_trn_sample(&p->trn, k0 + i);
+        int32_t a = eq_error(map, i % V92_DFRAME, ki[i], raw);
+        int32_t b = eq_error(map, i % V92_DFRAME, ki[i], raw + eq_sample(&p->trn, k0 + i, i, coef));
+        before += a > EQ_COST_CLIP || a < -EQ_COST_CLIP ? EQ_COST_CLIP * EQ_COST_CLIP : a * a;
+        after += b > EQ_COST_CLIP || b < -EQ_COST_CLIP ? EQ_COST_CLIP * EQ_COST_CLIP : b * b;
+    }
+    if (3 * after >= before) return 0;
+    memcpy(p->up_eq_q14, coef, sizeof coef);
+    return 1;
+}
+
 /* of every step-th of the V92D_UP_EST samples from k (data frame interval
  * 0), the number within a quarter of the spacing of the nearest point once
  * multiplied by c (Q14, at most 65535) */
@@ -315,6 +437,19 @@ static void up_measure(v92d_t *p, int32_t k0)
 
     p->up_scale = UP_UNITY;
     if (p->trn.k - k0 > 255 || p->dsn.i <= 0) return;     /* (cannot happen) */
+    /* The fit has been validated only for 24 kbit/s companded A-law starts
+     * after the caller's extra lead frame. Leave other starts on the
+     * existing gain estimator. */
+    if (!p->in_reneg && p->cfg.alaw && !p->cfg.rx_linear &&
+        p->up_rate == 24000 && p->b1_leads && eq_fit(p, k0)) {
+        if (v92_dec_init(&p->dec, &p->cpd.map, put_data, p) != 0) { fail(p, V92D_ERR_B1); return; }
+        v92_dec_any_start(&p->dec);
+        p->up_equalized = 1;
+        p->data_k = k0;
+        p->base_q4 = 0;
+        p->b1_left = (int32_t)V92_B1U_FRAMES * p->cpd.map.K; p->b1_bad = p->b1_bad_tail = 0;
+        return;
+    }
     /* E[u^2] of the design's trial, linear^2 */
     c = v92d_up_scale(&p->cpd.map, &p->trn, k0,
                       (uint32_t)(((uint64_t)p->dsn.usum << 14) / (uint32_t)p->dsn.i));
@@ -766,7 +901,7 @@ static void ru_heard(v92d_t *p)
          * heard, has moved the baseline since by up to some 125) */
         for (j = 0; j < sizeof y / sizeof y[0]; j++) {
             int32_t k = p->data_k - 1 - (int32_t)j;
-            y[j] = up_in(p, v92_trn_sample(&p->trn, k)) - p->trn.sb[k & 255];
+            y[j] = up_sample(p, k, v92_trn_sample(&p->trn, k)) - p->trn.sb[k & 255];
         }
         if (n > 0) v92_dec_flush_before(&p->dec, n + V92_DFRAME, y);
     }
@@ -1229,7 +1364,7 @@ uint8_t v92d_tick(v92d_t *p, int16_t rxs)
              * tick until it is back, so no tick carries the lot. (Some
              * 150 ticks, inside B1u: no Ru can come then, so ru_heard
              * never reads behind a decoder that is catching up) */
-            if (p->up_scale && p->up_scale != UP_UNITY && n++ == 2) break;
+            if ((p->up_equalized || (p->up_scale && p->up_scale != UP_UNITY)) && n++ == 2) break;
 #ifdef P34D_TRACE
             v92d_trace_data(p, v92_trn_sample(&p->trn, p->data_k));
 #endif
@@ -1250,13 +1385,16 @@ uint8_t v92d_tick(v92d_t *p, int16_t rxs)
                  * (trn.sb is free in data mode: v92_trn_resume fills it
                  * again before the training receiver reads it) */
                 p->trn.sb[p->data_k & 255] = (int16_t)(p->base_q4 >> 4);
-                y = up_in(p, v92_trn_sample(&p->trn, p->data_k++)) - (p->base_q4 >> 4);
+                y = up_sample(p, p->data_k, v92_trn_sample(&p->trn, p->data_k)) - (p->base_q4 >> 4);
+                p->data_k++;
                 v92_dec_put(&p->dec, y, &tent);
                 i = p->dec.i_in == 0 ? V92_DFRAME - 1 : p->dec.i_in - 1;    /* the interval of tent */
                 eta = v92_slice(p->dec.map, i, tent);
                 row = row_of(p->dec.map, i);
                 q = q_at(p, tent);
-                p->base_q4 += base_step(p, y - tent, tent, row, eta, q);
+                /* The fit uses raw levels. Do not chase the remaining
+                 * decision errors with a second, moving correction. */
+                if (!p->up_equalized) p->base_q4 += base_step(p, y - tent, tent, row, eta, q);
                 if (p->state == V92D_DATA && p->rx_ready) { on_watch(p, y - tent, tent, row, eta); dn_watch(p, y - tent, q); }
                 if (p->base_q4 > BASE_MAX_Q4) p->base_q4 = BASE_MAX_Q4;
                 if (p->base_q4 < -BASE_MAX_Q4) p->base_q4 = -BASE_MAX_Q4;
