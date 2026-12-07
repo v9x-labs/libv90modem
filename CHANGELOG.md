@@ -185,6 +185,12 @@ data mode, and what the Courier sent upstream stuck at one frame.
   whether 100 ms is enough for it, and what it does once it has the LNA, the
   bench has to show.
 
+V.92 answering: recover PCM upstream on some companded A-law links with
+residual intersymbol interference. At 24 kbit/s, after the caller's extra
+lead frame, the receiver can estimate a short equaliser from B1u and use
+it only if it improves the fit on separate B1u symbols. The normal B1u
+check still decides whether training succeeded.
+
 
 Found on the bench with a USR Courier calling a v90d port in HST mode: it
 sends V.8 CM, and an HST-only answerer found nothing in common and hung up

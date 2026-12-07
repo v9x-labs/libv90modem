@@ -46,6 +46,7 @@ typedef struct {
     int b1u_lead, z2_dead, conv_start, ja_no_ones, ntrn1, jd_wait;      /* the caller's ways, see ../sim/v92a.h */
     int drop_cpd;               /* the caller misses its first so many CPds */
     int b1u_zero_frame, b1u_zero_reneg;
+    int b1u_isi;                /* delayed upstream copy, in units of 1/1024 */
     int no_suvu;                /* in a rate renegotiation the caller sends no SUVu */
     int no_ack;                 /* ... it never sets the acknowledge bit */
     int burst_ms[2]; double burst;          /* the line's noise rises to burst at burst_ms, and is
@@ -82,6 +83,7 @@ static void run(const scen_t *s, out_t *o)
     v92d_cfg dc; v92a_cfg ac; v92chan_cfg cc;
     uint8_t oct = v90_pcm_octet(s->alaw, 0, 1), idle = oct;
     int16_t rx = 0;
+    int16_t rx_history[16] = {0};
     int i, k, a_starts = 0, d_rx = 0, cpd_run = 0, cpd_more = 0;
     v90tx_sig_t psig = V90TX_SILENCE, qsig = V90TX_NONE;
     int nseq = 0;
@@ -168,6 +170,16 @@ static void run(const scen_t *s, out_t *o)
         if (s->mute_ms && ms >= s->mute_ms) valid = 0;
         if (s->ru_ms && ms >= s->ru_ms) valid = 0;
         rx = v92chan_tick(&ch, oct, valid, amp, frac);
+        if (s->b1u_isi) {
+            int16_t delayed = rx_history[(i + 16 - 14) % 16];
+            int32_t impaired = rx - delayed * s->b1u_isi / 1024;
+            rx_history[i & 15] = rx;
+            if (d.b1_leads > 0) {
+                if (impaired > INT16_MAX) impaired = INT16_MAX;
+                if (impaired < INT16_MIN) impaired = INT16_MIN;
+                rx = (int16_t)impaired;
+            }
+        }
         if (s->ru_ms && ms >= s->ru_ms) rx = (int16_t)(rx + ((i / 3) % 2 ? -s->ru_amp : s->ru_amp));
         if (s->dead_ms && ms >= s->dead_ms) rx = 0;
         for (k = 0; k < 2; k++) if (ev && s->burst_ms[k] && ms == s->burst_ms[k]) ch.cfg.noise = s->burst;
@@ -667,6 +679,21 @@ int main(int argc, char **argv)
         s.b1u_lead = 1;
         run(&s, &o); report(&s, &o); check_good(&s, &o);
         CHECK_EQ_I(d.b1_leads, 1);
+
+        /* The delayed upstream copy starts after the lead frame, as the
+         * caller switches from training to its negotiated data filters. */
+        base(&s, "27i a delayed upstream copy during B1u and data", 1, 0, 3, 0);
+        s.max_up = 24000;
+        s.b1u_lead = 1;
+        s.echo = 0;
+        s.b1u_isi = 90;
+        run(&s, &o); report(&s, &o); check_good(&s, &o);
+        CHECK_EQ_I(d.b1_leads, 1);
+
+        base(&s, "27j a clean A-law start at 24000 with a lead", 1, 0, 3, 0);
+        s.max_up = 24000;
+        s.b1u_lead = 1;
+        run(&s, &o); report(&s, &o); check_good(&s, &o);
 
         base(&s, "27a B1u errors in the last startup frame allowed", 1, 0, 3, 0);
         s.b1u_zero_frame = 3;
