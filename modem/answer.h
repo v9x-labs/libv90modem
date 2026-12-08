@@ -209,6 +209,11 @@ typedef enum {
 /* ... and HST at the configured level (V90M_OPT_HST_FULL_LEVEL); without
  * it, every HST signal of ours 6 dB under it (ans_hst.c hst_level) */
 #define ANS_OPT_HST_FULL_LEVEL 0x04u
+/* ... and V.32bis's start-up, in the same byte, after HST's two (a byte of its own would make
+ * answer_cfg, answer_t and v90m_mem_size() 8 octets larger): V.32terbo
+ * offered (V90M_MOD_V32TERBO, issue #42), with V8_MOD_V32. The V.32bis
+ * engine is told (ans_start_v32); no behaviour yet */
+#define ANS_V8_OPT_V32TERBO 0x08u
 /* with ANS_MODE_HST and ANS_MODE_HST_LINKED: HST started through the V.42
  * XID on a V.22bis call (V90M_OPT_HST_XID; ans_hst.c ans_start_hst_xid) */
 #define ANS_MODE_HST_XID 0x10000000u

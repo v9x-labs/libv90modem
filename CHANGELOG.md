@@ -660,6 +660,18 @@ our answerer until it retrained. Simulation and our own pair only.
   `orig_t`, whose unions have larger members, and so `v90m_mem_size()`,
   do not (both measured).
 
+V.32terbo (issue #42), work in progress, phase 0: no behaviour yet.
+- `V90M_MOD_V32TERBO` (0x1000), either role, off by default, EXPERIMENTAL:
+  V.32bis's two further rates, 16800 and 19200 bit/s. Only with
+  `V90M_MOD_V32BIS` (without it: `V90M_ENOTSUP`, as V.92 without V.90). It
+  is accepted and carried to the engines (`ANS_V8_OPT_V32TERBO`, in the
+  byte `v8_opts` so that `answer_cfg` keeps its size; `ORIG_OPT_V32TERBO`),
+  which do nothing with it yet: a call is what it is without it. The
+  modulation it will report stays `V90M_CONN_V32BIS`, the rates in `tx_bps`
+  and `rx_bps`. `0x1000` in `modulations` was `V90M_EINVAL` and is the flag
+  now; `0x2000` is the next free bit. No struct size moves, `v90m_mem_size()`
+  included (measured).
+
 ## 0.8.2 (2026-12-03)
 
 A pre-release patch: 0.8.1 plus this one change, nothing else from the

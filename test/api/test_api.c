@@ -25,7 +25,7 @@ static uint32_t fnv(uint32_t h, const void *p, size_t n)
 /* ---- configuration and memory ---- */
 static void test_cfg(void)
 {
-    v90m_cfg c; v90m_t *m; int err = 99;
+    v90m_cfg c; v90m_t *m; int err = 99, terbo_role;
     static uint8_t buf[1 << 20] __attribute__((aligned(16)));
 
     /* the version: the library's string, the header's numbers, and the two agree */
@@ -178,7 +178,37 @@ static void test_cfg(void)
     err = 99; m = v90m_create(&c, &err);
     CHECK(m != NULL); CHECK_EQ_I(err, V90M_OK);
     v90m_destroy(m);
-    c.role = V90M_ROLE_ANSWER; c.modulations = 0x1000;
+    /* V.32terbo (issue #42, EXPERIMENTAL): either role, only with V.32bis (alone, or
+     * with others but not it: V90M_ENOTSUP, as V.92 without V.90), not in the
+     * defaults. Plumbing only so far: the modem answers and calls as without it */
+    CHECK_EQ_I(V90M_MOD_V32TERBO, 0x1000);
+    v90m_cfg_default(&c);
+    CHECK(!(c.modulations & V90M_MOD_V32TERBO));
+    c.role = V90M_ROLE_ORIGINATE; v90m_cfg_default(&c);
+    CHECK(!(c.modulations & V90M_MOD_V32TERBO));
+    for (terbo_role = 0; terbo_role < 2; terbo_role++) {
+        v90m_cfg_default(&c); c.role = terbo_role ? V90M_ROLE_ORIGINATE : V90M_ROLE_ANSWER;
+        c.modulations = V90M_MOD_V32TERBO;                                  /* alone */
+        err = 99; m = v90m_create(&c, &err);
+        CHECK(m == NULL); CHECK_EQ_I(err, V90M_ENOTSUP);
+        c.modulations = V90M_MOD_V32TERBO | V90M_MOD_V22 | V90M_MOD_V34;    /* without V.32bis */
+        err = 99; m = v90m_create(&c, &err);
+        CHECK(m == NULL); CHECK_EQ_I(err, V90M_ENOTSUP);
+        c.modulations = V90M_MOD_V32TERBO | V90M_MOD_V32BIS;
+        err = 99; m = v90m_create(&c, &err);
+        CHECK(m != NULL); CHECK_EQ_I(err, V90M_OK);
+        c.modulations = V90M_MOD_V32TERBO | V90M_MOD_V22;                   /* v90m_reset takes the same rule */
+        CHECK_EQ_I(v90m_reset(m, &c), V90M_ENOTSUP);
+        c.modulations = V90M_MOD_V32TERBO | V90M_MOD_V32BIS | V90M_MOD_V22;
+        CHECK_EQ_I(v90m_reset(m, &c), V90M_OK);
+        v90m_destroy(m);
+        v90m_cfg_default(&c); c.role = terbo_role ? V90M_ROLE_ORIGINATE : V90M_ROLE_ANSWER;
+        c.modulations |= V90M_MOD_V32TERBO;                                 /* the defaults and it */
+        err = 99; m = v90m_create(&c, &err);
+        CHECK(m != NULL); CHECK_EQ_I(err, V90M_OK);
+        v90m_destroy(m);
+    }
+    c.role = V90M_ROLE_ANSWER; c.modulations = 0x2000;                  /* the next free bit: still invalid */
     m = v90m_create(&c, &err);
     CHECK(m == NULL); CHECK_EQ_I(err, V90M_EINVAL);
     c.role = V90M_ROLE_ANSWER; c.modulations = 0x8000;
@@ -304,7 +334,7 @@ static void test_errors(void)
         bad = c; bad.max_down_bps = -1;    CHECK(v90m_create(&bad, &err) == NULL); CHECK_EQ_I(err, V90M_EINVAL);
         bad = c; bad.max_up_bps = -1;      CHECK(v90m_create(&bad, &err) == NULL); CHECK_EQ_I(err, V90M_EINVAL);
         bad = c; bad.echo_delay = -2;      CHECK(v90m_create(&bad, &err) == NULL); CHECK_EQ_I(err, V90M_EINVAL);
-        bad = c; bad.modulations |= 0x1000; CHECK(v90m_create(&bad, &err) == NULL); CHECK_EQ_I(err, V90M_EINVAL);   /* 0x100 is x2, 0x200 K56flex, 0x400 HST, 0x800 V.23 now */
+        bad = c; bad.modulations |= 0x2000; CHECK(v90m_create(&bad, &err) == NULL); CHECK_EQ_I(err, V90M_EINVAL);   /* 0x100 is x2, 0x200 K56flex, 0x400 HST, 0x800 V.23, 0x1000 V.32terbo now */
         /* V90M_OPT_NO_V8 (0.9.0): an option of the options field alone, both roles (calling: ignored) */
         CHECK_EQ_I(V90M_OPT_NO_V8, 0x8000);
         bad = c; bad.options = V90M_OPT_NO_V8; m = v90m_create(&bad, &err); CHECK(m != NULL); CHECK_EQ_I(err, V90M_OK); v90m_destroy(m);
@@ -333,10 +363,10 @@ static void test_errors(void)
          * NEG_EVENTS, 0x400000 to 0x10000000 0.8.0's x2 and K56flex options
          * (0x10000000 V90M_OPT_K56_58_60), 0x20000000 and 0x40000000 V.23's,
          * 0x80000000 V90M_OPT_V34_NO_3429 (0.8.0 F19): every bit from 16 up is
-         * an option; 0x1000 to 0x8000, above the modulations, are nothing */
+         * an option; 0x2000 to 0x8000, above the modulations, are nothing */
         CHECK_EQ_I(V90M_OPT_HST_XID, 0x80000);
         CHECK_EQ_I(V90M_OPT_V34_NO_3429, 0x80000000u);
-        bad = c; bad.modulations |= 0x1000u; CHECK(v90m_create(&bad, &err) == NULL); CHECK_EQ_I(err, V90M_EINVAL);
+        bad = c; bad.modulations |= 0x2000u; CHECK(v90m_create(&bad, &err) == NULL); CHECK_EQ_I(err, V90M_EINVAL);
         bad = c; bad.modulations |= 0x8000u; CHECK(v90m_create(&bad, &err) == NULL); CHECK_EQ_I(err, V90M_EINVAL);
         bad = c; bad.modulations |= V90M_OPT_V34_NO_3429; m = v90m_create(&bad, &err); CHECK(m != NULL); CHECK_EQ_I(err, V90M_OK); v90m_destroy(m);
         /* V90M_OPT_K56_ALAW (0.8.0, spec K7): taken by an A-law answerer */
