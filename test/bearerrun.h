@@ -15,13 +15,16 @@ static const br_mod_t BR_MODS[] = {
     { "V.22bis", V90M_MOD_V22, V90M_CONN_V22BIS },
     { "V.34", V90M_MOD_V34 | V90M_MOD_V22, V90M_CONN_V34 },
     { "V.90", V90M_MOD_V90 | V90M_MOD_V34, V90M_CONN_V90 },
+    /* by name only (br_mod): test_bearer and ber_long run the four above */
+    { "V.32terbo", V90M_MOD_V32BIS | V90M_MOD_V32TERBO, V90M_CONN_V32BIS },
 };
 #define BR_NMODS 4
+#define BR_NMODS_ALL 5
 
 static inline const br_mod_t *br_mod(const char *name)
 {
     int i;
-    for (i = 0; i < BR_NMODS; i++) if (!strcmp(BR_MODS[i].name, name) || !strcmp(BR_MODS[i].name + 2, name)) return &BR_MODS[i];
+    for (i = 0; i < BR_NMODS_ALL; i++) if (!strcmp(BR_MODS[i].name, name) || !strcmp(BR_MODS[i].name + 2, name)) return &BR_MODS[i];
     return NULL;
 }
 

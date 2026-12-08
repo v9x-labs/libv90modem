@@ -5,7 +5,8 @@
  *
  *   build/bearer-trial [-s SECS] [-f FIRST] [-g PERMILLE] [-o OPTIONS] MOD PROFILE SEED
  *
- *   MOD       V.32bis, V.22bis, V.34, V.90 (or 32bis, 22bis, 34, 90)
+ *   MOD       V.32bis, V.22bis, V.34, V.90, V.32terbo (or 32bis, 22bis,
+ *             34, 90, 32terbo)
  *   PROFILE   one of sim/impair's (clean, loss, late, dup, drift+100,
  *             drift-100, ht802v2, ht802v2-sntp, ht802v2-wrap, audiocodes)
  *   SEED      moves the profile's events by up to a second and seeds the
