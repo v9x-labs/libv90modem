@@ -143,6 +143,56 @@ void    vfc_mod_push_q(vfc_mod_t *m, unsigned q);            /* j^q */
 void    vfc_mod_push_pt(vfc_mod_t *m, vfc_pt_t p, unsigned rot);  /* (x + j y) VFC_U j^rot */
 int16_t vfc_mod_out(vfc_mod_t *m);
 
+/* ---- the 3429-baud start-up's symbols (spec 5.2, 6.2, 6.3) ----------- */
+
+#define VFC_S1_LEN   420        /* S of training 1 */
+#define VFC_S2_LEN   256        /* S of sequence 2 */
+#define VFC_SBAR_LEN 17
+#define VFC_TWO_LEN  256        /* the 2-point segment */
+#define VFC_ABS_LEN  1023       /* the absolute segment */
+#define VFC_T1_ONES  13824      /* training 1's differential ones (6912 symbols) */
+#define VFC_T1_ZEROS_MAX 6588   /* ... and the most zeros after them (the Courier then gives up) */
+
+/* q of the start-up's next symbol (j^q); d: the differential segment's two
+ * data bits, the first in bit 0 (ignored before it). Each segment's rule
+ * and seeds per spec 5.2; poly V34_GPA (answerer) or V34_GPC (caller) */
+enum { VFC_TS_S, VFC_TS_SBAR, VFC_TS_TWO, VFC_TS_ABS, VFC_TS_DIFF };
+typedef struct {
+    v34_scr_t scr;
+    uint16_t  n_s, k;           /* S's length; symbols into the segment (saturates) */
+    uint8_t   seg, poly, q;     /* VFC_TS_*; the last symbol's q */
+} vfc_trn_t;
+void     vfc_trn_init(vfc_trn_t *t, int poly, unsigned n_s);
+unsigned vfc_trn_next(vfc_trn_t *t, unsigned d);
+/* the symbols before the differential segment */
+static inline unsigned vfc_trn_pre(unsigned n_s) { return n_s + VFC_SBAR_LEN + VFC_TWO_LEN + VFC_ABS_LEN; }
+
+/* Sequence 2's differential data (spec 6.2): ones1 ones, the message, ones2
+ * ones, 01010101, R r_reps times, E e_reps times. R and E as 16 bits, B0
+ * (sent first) in bit 0. */
+#define VFC_MSG_BLOCKS 6
+#define VFC_MSG_BITS   240
+#define VFC_RATE_14400 0x88C5u  /* `1010001100010001` */
+#define VFC_RATE_ALL   0xFFC5u  /* `1010001111111111` */
+#define VFC_E_14400    0x004Au  /* `0101001000000000` */
+typedef struct { uint16_t ones1, ones2, r, e; uint8_t r_reps, e_reps; } vfc_seq2_t;
+unsigned vfc_msg_bit(unsigned i);                       /* the message's bit i (1 past it) */
+int      vfc_seq2_bit(const vfc_seq2_t *c, uint32_t i); /* bit i; -1 past the end */
+uint32_t vfc_seq2_len(const vfc_seq2_t *c);
+/* 1: r is an R (sync, frame and zero bits right, a rate offered) */
+int      vfc_rate_ok(unsigned r);
+/* the bit/s an E names; 0: not an E, or not exactly one rate */
+int      vfc_rate_e_bps(unsigned e);
+
+/* The differential segment received: q in, the two descrambled data bits
+ * out (the first in bit 0). The descrambler runs on the line's own bits, so
+ * any start: its first 23 bits are not yet right. q_prev: the symbol before
+ * the first one put (the last absolute symbol). w: the bits, newest in
+ * bit 0 */
+typedef struct { v34_scr_t scr; uint32_t w, n; uint8_t q; } vfc_tdem_t;
+void     vfc_tdem_init(vfc_tdem_t *d, int poly, unsigned q_prev);
+unsigned vfc_tdem_put(vfc_tdem_t *d, unsigned q);
+
 /* ---- the receiver (spec 7.7) ----------------------------------------- */
 
 /* Per sample: vfc_rx_sdet (before the start-up's S-bar) and vfc_rx_tick;

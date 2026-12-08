@@ -1,0 +1,9 @@
+training 1: answerer (GPA) against C1, caller (GPC) against C3
+sequence 2: answerer against C2
+sequence 2: the differential decoder on C2
+sequence 2: caller against C4
+  the caller's R 88C5, E 004A
+rate sequences: R and E
+training 1's waveform against vfc_ref_ans1
+  11922 symbols, error -69.3 dB under the reference
+vfc test_trn: 30 checks, 0 failures

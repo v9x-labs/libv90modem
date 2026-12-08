@@ -22,6 +22,10 @@ Integer only, no allocation, no globals.
     vfc_code.c       constellation and cosets (spec 7.4), the shell mapper's
                      tables (7.3), the data-mode encoder (7.1, 7.2, 7.5)
     vfc_mod.c        the 3429-baud modulator (5.1, 7.6)
+    vfc_trn.c        the start-up's symbols (5.2, 6.2, 6.3): S, S-bar, the
+                     2-point and absolute segments from their seeds, the
+                     differential segment; sequence 2's message, R and E;
+                     the differential decoder
     vfc_rx.c         the receiver (7.7): modem/qamrx's T/3 equaliser and
                      loops, V.34's S / S-bar detector, 4-point decisions,
                      and data mode's 32-state Viterbi decoder, differential
@@ -30,6 +34,7 @@ Integer only, no allocation, no globals.
                      taps per sample phase, the 40 points
     test/            test_code (parts A and B of the vectors, vfc_p9's 6840
                      points bit for bit), test_mod (vfc_p9's waveform),
+                     test_trn (part C, both roles; training 1's waveform),
                      test_rx (the decoder on vfc_p9's and vfc_p7's points,
                      and the whole receiver over sim/v32line)
     test/data/       the spec's vectors and two reference waveforms (.s16:
@@ -45,6 +50,9 @@ Integer only, no allocation, no globals.
 | scrambler, differential code, trellis, constellation | vectors part B (80 symbols, every field) | exact |
 | the whole encoder | vfc_p9's 6840 points (GPA, then GPC mid-frame) | exact |
 | modulator | vfc_ref_ans2p9 (4.75 s, the waveform the Courier accepted in p9) | -66.7 dB error |
+| training 1, sequence 2 (S, S-bar, seeds, segments, message, R, E) | vectors part C1-C4, both roles (8728, 2267, 8728, 1991 symbols) | exact |
+| the differential decoder | C2 and C4: every bit from the 24th; the caller's R and E read from C4 | exact (R 88C5, E 004A) |
+| training 1's waveform | vfc_ref_ans1 (13824 ones, 6588 zeros, 11922 symbols) | -69.3 dB error |
 | decoder | vfc_p9's points (any rotation), vfc_p7's (the Courier's own data: all ones) | every bit, 0 trellis violations |
 | decoder, noisy points | sigma 0.40 and 0.45 units: 161 and 359 hard decisions wrong | 0 bits wrong |
 | receiver over a line | 20000 data symbols after 1500 known: clean, 21 and 17 dB SNR, +4 Hz / +20 ppm and -6 Hz / -30 ppm with mu-law | 0 bits wrong |
