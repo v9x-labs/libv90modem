@@ -6,20 +6,26 @@
 #include "v34dx.h"
 #include "v34srch.h"
 #include "sup.h"
+#include "suptrn.h"
 
 /* a data-mode symbol's event from the watches (V34UP_*); inrow: the error
  * watch's bad symbols in a row before it */
 void sup34_rules(v34dx_t *p, int ev, int32_t inrow);
 /* the same, at the cost of a test where nothing is to be judged: no event,
- * no host's slip report waiting, no drop of ours to raise back from */
+ * no host's slip report waiting, no drop of ours to raise back from, no
+ * training watch on (suptrn.h) */
 static inline void sup34_data(v34dx_t *p, int ev, int32_t inrow)
 {
-    if (ev != V34UP_NONE || (p->up_spare & DX_SLIP_ON) || (p->up_flags & DX_UP_DROPPED)) sup34_rules(p, ev, inrow);
+    if (ev != V34UP_NONE || (p->up_spare & DX_SLIP_ON) || (p->up_flags & DX_UP_DROPPED) || (p->noisy_fl & SUP_NF_ON))
+        sup34_rules(p, ev, inrow);
 }
 /* a renegotiation's MP, our receive ceiling (the end of our TRN) */
 void sup34_reneg_limits(v34dx_t *p);
 /* the far end's S in data mode */
 void sup34_far_reneg(v34dx_t *p);
+/* (0.9.0, #30) a start-up's Phase 4 measured (snr_db10), with cfg.noisy_rt:
+ * the training watch's (suptrn.h) */
+void sup34_trained(v34dx_t *p);
 
 /* The echo search (V90M_OPT_ECHO_SEARCH, sup34.c), where p->cfg.srch is
  * set; the engine calls each only then. At v34dx_init */

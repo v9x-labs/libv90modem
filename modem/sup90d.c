@@ -228,9 +228,31 @@ void sup90d_far_reneg(p34d_t *p)
     }
 }
 
+/* (0.9.0, #30) The training watch (suptrn.h; cfg.noisy_rt): the start-up's
+ * TRN2d has measured the line (snr_db10, before data_snr's correction) */
+void sup90d_trained(p34d_t *p)
+{
+    sup_noisy_trained(&p->best_db10, &p->clean_db10, &p->noisy_fl, &p->noisy_at, p->snr_db10, (uint16_t)(p->now >> 13));
+}
+
+/* ... and in data mode, the start-up having trained in noise: once the
+ * noise has gone and the rate is still short of the call's best, a
+ * retrain, whose TRN1d trains the canceller on the clean line (as v34dx's,
+ * sup34.c) */
+static void noisy_watch(p34d_t *p)
+{
+    if (!p->up.rx_ready || p->clearing) { p->noisy_at = (uint16_t)(p->now >> 13); return; }
+    if (!sup_noisy_due(p->best_db10, p->clean_db10, &p->noisy_fl, &p->noisy_at, (uint16_t)(p->now >> 13),
+                       v34up_snr_db10(v34up_mse_mean(&p->up)), p->up_rate / 2400, p->cfg.sym_rate)) return;
+    supnote(&p->note, SUPR_NOISY_TRAINING, SUPA_RETRAIN, CEV_RATE_UP, 0);
+    retrain(p, WHY_OURS);
+}
+
 /* A data-mode symbol's event (the watches are off during a renegotiation) */
 void sup90d_rules(p34d_t *p, int ev, int32_t inrow)
 {
+    /* (the training watch: any event is a moment the line is not clean) */
+    if (ev != V34UP_NONE && (p->noisy_fl & SUP_NF_ON)) p->noisy_at = (uint16_t)(p->now >> 13);
     switch (ev) {
     /* in a renegotiation the call was up: not its end */
     case V34UP_B1_BAD:
@@ -268,6 +290,8 @@ void sup90d_rules(p34d_t *p, int ev, int32_t inrow)
     case V34UP_NONE:
         rs_tick(p);
         if (p->state == P34_DATA && !p->in_reneg) up_watch(p);
+        /* (0.9.0, #30) the training watch, where nothing above began a renegotiation */
+        if ((p->noisy_fl & SUP_NF_ON) && p->state == P34_DATA && !p->in_reneg) noisy_watch(p);
         break;
     default: break;
     }

@@ -22,6 +22,12 @@ slips: repeated late packets heard by the answerer, and its rate
   V.34 retrain in a burst: data again at 12000 bit/s, at the end 21600; checked 3604463, wrong 0; answerer reneg 2/0 retrain 1/0, caller reneg 0/2 retrain 0/1; below 31200: 172.2 s (longest 172.2 s), at the end 21600; delivered while stopped 1428
       last: answerer reneg ours, caller reneg far
       its SNR now 28.8 dB, which supports 19200 bit/s
+  V.34 noise 1500 ms every 6800 ms, the training watch on: checked 2818961, wrong 0; answerer reneg 9/0 retrain 4/0, caller reneg 0/14 retrain 0/4; below 31200: 188.5 s (longest 72.3 s), at the end 16800; delivered while stopped 7996
+      last: answerer reneg rx_errors, caller reneg far
+  V.34 retrain in a burst, the training watch on: data again at 12000 bit/s, at the end 31200, back to 31200 16.4 s after the burst; noisy_training records 1; checked 2802565, wrong 0; answerer reneg 1/0 retrain 2/0, caller reneg 0/1 retrain 0/2; below 31200: 16.4 s (longest 16.4 s), at the end 31200; delivered while stopped 0
+      last: answerer retrain ours, caller retrain far
+  V.34 retrain in a burst, the training watch on, the burst staying: data again at 12000 bit/s, at the end 12000; noisy_training records 0; checked 1227840, wrong 0; answerer reneg 1/0 retrain 1/0, caller reneg 0/1 retrain 0/1; below 31200: 102.2 s (longest 102.2 s), at the end 12000; delivered while stopped 0
+      last: answerer retrain host, caller retrain far
   V.34 slips  6 s / 20 ms: checked 2863408, wrong 0; answerer reneg 20/0 retrain 0/0, caller reneg 0/20 retrain 0/0; below 31200: 0.0 s (longest 0.0 s), at the end 31200; delivered while stopped 219
       last: answerer reneg rx_errors, caller reneg far
   V.34 slips  6 s / 40 ms: checked 2795092, wrong 0; answerer reneg 20/0 retrain 0/0, caller reneg 0/20 retrain 0/0; below 31200: 0.0 s (longest 0.0 s), at the end 31200; delivered while stopped 292
@@ -69,6 +75,12 @@ slips: repeated late packets heard by the answerer, and its rate
   V.90 retrain in a burst: data again at 14400 bit/s, at the end 28800; checked 4729791, wrong 0; answerer reneg 2/0 retrain 1/0, caller reneg 0/2 retrain 0/1; below 31200: 169.6 s (longest 169.6 s), at the end 28800; delivered while stopped 1075
       last: answerer reneg ours, caller reneg far
       its SNR now 35.6 dB, which supports 26400 bit/s
+  V.90 noise 1500 ms every 6800 ms, the training watch on: checked 2427450, wrong 0; answerer reneg 5/0 retrain 4/0, caller reneg 0/6 retrain 0/4; below 31200: 198.1 s (longest 198.1 s), at the end 12000; delivered while stopped 4480
+      last: answerer retrain rx_errors, caller retrain far
+  V.90 retrain in a burst, the training watch on: data again at 14400 bit/s, at the end 31200, back to 31200 17.7 s after the burst; noisy_training records 1; checked 2705055, wrong 0; answerer reneg 2/0 retrain 2/0, caller reneg 0/2 retrain 0/2; below 31200: 17.7 s (longest 17.7 s), at the end 31200; delivered while stopped 1075
+      last: answerer retrain ours, caller retrain far
+  V.90 retrain in a burst, the training watch on, the burst staying: data again at 14400 bit/s, at the end 14400; noisy_training records 0; checked 1436963, wrong 0; answerer reneg 1/0 retrain 1/0, caller reneg 0/1 retrain 0/1; below 31200: 99.7 s (longest 99.7 s), at the end 14400; delivered while stopped 0
+      last: answerer retrain host, caller retrain far
   V.90 slips  6 s / 20 ms: checked 2871710, wrong 0; answerer reneg 20/0 retrain 0/0, caller reneg 0/20 retrain 0/0; below 31200: 0.0 s (longest 0.0 s), at the end 31200; delivered while stopped 438
       last: answerer reneg rx_errors, caller reneg far
   V.90 slips  6 s / 40 ms: checked 2802499, wrong 0; answerer reneg 20/0 retrain 0/0, caller reneg 0/20 retrain 0/0; below 31200: 0.0 s (longest 0.0 s), at the end 31200; delivered while stopped 290
@@ -93,4 +105,4 @@ slips: repeated late packets heard by the answerer, and its rate
       last: answerer reneg rx_errors, caller reneg far
   V.90 slips 15 s / 40 ms: checked 3394925, wrong 0; answerer reneg 8/0 retrain 0/0, caller reneg 0/8 retrain 0/0; below 31200: 0.0 s (longest 0.0 s), at the end 31200; delivered while stopped 73
       last: answerer reneg rx_errors, caller reneg far
-slips: 159 checks, 0 failures
+slips: 207 checks, 0 failures

@@ -276,7 +276,7 @@ static void options_field(void)
                                      V90M_OPT_NO_QC, V90M_OPT_NEG_EVENTS, V90M_OPT_X2_SERVER_RETRAIN, V90M_OPT_X2_ALAW,
                                      V90M_OPT_X2_UP31200, V90M_OPT_K56_REAL, V90M_OPT_K56_V1_NO_TRN1B, V90M_OPT_K56_ALAW,
                                      V90M_OPT_V23_HALF, V90M_OPT_V23_CALLER_FWD, V90M_OPT_DECISION_EVENTS,
-                                     V90M_OPT_V32_SLIP_REPAIR };
+                                     V90M_OPT_V32_SLIP_REPAIR, V90M_OPT_RETRAIN_CLEAN };
     size_t i;
     int ok = 1;
     uint32_t h0, h1;
@@ -290,7 +290,7 @@ static void options_field(void)
     CHECK(ok);
     v90m_cfg_default(&c); c.options = V90M_MOD_V90;           /* a modulation is no option */
     err = 99; m = v90m_create(&c, &err); CHECK(m == NULL); CHECK_EQ_I(err, V90M_EINVAL); v90m_destroy(m);
-    v90m_cfg_default(&c); c.options = 0x0100u;                 /* no option at all (0x80000000 is one since 0.8.0 F19, 0x4000, 0x0800 and 0x1000 since 0.9.0) */
+    v90m_cfg_default(&c); c.options = 0x0100u;                 /* no option at all (0x80000000 is one since 0.8.0 F19, 0x4000, 0x0800, 0x1000 and 0x0040 since 0.9.0) */
     err = 99; m = v90m_create(&c, &err); CHECK(m == NULL); CHECK_EQ_I(err, V90M_EINVAL); v90m_destroy(m);
     v90m_cfg_default(&c);
     CHECK_EQ_I(c.options, 0);

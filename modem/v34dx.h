@@ -66,7 +66,10 @@ typedef struct {
     int ask_nonlinear;      /* MP bit 31 */
     int ask_shaping;        /* MP bit 32 */
     int16_t ask_h[3][2];    /* precoder coefficients, 2.14; non-zero = MP Type 1 */
-    int reneg_type0;        /* send the MP of a rate renegotiation as Type 0 (coefficients not repeated) */
+    int16_t reneg_type0;    /* send the MP of a rate renegotiation as Type 0 (coefficients not repeated) */
+    int16_t noisy_rt;       /* (0.9.0, #30) V90M_OPT_RETRAIN_CLEAN: the training watch (sup34.c,
+                               noisy_watch); 0 none, as before. (With reneg_type0, the int
+                               that was reneg_type0: v34dx_t keeps its size) */
     v34dx_getbit_fn getbit; /* data to send */
     v34dx_putbit_fn putbit; /* data received */
     void *user;
@@ -208,15 +211,32 @@ typedef struct {
     int         far_back;           /* the far canceller's window starts this many samples
                                        before the near one's (during the far search: the near
                                        delay, kept while the search uses ecd.delay) */
-    int         far_search;         /* Phase 2's round trip is past the near search's reach:
+    uint8_t     far_search;         /* Phase 2's round trip is past the near search's reach:
                                        Phase 3 also searches for the far echo near it */
+    /* (0.9.0, #30) the training watch (cfg.noisy_rt; sup34.c noisy_watch), kept
+     * through retrains with best_db10 below: the call's best receive rate
+     * reached (DX_NOISY_RN), the retrains the watch took (DX_NOISY_RTS_*),
+     * and whether this data mode's start-up trained in noise
+     * (DX_NOISY_ON). noisy_at: when the line was last not clean (units of
+     * 8192 samples, as t_rate). (With far_search, the int that was
+     * far_search: v34dx_t keeps its size) */
+    uint8_t     noisy_fl;
+    uint16_t    noisy_at;
     /* ---- receive ---- */
     sdet_t      sdet;
     v34up_t     up;                 /* the receiver; up.rx_ready: data */
     sres_t      sres;
     int         rxmode;
-    int         md_done; int32_t md_wait;
-    int         rx16;               /* 16-point decisions */
+    int16_t     md_done;
+    int16_t     best_db10;          /* (0.9.0, #30) the call's best start-up measure (snr_db10 of
+                                       each Phase 4 not a renegotiation's), kept through
+                                       retrains; 0 none yet (with md_done, the int that was
+                                       md_done) */
+    int32_t     md_wait;
+    int16_t     rx16;               /* 16-point decisions */
+    int16_t     clean_db10;         /* (0.9.0, #30) this start-up's measure and DX_CLEAN_DB10: the
+                                       data's mean over it, the noise it trained in is gone
+                                       (with rx16, the int that was rx16) */
     /* sequences */
     uint16_t    jsr; int32_t jbits, j_at; int j_type;
     int         seq_j, seq_mp;

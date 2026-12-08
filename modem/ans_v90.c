@@ -87,7 +87,8 @@ static void start_p34(answer_t *a)
     c.max_up_rate = a->max_up;
     c.down_rates = jd_rates(a);
     c.down_rms = down_rms(a);           /* (0.8.0 F20: the start-up's rate from data mode's noise) */
-    c.rx_linear = a->cfg.rx_linear;
+    c.rx_linear = (int16_t)(a->cfg.rx_linear != 0);
+    c.noisy_rt = (int16_t)((a->cfg.v8_opts & ANS_V8_OPT_RETRAIN_CLEAN) != 0);     /* (0.9.0, #30) */
     c.getbit = a->cfg.getbit; c.putbit = a->cfg.putbit; c.user = a->cfg.user;
     /* V.34 Table 2: carrier as a ratio of the symbol rate (3429: 4/7 on
      * either carrier) */

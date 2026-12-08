@@ -221,6 +221,9 @@ typedef enum {
 /* ... and (0.9.0, #58) V.32bis's and V.32terbo's slip watch (V90M_OPT_V32_SLIP_REPAIR;
  * ans_start_v32) */
 #define ANS_V8_OPT_V32_SLIP 0x20u
+/* ... and (0.9.0, #30) the training watch (V90M_OPT_RETRAIN_CLEAN; modem/suptrn.h):
+ * V.34's when V.8 chose it, and the V.90 / V.92 start-up's V.34 upstream (p34d) */
+#define ANS_V8_OPT_RETRAIN_CLEAN 0x40u
 /* with ANS_MODE_HST and ANS_MODE_HST_LINKED: HST started through the V.42
  * XID on a V.22bis call (V90M_OPT_HST_XID; ans_hst.c ans_start_hst_xid) */
 #define ANS_MODE_HST_XID 0x10000000u

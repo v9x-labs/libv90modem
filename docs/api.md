@@ -159,6 +159,7 @@ values. The rule:
 | `V90M_OPT_DECISION_EVENTS` | 0x2000 | (added in 0.9.0) in `.options` only (in `.modulations`, where bits 0 to 15 are the modulations', `V90M_EINVAL`), off by default, either role: report `V90M_EV_DECISION`, see "The link supervisor's decision records". Off, the event never comes; the records are kept either way |
 | `V90M_OPT_ECHO_SEARCH` | 0x0400 | (added in 0.9.0, #26) in `.options` only (in `.modulations` 0x0400 is `V90M_MOD_HST`), experimental, off by default (on a line with steady clock drift it can cost throughput), either role, V.34 when V.8 chose it (not V.90's or V.92's V.34 upstream, nor V.34 from V.90's Phase 2): the echo search, Will Sowerbutts's; see "The echo search" |
 | `V90M_OPT_V32_SLIP_REPAIR` | 0x1000 | (added in 0.9.0, #58) in `.options` only (in `.modulations` 0x1000 is `V90M_MOD_V32TERBO`), off by default, either role, V.32bis and V.32terbo: the slip watch, a sample dropped or repeated on a packet bearer repaired in place; see "The slip watch" |
+| `V90M_OPT_RETRAIN_CLEAN` | 0x0040 | (added in 0.9.0, #30) in `.options` only (in `.modulations` 0x0040 is `V90M_MOD_BELL103`), off by default, either role, V.34 when V.8 chose it and the V.90 / V.92 answerer's V.34 upstream: the training watch, a retrain once the noise a start-up trained in has gone; see "The training watch" |
 | `V90M_OPT_K56_REAL` | 0x800000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56`: K56flex's training with a real server's lengths (Gough Lui's server, measured: TRN1C 16416, Js until the client's S is heard and 0.3 s more, TRN2A 8320, TRN2B at least 4080) instead of SM56's; no S within 11 s of Js: `V90M_END_K56_FAILED`. `v90m_k56.profile` says which ran; calling: ignored |
 | `V90M_OPT_K56_V1_NO_TRN1B` | 0x1000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_OPT_K56_V1`: a client whose MS selected version 1 gets the training without TRN1B, the grid of 24 then counted from TRN1C (our choice). Alone it changes nothing; for a live WebTV test. `v90m_k56.trn1b` says whether TRN1B went out; calling: ignored |
 | `V90M_OPT_K56_ALAW` | 0x4000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56` on an A-law line: K56flex offered there too (V.8bis with the CL's law octet 0xc0, INFO1c 0x009 taken, INFO1a 0x005, the training on A-law codes, data on the A-law tables at 0 dB; a 3 or 6 dB pad ends the call at the client's J24); see [limits.md](limits.md). Without it an A-law line offers no K56flex. Calling (0.8.0): our K56flex client on an A-law line (our MS's law octet A-law, INFO1c 0x009, MICA's data sign); without it an A-law line calls without K56flex |
@@ -965,6 +966,7 @@ The rules (`V90M_RULE_*`, appended to only; `v90m_rule_name`):
 | `echo_moved`, `echo_b1_resume` | ... | the echo found moved: the canceller moved there and the receiver put back (repair), in data mode or where the B1 failed |
 | `echo_tx_slip`, `echo_reneg` | ... | the move was on the path to the far end (its frames out of step with ours), or the data not good again after the move: the same rates |
 | `v32_slip` | V.32bis's and V.32terbo's slip watch (`V90M_OPT_V32_SLIP_REPAIR`) | a sample dropped or repeated on the way: the receiver moved back in step (repair; cause `rx_frames`) |
+| `noisy_training` | the training watch (`V90M_OPT_RETRAIN_CLEAN`), V.34 and the V.90 / V.92 answerer's V.34 upstream | a start-up that trained in noise, the noise gone and the rate still short of the call's best: a retrain (cause `rate_up`) |
 | `sup_dead`, `sup_lost`, `sup_slip`, `sup_hole`, `sup_step`, `sup_long`, `sup_unknown`, `sup_noise`, `sup_room` | the supervisor, in shadow (0.9.0, stage 2; `shadow` 1 only) | the cause it named: below |
 
 `int v90m_link_report(v90m_t *m, const v90m_link_counts *c)`: the host's
@@ -1188,6 +1190,60 @@ it as without. `v90m-replay -T` runs it on a recording
 Cost: on, V.32bis data mode at 14400 costs 3984 ARMv5 instructions a
 sample against 3974 before stage 5 (+0.25 %; `V32_BENCH_SLIP=1 make -C v32
 cost-arm`); off, 3981 (a test a symbol). `v90m_mem_size()` unchanged.
+
+
+### The training watch
+
+Added in 0.9.0 (#30), `V90M_OPT_RETRAIN_CLEAN` (0x0040 in
+`v90m_cfg.options`); off by default. V.34 in either role (when V.8 chose
+it), and the V.90 / V.92 answerer's V.34 upstream.
+
+A start-up (the call's first, or a retrain's) trains the echo cancellers
+while the far end is silent, and freezes them for data mode. A start-up
+in a noise burst trains them on the noise: the delay search finds a peak
+that is not there, and the cancellers then add a copy of our own signal
+to what the receiver hears for as long as the call lasts. When the burst
+is over the rules' up-steps get back part of the rate, but not the rest:
+the receiver's measure of the clean line stays under what the
+call's first start-up measured (the 0.9.0 sim, line E noise at RMS 250:
+V.34 28.8 dB against 37.7, 21600 bit/s against 31200; V.90's upstream
+35.6 dB, 28800). A renegotiation does not train the cancellers again;
+only a retrain does.
+
+With the option on, each start-up's measure of the line (V.34's Phase 4,
+the V.90 / V.92 upstream's TRN2d) is compared with the best of the call
+so far. One 6 dB or more under it marks the start-up as trained in noise
+(`SUP_NOISY_DB10`, `modem/suptrn.h`). In data mode after it, the watch
+waits for the noise to go: the receiver's mean measure 3 dB or more over
+that start-up's (`SUP_CLEAN_DB10`). If the rate is then still under what
+the call's best measure supports (at most the best rate the call has
+had), and stays so, with no other rule's event, for 10 s
+(`SUP_CLEAN_S`), the engine retrains (`noisy_training`,
+`V90M_ACT_RETRAIN`, cause `V90M_CAUSE_RATE_UP`; counted in
+`v90m_get_restarts` as ours). That retrain's start-up trains the
+cancellers on the clean line. Each watch retrain doubles the next wait,
+and a call has at most three (`SUP_NOISY_RTS`). The line still noisy, an
+up-step that has already brought back the best rate, or a renegotiation
+in progress: nothing.
+
+In the sim (`test/api/test_slips.c`, retrain in a burst), V.34 and V.90
+both come back to 31200, 16.4 s and 17.7 s after the burst; the caller's
+V.34 side alike (28800, 37.7 dB). A burst that does not end gives no
+record and no retrain. Bursts every 6.8 s give the same counts (bits
+checked and wrong, retrains, renegotiations) as without the option.
+
+Why a retrain and not the cancellers alone: the noisy start-up's delay
+search leaves the window at a delay where there is no echo (V.34 d472),
+and only a delay search finds the real one again. Measured at the
+burst's end (RMS 250), against the watch's retrain (back 16.4 s V.34,
+17.8 s V.90; data stopped 6.0 / 7.6 s; 31200 with or without an echo):
+the cancellers zeroed came back in 11.7 / 10.6 s on a line with no echo,
+but with an echo (gain 0.1, 40 or 300 samples) fell to 12000 / 14400 for
+good; zeroed and adapted in data mode (NLMS at 2^-6 to 2^-12, the far end
+talking) ended at 12000 to 24000 with an echo.
+
+`v90m_mem_size()` unchanged: the state lives in the bytes of ints
+narrowed for it.
 
 
 ## Control calls

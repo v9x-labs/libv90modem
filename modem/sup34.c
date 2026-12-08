@@ -161,6 +161,25 @@ static void up_watch(v34dx_t *p)
     start_reneg_tx(p);
 }
 
+/* (0.9.0, #30) The training watch (suptrn.h; cfg.noisy_rt): Phase 4 of a
+ * start-up has measured the line */
+void sup34_trained(v34dx_t *p)
+{
+    sup_noisy_trained(&p->best_db10, &p->clean_db10, &p->noisy_fl, &p->noisy_at, p->snr_db10, (uint16_t)(p->now >> 13));
+}
+
+/* ... and in data mode, the start-up having trained in noise: once the
+ * noise has gone and the rate is still short of the call's best, a
+ * retrain, whose start-up trains the cancellers on the clean line */
+static void noisy_watch(v34dx_t *p)
+{
+    if (!p->up.rx_ready || p->clearing || p->far_clear) { p->noisy_at = (uint16_t)(p->now >> 13); return; }
+    if (!sup_noisy_due(p->best_db10, p->clean_db10, &p->noisy_fl, &p->noisy_at, (uint16_t)(p->now >> 13),
+                       v34up_snr_db10(v34up_mse_mean(&p->up)), p->rx_rate / 2400, p->cfg.sym_rate)) return;
+    supnote(&p->note, SUPR_NOISY_TRAINING, SUPA_RETRAIN, CEV_RATE_UP, 0);
+    retrain(p, WHY_OURS);
+}
+
 /* The far end's S in data mode (s_heard): the far end renegotiating after
  * a drop of ours: often the same
  * event, a bearer's shift its frame watch caught some seconds after
@@ -897,6 +916,8 @@ void sup34_measure(sup_meas_t *m, const v34dx_t *p)
 void sup34_rules(v34dx_t *p, int ev, int32_t inrow)
 {
     v34srch_t *s = p->cfg.srch;
+    /* (the training watch: any event is a moment the line is not clean) */
+    if (ev != V34UP_NONE && (p->noisy_fl & SUP_NF_ON)) p->noisy_at = (uint16_t)(p->now >> 13);
     switch (ev) {
     case V34UP_B1_BAD:
         if (!(s && p->in_reneg && s->find.on && search_b1(p))) b1_rule(p);
@@ -916,6 +937,8 @@ void sup34_rules(v34dx_t *p, int ev, int32_t inrow)
         if (s && s->find.on) break;
         rs_tick(p);
         if (p->state == DX_DATA && !p->in_reneg && !(s && s->sane_on)) up_watch(p);
+        /* (0.9.0, #30) the training watch, where nothing above began a renegotiation */
+        if ((p->noisy_fl & SUP_NF_ON) && p->state == DX_DATA && !p->in_reneg && !(s && s->sane_on)) noisy_watch(p);
         break;
     default: break;
     }

@@ -339,7 +339,8 @@ static void api_rule_names(void)
     CHECK(strcmp(v90m_rule_name(V90M_RULE_ECHO_WAIT), "echo_wait") == 0);
     CHECK(strcmp(v90m_rule_name(V90M_RULE_ECHO_RENEG), "echo_reneg") == 0);
     CHECK(strcmp(v90m_rule_name(V90M_RULE_V32_SLIP), "v32_slip") == 0);
-    CHECK(strcmp(v90m_rule_name((v90m_rule)(V90M_RULE_V32_SLIP + 1)), "?") == 0);
+    CHECK(strcmp(v90m_rule_name(V90M_RULE_NOISY_TRAINING), "noisy_training") == 0);
+    CHECK(strcmp(v90m_rule_name((v90m_rule)(V90M_RULE_NOISY_TRAINING + 1)), "?") == 0);
 }
 
 static void pumps(void)

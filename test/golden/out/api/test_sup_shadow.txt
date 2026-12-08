@@ -62,4 +62,4 @@ through the API: a V.34 call, the noise raised 20 dB
 through the API: a V.90 call, the noise raised 20 dB
   0 shadow records, 2 of the modem's, 2 events
 rule names through the API
-sup_shadow: 151 checks, 0 failures
+sup_shadow: 152 checks, 0 failures

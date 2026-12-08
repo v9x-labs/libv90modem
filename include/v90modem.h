@@ -505,6 +505,25 @@ typedef enum {
  * V90M_RULE_V32_SLIP, action V90M_ACT_REPAIR, cause V90M_CAUSE_RX_FRAMES.
  * Off by default (docs/api.md "The slip watch") */
 #define V90M_OPT_V32_SLIP_REPAIR 0x1000u
+/* (0.9.0, #30) An option, in v90m_cfg.options only (in .modulations 0x0040
+ * is V90M_MOD_BELL103): a retrain trained in noise, trained again once the
+ * line is clean. The echo cancellers learn our echo while the far end is
+ * silent in the start-up, and adapt no more in data mode; a retrain whose
+ * start-up met a burst of noise leaves them with a model of that noise,
+ * which goes on taking a copy of our own signal into the receiver once
+ * the burst is over (simulated: V.34 back only to 21600 at 28.8 dB on a
+ * line that gave 31200 at 38 dB, V.90's upstream to 28800). With it, when
+ * a start-up measured the line 6 dB or more under the call's best, and
+ * the receiver's mean has since risen 3 dB over that measure (the noise
+ * gone) but still fits a lower rate than the call's best, for 10 s in a
+ * row: a retrain, whose start-up then trains on the clean line (a
+ * decision with rule V90M_RULE_NOISY_TRAINING, action V90M_ACT_RETRAIN).
+ * Three a call at most, each waiting twice as long as the last. V.34 in
+ * both roles (not V.34 chosen by V.90's Phase 2) and the answering V.90
+ * modem's V.34 upstream. Changes nothing on a call whose start-ups all
+ * measured within 6 dB of its best. Off by default (docs/api.md "The
+ * training watch") */
+#define V90M_OPT_RETRAIN_CLEAN  0x0040u
 
 /* the modulation of a connection (v90m_state.modulation) */
 typedef enum {
@@ -959,8 +978,9 @@ typedef enum {
                                HST's training after MNP's agreement, its upshift,
                                the V.90 / V.92 caller's and (0.9.0) V.32bis's
                                renegotiation back up
-                               once the line is good again, or a modulation
-                               that says no more */
+                               once the line is good again, a modulation
+                               that says no more, or (0.9.0) the training
+                               watch's retrain (V90M_OPT_RETRAIN_CLEAN) */
     V90M_CAUSE_RX_ERRORS,   /* ours: our receiver's errors too many for the rate
                                (V.34's, V.90's and V.92's rate drop, as a
                                renegotiation or, with no lower rate, a retrain;
@@ -987,7 +1007,9 @@ typedef enum {
     V90M_CAUSE_B1,          /* (appended, 0.9.0; decision records only) a renegotiation's
                                or a start-up's B1 could not be decoded */
     V90M_CAUSE_RATE_UP      /* (appended, 0.9.0; decision records only) room for a higher
-                               rate (v90m_get_restarts counts its renegotiation as "ours") */
+                               rate (v90m_get_restarts counts its renegotiation as "ours",
+                               and the training watch's retrain, rule noisy_training,
+                               as "ours" too) */
 } v90m_cause;
 typedef struct {
     unsigned   reneg_ours, reneg_far;       /* renegotiations, counted as
@@ -1422,8 +1444,11 @@ typedef enum {
     V90M_RULE_ECHO_TX_SLIP,     /* the move was on the path to the far end: the same rates */
     V90M_RULE_ECHO_RENEG,       /* moved, but the data not good again: the same rates */
     /* (appended, 0.9.0, #58) V.32bis's and V.32terbo's slip watch (V90M_OPT_V32_SLIP_REPAIR) */
-    V90M_RULE_V32_SLIP          /* a sample dropped or repeated on the way: the receiver moved
+    V90M_RULE_V32_SLIP,         /* a sample dropped or repeated on the way: the receiver moved
                                    back in step (repair) */
+    /* (appended, 0.9.0, #30) the training watch (V90M_OPT_RETRAIN_CLEAN) */
+    V90M_RULE_NOISY_TRAINING    /* a start-up trained in noise, the noise since gone and the
+                                   rate still under the call's best: retrain */
 } v90m_rule;
 
 /* what the decision did (v90m_decision.action), cheapest first */
