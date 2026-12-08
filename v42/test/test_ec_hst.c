@@ -793,9 +793,13 @@ static void max_up(void)
  * it goes again at once, ahead of the new request: the far end gets it,
  * then the new one, in order, V(SA) and its V(RA) in step, well within
  * HST_RC_BOUND_MS (4 s) at any rate, where our T401 holding back (our
- * transmit at the back channel's rate) is 11 s and more. fb, bb: our
- * transmit rate and the far end's */
-static void lost_one(int fb, int bb, int *ok_order, long *ms, int *t401)
+ * transmit at the back channel's rate) is 11 s and more. That is for a far
+ * end that has acknowledged a 0x2R/0x3R of ours before (rate_lna, Annex
+ * A's way: annex_a 1). With none acknowledged yet (a Courier's way, which
+ * keeps V(RA) on them; annex_a 0) the lost one is dropped and the new one
+ * goes with the same N(SA): the far end gets it alone, in step. fb, bb:
+ * our transmit rate and the far end's */
+static void lost_one(int fb, int bb, int annex_a, int *ok_order, long *ms, int *t401)
 {
     int got[4], n = 0, t, c;
     long t0;
@@ -805,6 +809,7 @@ static void lost_one(int fb, int bb, int *ok_order, long *ms, int *t401)
     S.L.role = HST_ROLE_BACK;
     S.L.epoch++;
     run(100);
+    E.l.mnp.rate_lna = (uint8_t)annex_a; /* one acknowledged before, or none */
     fwd_err_ppm = 200000;                /* our LN lost */
     S.L.ln_req = 0x25;
     for (t = 0; t < 2000 && !(E.l.mnp.ln_code == 0x25 && E.l.mnp.ln_tries >= 1); t++) step();
@@ -815,14 +820,16 @@ static void lost_one(int fb, int bb, int *ok_order, long *ms, int *t401)
     CHECK_EQ_I(mnppeer_get_ln(&P), -1);  /* the far end has not got it */
     S.L.ln_req = 0x24;                   /* the pump asks again, no training seen */
     t0 = now;
-    for (t = 0; t < 12000 && n < 2; t++) {
+    for (t = 0; t < 12000 && n < (annex_a ? 2 : 1); t++) {
         step();
         while (n < 4 && (c = mnppeer_get_ln(&P)) >= 0) got[n++] = c;
     }
     *ms = now - t0;
     *t401 = E.l.mnp.t401_ms;
     run(1000);
-    *ok_order = n == 2 && got[0] == 0x25 && got[1] == 0x24 && E.l.mnp.vsa == P.vra && E.l.mnp.ln_code == -1;
+    while (n < 4 && (c = mnppeer_get_ln(&P)) >= 0) got[n++] = c;
+    *ok_order = (annex_a ? n == 2 && got[0] == 0x25 && got[1] == 0x24 : n == 1 && got[0] == 0x24)
+                && E.l.mnp.vsa == P.vra && E.l.mnp.ln_code == -1;
     CHECK(*ok_order);
     CHECK(*ms < 4000);
 }
@@ -830,9 +837,12 @@ static void lost_one(int fb, int bb, int *ok_order, long *ms, int *t401)
 static void attn_lost(void)
 {
     static const int fb[3] = { 14400, 450, 300 }, bb[3] = { 450, 9600, 9600 };
-    int ok[3], t401[3], k, t, c, n2 = 0, got2 = -1;
-    long ms[3];
-    for (k = 0; k < 3; k++) lost_one(fb[k], bb[k], &ok[k], &ms[k], &t401[k]);
+    int ok[3], t401[3], k, t, c, n2 = 0, got2 = -1, okc[3], t401c[3];
+    long ms[3], msc[3];
+    for (k = 0; k < 3; k++) lost_one(fb[k], bb[k], 0, &okc[k], &msc[k], &t401c[k]);
+    printf("attn_lost: none of ours acknowledged before: our LN 25 lost, then the pump's 24 alone, V(SA) in step: "
+           "%d %d %d\n", okc[0], okc[1], okc[2]);
+    for (k = 0; k < 3; k++) lost_one(fb[k], bb[k], 1, &ok[k], &ms[k], &t401[k]);
     /* the training seen (ln_acted): the next request supersedes at once */
     S.L.epoch++;
     S.L.ln_req = 0x23;
@@ -870,6 +880,7 @@ static void attn_stale(void)
     S.L.role = HST_ROLE_BACK;
     S.L.epoch++;
     run(100);
+    E.l.mnp.rate_lna = 1;                /* Annex A's way: one of ours acknowledged before */
     S.L.ln_acted = 1;                    /* stale, from an earlier change */
     mnppeer_send_ln(&P, 0x36);           /* above the cap: our 0x24 */
     for (t = 0; t < 3000 && E.l.mnp.ln_code != 0x24; t++) step();

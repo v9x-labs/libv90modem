@@ -693,14 +693,29 @@ As responder (we answer), from Annex A.7.1 (PS §3.1):
   sent again every T401 until its LNA, each delivered once, up to N400 tries;
   types 1 destructive and expedited break, 2 non-destructive expedited, 3
   non-destructive non-expedited (A.6.7, A.7.4; PS §3.1). [PUB]
+- A Courier V.Everything holding forward (32c9f41 call 2, 2026-12-08):
+  our LNs `06 01 14`, `06 02 14`, `06 03 14` were granted; then `06 04 35`
+  (twice) and `06 05 25`, neither acknowledged, the 0x25 carried out (its
+  training); then `06 06 15` ten times, 11 to 12 s apart over 104 s:
+  neither acknowledged nor acted on, while its LAs took our LTs. Its own
+  LNs after a 0x24 of its go with the same N(SA) (`03 24` then `03 35`,
+  `04 24` then `04 35`; a2eceec call 3), and it carried out our 0x26 each
+  time we sent it with the same N(SA) (072280f). Read together: it keeps
+  its V(RA) on a 0x2R/0x3R, and takes a 0x1R only at that V(RA). [REC]
 - Ours, on HST holding the back channel: a new 0x2R/0x3R of the pump
-  supersedes ours still waiting for its LNA, V(SA) moving on without it,
+  supersedes ours still waiting for its LNA. V(SA) stays where it is
+  until the far end has acknowledged a 0x2R/0x3R of ours (a Courier never
+  does, above); after that, Annex A's way: it moves on without the LNA
   only when the far end has it (the holder's training for it was seen, or
   it has gone twice: sent once only, it goes again at once, ahead of the
   new request). If the far end did not have it, our N(SA) is left one
   ahead of the far V(RA): the far end acknowledges every later LN, a 0x1R
-  too, and acts on none, for the rest of the call (spec "MNP endpoint";
-  Task 22b review I1). [OURS]
+  too, and acts on none, for the rest of the call. The other way round: a
+  far end that steps V(RA) the Annex A way and loses every LNA it sends
+  (a bad forward channel) takes our next LN for a repeat, acknowledged and
+  not acted on, until one of its LNAs gets through (spec "MNP endpoint";
+  Task 22b review I1; `mnp.c` `hst_attention`, `rate_lna`; `test_answer_hst`
+  `retrain_no_lna_rev`). [OURS]
 - Outside HST, LN types 1 to 3 map to `v90m_ec_send_break` and
   `v90m_ec_get_break`; on HST the octet carries the attention codes (spec
   "Frames, data transfer"). [OURS]

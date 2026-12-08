@@ -129,10 +129,10 @@ recovery: the caller expects a training where we switch by marks; 2 x T401: our 
   retrains 2, reversals 0; LNs ours 0, last 0x00, the caller's last 0x35, violations 0; data 5632 to the caller, 768 to us, 0 wrong
   the data both ways intact, and moving again: pass
 fallback: holding back at 12000, the line at 15 dB SNR: down to 7200, and staying there
-  our LNs 5: 0x25 0x25 0x24 0x24 0x23; retrains 7
+  our LNs 3: 0x25 0x24 0x23; retrains 9
   in data at 7200, holding back: pass
-  no loop: at most 8 retrains, none and no LN in the last 15 s: pass
-  retrains 8, reversals 1; LNs ours 5, last 0x23, the caller's last 0x15, violations 0; data 2048 to the caller, 21504 to us, 0 wrong
+  no loop: at most HST_RC_FAILS retrains a rate (a Courier carries out each), none and no LN in the last 15 s: pass
+  retrains 10, reversals 1; LNs ours 3, last 0x23, the caller's last 0x15, violations 0; data 2048 to the caller, 11648 to us, 0 wrong
   the data intact: pass
 v90m_get_status against the getters: 461 moments, 0 off
 test_answer_hst: 262 checks, 0 failures

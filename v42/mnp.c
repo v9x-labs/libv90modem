@@ -122,6 +122,7 @@ void mnp_init(mnp_t *m, const mnp_cfg_t *c)
     m->last_nr = -1;
     m->ln_code = -1;
     m->vsa = m->vra = 1;
+    m->rate_lna = 0;
     m->rx_layout = MNP_LAYOUT_STD;
     m->gb_nr = -1;
     mnp2_tx_init(&m->tx2);
@@ -428,6 +429,7 @@ static void on_lna(mnp_t *m, int nr)
         } else if (m->hst && m->hst_role == HST_ROLE_BACK && ((m->ln_code >> 4) == 2 || (m->ln_code >> 4) == 3)) {
             m->rate_order = m->ln_code;                   /* ours granted: the receiver follows */
         }
+        if (m->hst && ((m->ln_code >> 4) == 2 || (m->ln_code >> 4) == 3)) m->rate_lna = 1;
         if (m->hst) m->attn_cmp = 0;                      /* our change taken: the far end's last code is stale */
         m->vsa++;
         m->ln_code = -1;
@@ -859,6 +861,7 @@ void mnp_start_xid(mnp_t *m, const mnp_cfg_t *c, const mnp_xid_t *x, const hst_l
     timers_again(m);
     seq_init(m, m->k);
     m->vsa = m->vra = 1;
+    m->rate_lna = 0;
     m->la_due = 1;
     m->stopped = 1;
 }
@@ -881,19 +884,29 @@ static void hst_attention(mnp_t *m, hst_link_t *L, size_t queued)
      * Holding back, the pump's request supersedes our 0x2R/0x3R still
      * waiting for its LNA: that LNA comes on the forward channel, whose
      * receiver is what the pump is asking about again (a failed retrain).
-     * V(SA) moves on (A.7.4.6 without the LNA) only on evidence that the
-     * far end has the LN: the pump saw the holder's training for it
-     * (ln_acted, for this LN: cleared at every LN sent), or it has gone
-     * twice (both lost: p^2). Sent once only, it goes again now, ahead of
-     * the new request, rather than at its T401 (holding back T401 is 11 s
-     * at 450/9600, more at 300); the far end takes it if it lacked it, and
-     * the new one follows in order. A wrong guess leaves our N(SA) one
-     * ahead of the far V(RA): it then acknowledges every later LN and acts
-     * on none (A.7.4.3), for the rest of the call [OURS; docs/limits.md] */
+     * Whether V(SA) moves on (A.7.4.6 without the LNA) goes by the far
+     * end's way, as it has shown it (rate_lna):
+     * - none of ours acknowledged yet: it stays. A Courier V.Everything
+     *   holding forward keeps its V(RA) on a 0x2R/0x3R (no LNA, a repeat of
+     *   the same N(SA) carried out each time; its own LNs after a 0x2R go
+     *   with the same N(SA)), and takes a 0x1R only at that V(RA): after
+     *   our 0x35 and 0x25 it ignored ten 0x15s one N(SA) ahead, 104 s
+     *   (hst-facts `Data and attention`, [REC] 2026-12-08). The new
+     *   request goes with the same N(SA);
+     * - one acknowledged (Annex A: V(RA) steps on each): it moves on only
+     *   on evidence that the far end has this one: the pump saw the
+     *   holder's training for it (ln_acted, for this LN: cleared at every
+     *   LN sent), or it has gone twice (both lost: p^2). Sent once only, it
+     *   goes again now, ahead of the new request, rather than at its T401
+     *   (holding back T401 is 11 s at 450/9600, more at 300); the far end
+     *   takes it if it lacked it, and the new one follows in order. A wrong
+     *   guess leaves our N(SA) one ahead of the far V(RA): it then
+     *   acknowledges every later LN and acts on none (A.7.4.3), for the
+     *   rest of the call [OURS; docs/limits.md] */
     if (m->ln_code >= 0 && L->ln_req && m->hst_role == HST_ROLE_BACK
         && ((m->ln_code >> 4) == 2 || (m->ln_code >> 4) == 3) && ((L->ln_req >> 4) == 2 || (L->ln_req >> 4) == 3)) {
-        if (m->ln_tries == 0 || m->ln_tries >= 2 || L->ln_acted) {
-            if (m->ln_tries > 0) m->vsa++;
+        if (!m->rate_lna || m->ln_tries == 0 || m->ln_tries >= 2 || L->ln_acted) {
+            if (m->rate_lna && m->ln_tries > 0) m->vsa++;
             m->ln_code = -1;
             m->ln_send = 0;
             m->ln_t = 0;
@@ -911,7 +924,9 @@ static void hst_attention(mnp_t *m, hst_link_t *L, size_t queued)
     } else if (m->hst_role == HST_ROLE_BACK && !m->attn_hold && m->far_ms >= MNP_HST_FAR_MS
                && L->fwd_code >= 2 && L->fwd_code <= 7
                && queued > MNP_HST_BACKLOG) {
-        code = 0x10 | L->fwd_code;           /* the reversal policy (D14, untransmitted octets only) */
+        /* the reversal policy (D14, untransmitted octets only), at the
+         * forward rate in force, under our ceiling (cap_fwd_code) */
+        code = 0x10 | (L->cap_fwd_code && L->fwd_code > L->cap_fwd_code ? L->cap_fwd_code : L->fwd_code);
     }
     if (code != 0 && mnp_send_ln(m, code & 0xFF) == 0) {
         hst_hold(m);
@@ -920,14 +935,15 @@ static void hst_attention(mnp_t *m, hst_link_t *L, size_t queued)
 }
 
 /* at an epoch, holding back, our 0x2R/0x3R carried out (the pump saw the
- * holder's training for it, ln_acted, and the change is done): its
- * acknowledgement, LNA or none. A Courier V.Everything sends none, and
- * carried it out again at each T401's repeat (hst-facts `Rate changes`,
- * [REC] 2026-12-05) */
+ * holder's training for it, ln_acted, and the change is done): done with;
+ * V(SA) moves on only for a far end that acknowledges them (rate_lna,
+ * hst_attention). A Courier V.Everything sends no LNA for one, and carried
+ * it out again at each T401's repeat (hst-facts `Rate changes`, [REC]
+ * 2026-12-05) */
 static void ln_carried_out(mnp_t *m, hst_link_t *L)
 {
     if (m->hst_role != HST_ROLE_BACK || !L->ln_acted || ((m->ln_code >> 4) != 2 && (m->ln_code >> 4) != 3)) return;
-    m->vsa++;
+    if (m->rate_lna) m->vsa++;
     m->ln_code = -1;
     m->ln_send = 0;
     m->ln_t = 0;

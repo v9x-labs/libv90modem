@@ -166,6 +166,12 @@ static int best_code(unsigned rates)
     return 0;
 }
 
+/* our forward channel's ceiling, a code (V90M_OPT_HST_FWD_FULL) */
+static uint8_t fwd_cap(const answer_t *a)
+{
+    return (uint8_t)((a->cfg.v8_opts & ANS_OPT_HST_FWD_FULL) ? 6 : HST_FWD_MAX_CODE);
+}
+
 /* a short training of ours at code (a retrain, recovery, a rate change by
  * training, a reversal's): on a call started through the XID the
  * Courier's short form (hst_ftx_train_courier), the only one a Courier was
@@ -194,6 +200,7 @@ void ans_hst_xid_open(answer_t *a)
     h->link.offer_rates = rates_under(a->max_down);
     cap = best_code(rates_under(a->max_up));
     h->link.cap_up_code = (uint8_t)(cap ? cap : 2);
+    h->link.cap_fwd_code = fwd_cap(a);
     h->link.role = HST_ROLE_FWD;
     h->link.fwd_code = HST_XID_OPEN_CODE;
 }
@@ -239,6 +246,7 @@ void ans_start_hst(answer_t *a, int det)
     h->link.offer_rates = rates_under(a->max_down);       /* decision 20 */
     cap = best_code(rates_under(a->max_up));
     h->link.cap_up_code = (uint8_t)(cap ? cap : 2);
+    h->link.cap_fwd_code = fwd_cap(a);
     h->link.role = HST_ROLE_FWD;
     h->link.fwd_code = h->code;
     h->link.tx_bps = 2400 * h->code;
@@ -584,6 +592,9 @@ static void rate_fwd(answer_t *a)
         if (h->link.rate_order && !a->retraining) {
             h->rc_order = h->link.rate_order;
             h->link.rate_order = 0;
+            /* above our ceiling: at it (by marks, at the code in force, no
+             * change; V90M_OPT_HST_FWD_FULL) */
+            if ((h->rc_order & 15) > h->link.cap_fwd_code) h->rc_order = (h->rc_order & 0xF0) | h->link.cap_fwd_code;
             r = h->rc_order & 15;
             /* by marks (our carrier never trains on it): the far end may take
              * the grant for a reversal's (take_rx) */

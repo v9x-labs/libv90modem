@@ -198,6 +198,10 @@ typedef struct {
     int ln_send, ln_tries;       /* ln_tries: sends of the outstanding LN */
     int brk_wait;                /* our destructive LN is out, its LNA not in */
     uint8_t vsa, vra;
+    uint8_t rate_lna;            /* HST: the far end has acknowledged a 0x2R/0x3R of ours (Annex A's
+                                    way: V(SA) then moves on without one on evidence; a Courier's,
+                                    none: it stays; hst_attention). In vra's padding: the struct
+                                    keeps its size on every target */
     int lna_due; uint8_t lna_nr;
     uint8_t attn_cmp;            /* HST: attn_rx is what an LN with N(SA) V(RA) - 1 is compared with
                                     (the same code a repeat, another a new attention); 0 forgotten:

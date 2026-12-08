@@ -853,6 +853,11 @@ enum { HST_XS_NONE = 0, HST_XS_CUT, HST_XS_GAP, HST_XS_WAIT };
 #define HST_TAKE_CODE       4         /* ... the code listened at when the far end has never
                                          held forward: 9600, the XID's opening rate and the
                                          Courier's in that recording [OURS] */
+#ifndef HST_FWD_MAX_CODE
+#define HST_FWD_MAX_CODE    4         /* our forward channel at most 9600 without
+                                         ANS_OPT_HST_FWD_FULL (include/v90modem.h
+                                         V90M_OPT_HST_FWD_FULL, [REC] 2026-12-05..08) */
+#endif
 
 /* rate changes (spec "Rate changes", decision 15; Task 22b). The policy,
  * holding the back channel (we receive the forward one) [PUB, US

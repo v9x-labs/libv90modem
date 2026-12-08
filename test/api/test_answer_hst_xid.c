@@ -155,6 +155,7 @@ static void our_init(our_t *o, const our_cfg *c)
     CHECK(o->ec != NULL);
     v90m_cfg_default(&mc);
     mc.role = V90M_ROLE_ANSWER; mc.modulations = c->mods; mc.max_down_bps = c->max_down;
+    mc.options = V90M_OPT_HST_FWD_FULL;   /* our forward channel up to 14400, as the cases were written for */
     mc.getbit = our_get; mc.putbit = our_put; mc.on_event = our_event; mc.user = o;
     o->m = v90m_create(&mc, &err);
     CHECK(o->m != NULL);

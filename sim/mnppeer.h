@@ -125,9 +125,12 @@ typedef struct {
     int drop_ln;         /* the first N LN frames received are lost: neither taken nor
                             acknowledged (a peer deaf to attention; the final review's m2) */
     int no_lna_rate;     /* HST: an LN of 0x2R or 0x3R gets no LNA, and is taken each time it comes
-                            (a repeat of the same N(SA) too), as a Courier V.Everything holding
-                            forward did: it carried out our 0x26 every time we sent it, LNA never
-                            (hst-facts `Rate changes`, [REC] 2026-12-05) */
+                            (a repeat of the same N(SA) too), V(RA) left as it is; any other LN
+                            with N(SA) neither V(RA) nor V(RA) - 1 gets nothing; as a Courier
+                            V.Everything holding forward did: it carried out our 0x26 every time
+                            we sent it, LNA never (hst-facts `Rate changes`, [REC] 2026-12-05),
+                            and ignored our 0x15 one N(SA) past our 0x35 and 0x25 (`Data and
+                            attention`, [REC] 2026-12-08) */
     int rej_03;          /* HST, streamlined: the first LT out of sequence after a gap (N(S) past
                             V(R)) gets an LA and straight after it `03 N(R) N(k)` with that LA's
                             N(R) and N(k), once a V(R); the LTs after it in the gap go
@@ -230,6 +233,9 @@ typedef struct {
     uint8_t vsa, vra;
     int lna_due; uint8_t lna_nr;
     int lnr[MNPP_LNQ], lnr_n;     /* codes received */
+    int ln_last;                  /* HST: the code of the last LN taken, -1 none (an LN with
+                                     N(SA) V(RA) - 1 and another 0x2R/0x3R code is new, as our
+                                     endpoint takes it: mnp.c on_ln) */
     int brk_wait;                 /* our destructive LN is out, its LNA not in */
 
     /* disconnect */

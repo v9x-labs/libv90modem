@@ -428,6 +428,22 @@ typedef enum {
  * heard in the usual 650 ms ends V90M_END_NO_COMMON as before.
  * Calling: ignored. */
 #define V90M_OPT_NO_V8          0x8000u
+/* Not a modulation (EXPERIMENTAL, added in 0.9.0): an option bit, in
+ * .options only. Answering HST: our forward channel (what we send when we
+ * hold it) up to 14400 bit/s, as before 0.9.0. Without it, from 0.9.0, at
+ * most 9600 from the first rate change on: one a far end asks above it
+ * (0x3R by marks) is acknowledged and left at 9600 (from above, a switch by
+ * marks to 9600), a retrain (0x2R) above it is at 9600, and our reversal
+ * request asks for 9600. The retrain after MNP's LRs is still at the best
+ * rate agreed, which the far end's receiver expects (the XID start opens
+ * at 9600 and has none). What the far end sends forward is not held by it
+ * (max_up_bps holds that), nor are the rates agreed in the LRs
+ * (max_down_bps, which holds both). Why: a USR Courier V.Everything lost some 80 % of our LTs at
+ * 12000 and 14400 on the bench (15 to 40 % at 9600) while asking to go up,
+ * where its own forward channel at 12000 and 14400 reached us with none
+ * lost (docs/history/hst-facts.md, [REC] 2026-12-05..08). max_down_bps
+ * still holds it lower. Calling: ignored. */
+#define V90M_OPT_HST_FWD_FULL   0x4000u
 
 /* the modulation of a connection (v90m_state.modulation) */
 typedef enum {

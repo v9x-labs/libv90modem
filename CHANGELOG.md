@@ -10,6 +10,36 @@ this library's own answering modem, never against a real modem or server.
 
 ## Unreleased (0.9.0)
 
+The Courier on 32c9f41 (three calls). Call 2 (it held forward at 12000):
+24 of 60 pings lost. We held the back channel; after our 0x35 and 0x25,
+which it carried out with no LNA, our 0x15 (reversal) went one N(SA) past
+its V(RA) and it ignored it, ten times in 104 s; each one held our LTs up
+to 12 s, the caller's IPCP Configure-Requests went unanswered past pppd's
+3 s timer, and IPCP and CCP restarted for some 20 s, the pings with them.
+From the recordings: it keeps its V(RA) on a 0x2R/0x3R (it never
+acknowledges one, and carries out a repeat of the same N(SA)).
+- HST MNP: holding back, V(SA) stays where it is when our 0x2R/0x3R ends
+  unacknowledged (carried out, or superseded), until the far end has
+  acknowledged one of them (`mnp_t.rate_lna`, in padding: no size change);
+  then Annex A's way, as before. Test: `test_answer_hst`
+  `retrain_no_lna_rev` (sim/mnppeer `no_lna_rate` now keeps V(RA) on a
+  0x2R/0x3R and ignores an LN ahead of it): before, our 0x16 never
+  granted in 30 s; now within 0.5 s.
+
+Our forward channel at 12000 and 14400: the Courier lost some 80 % of our
+LTs (15 to 40 % at 9600), each loss costing the window behind it, while
+asking to go up; its own at 12000 and 14400 reached us with none lost.
+No fault found in our transmitter (our receiver decodes it at 30 dB; the
+echo through the far ATA shows no lost packets).
+- HST: `V90M_OPT_HST_FWD_FULL` (new, `.options`): without it our forward
+  channel goes no higher than 9600 from the first rate change on (a far
+  end's 0x3R/0x2R above it at 9600, our 0x1R asks 9600; `HST_FWD_MAX_CODE`
+  in hst.h, the ceiling in the mailbox's padding, `hst_link_t.cap_fwd_code`).
+  The far end's forward channel and the agreed rates are not held by it.
+  Test: `test_answer_hst` `courier_cap`: the Courier's 0x34, 0x35, 0x36:
+  one switch to 9600, none up; its forward channel at 14400 after its
+  reversal. The test suite's other cases set the option.
+
 The Courier on 072280f, holding forward (six calls): in five of them our
 0x2R (holding back, after an upshift it did not carry out by marks) stayed
 out for the rest of the call. It carried the 0x2R out (its training at R)

@@ -194,6 +194,10 @@
  *               HST_REV_DRAIN_MS of ones before our training
  *   retrain_no_lna (49) our 0x26 carried out with no LNA: its training
  *               acknowledges it, our LN not sent again
+ *   retrain_no_lna_rev (56) then our 0x1R, at the caller's V(RA) (kept on
+ *               a 0x2R/0x3R): granted
+ *   courier_cap (57) courier without V90M_OPT_HST_FWD_FULL: our forward
+ *               channel at 9600 throughout, its at 14400
  *   flag_after_ones  (45) our switch to the forward channel, 12 times at as
  *               many points of the back channel's frames: every LA we build
  *               from there on reaches the caller (a flag of its own after
@@ -755,6 +759,7 @@ static our_cfg hst_ours(void)
     memset(&c, 0, sizeof c);
     c.mods = V90M_MOD_V21 | V90M_MOD_V22 | V90M_MOD_V32BIS | V90M_MOD_V34 | V90M_MOD_V90 | V90M_MOD_HST;
     c.link = 1;
+    c.opts = V90M_OPT_HST_FWD_FULL;      /* our forward channel up to 14400, as the cases were written for */
     return c;
 }
 
@@ -2250,7 +2255,7 @@ static void fallback(void)
     long t_deg, n_ln, t_last, t_stop = -1;
     int k;
     hc_defaults(&hc);
-    hc.rev_backlog = 64; hc.rates = (uint8_t)rates_mask(5);
+    hc.rev_backlog = 64; hc.rates = (uint8_t)rates_mask(5); hc.no_lna_rate = 1;   /* a Courier: no LNA for a 0x2R/0x3R, V(RA) kept, each repeat carried out ([REC]) */
     printf("fallback: holding back at 12000, the line at 15 dB SNR: down to 7200, and staying there\n");
     /* seed 2212: the 15 dB line sits at the 7200 / 4800 edge, and the outcome
      * turns on the noise. 2210 passed with the holder's 20 ms; with
@@ -2279,7 +2284,7 @@ static void fallback(void)
     bound("in data at 7200, holding back", a->phase == ANS_HST && a->u.hst.link.role == HST_ROLE_BACK
           && hst_frx_state(&a->u.hst.frx) == HST_FRX_DATA && a->u.hst.frx.code == 3 && a->rx_bitrate == 7200);
     for (k = 0; k < O.nev; k++) if (O.ev[k] == V90M_EV_DATA_STOPPED) t_stop = O.ev_ms[k];
-    bound("no loop: at most 8 retrains, none and no LN in the last 15 s", ss.retrains - ss0.retrains <= 8 && n_ln <= 10
+    bound("no loop: at most HST_RC_FAILS retrains a rate (a Courier carries out each), none and no LN in the last 15 s", ss.retrains - ss0.retrains <= 3 * HST_RC_FAILS && n_ln <= 10
           && t_last >= 0 && t_last < t_deg + 30000 && t_stop < t_deg + 30000);
     rc_data_line();
     bound("the data intact", C.bad == 0 && O.bad == 0 && O.end_ms < 0);
@@ -2369,6 +2374,42 @@ static void retrain_no_lna(void)
            htr_from(t0, 0), v90m__ec(O.ec)->l.mnp.ln_code >= 0);
     bound("our 0x26 once, the caller's one training, nothing outstanding",
           RC.nln == 1 && RC.ln[0] == 0x26 && htr_from(t0, 0) == 1 && v90m__ec(O.ec)->l.mnp.ln_code < 0);
+    bound("the data both ways intact", C.bad == 0 && O.bad == 0 && O.end_ms < 0);
+}
+
+/* retrain_no_lna_rev (the bench, 32c9f41 call 2, [REC]): holding back,
+ * our 0x35 and 0x25 carried out with no LNA, then our backlog: our 0x15
+ * went one N(SA) past the Courier's V(RA), which it keeps on a 0x2R or
+ * 0x3R, and it ignored it, ten times in 104 s, while our LTs waited
+ * (a PPP round trip over 3 s: IPCP restarted, 24 of 60 pings lost).
+ * Here the caller (hstcall no_lna_rate) keeps V(RA) on our 0x26 and
+ * ignores an LN ahead of it: our 0x1R after the 0x26 must be granted */
+static void retrain_no_lna_rev(void)
+{
+    hstcall_cfg hc;
+    our_cfg oc = hst_ours();
+    long t0, t_rev = -1;
+    hc_defaults(&hc);
+    hc.rev_backlog = 64; hc.no_lna_rate = 1;
+    printf("retrain_no_lna_rev: holding back, our 0x26 carried out with no LNA, then our 0x1R\n");
+    rc_call(&hc, &oc, 100000000L, 2048, 2311u);
+    C.after_fwd = 1;
+    run_ms(60000L, holding_back_data);
+    run_ms(now_ms + 2000, ended);
+    CHECK_EQ_I(v90m_retrain(O.m), V90M_OK);
+    run_ms(now_ms + 8000, ended);
+    t0 = now_ms;
+    O.to_send += 4096;                                   /* our backlog: our 0x1R */
+    while (now_ms < t0 + 30000L && O.end_ms < 0 && t_rev < 0) {
+        run_ms(now_ms + 1, NULL);
+        if (ans()->u.hst.link.role == HST_ROLE_FWD) t_rev = now_ms;
+    }
+    printf("  our LNs %d (", RC.nln);
+    { int i; for (i = 0; i < RC.nln; i++) printf(" %02X", RC.ln[i]); }
+    printf(" ); the forward channel ours %ld ms after the backlog, at code %d\n", t_rev >= 0 ? t_rev - t0 : -1L,
+           ans()->u.hst.code);
+    bound("our 0x1R granted within 8 s of the backlog", t_rev >= 0 && t_rev - t0 <= 8000);
+    run_ms(now_ms + 60000L, ended);
     bound("the data both ways intact", C.bad == 0 && O.bad == 0 && O.end_ms < 0);
 }
 
@@ -2597,7 +2638,7 @@ static void retrain_failed(void)
     long t_deg;
     int k, only24 = 1;
     hc_defaults(&hc);
-    hc.rev_backlog = 64; hc.rates = 0x10;
+    hc.rev_backlog = 64; hc.rates = 0x10; hc.no_lna_rate = 1;   /* a Courier: no LNA for a 0x2R/0x3R, V(RA) kept, each repeat carried out ([REC]) */
     printf("retrain_failed: holding the back channel at 9600, the one rate agreed; the line at 3 dB SNR\n");
     rc_call(&hc, &oc, 100000000L, 2048, 2304u);
     C.after_fwd = 1;
@@ -2713,7 +2754,7 @@ static void unlock_loop(void)
     long t0, t, t4 = -1;
     int k, n5 = 0, n4 = 0;
     hc_defaults(&hc);
-    hc.rev_backlog = 64; hc.rates = 0x30;
+    hc.rev_backlog = 64; hc.rates = 0x30; hc.no_lna_rate = 1;   /* a Courier: no LNA for a 0x2R/0x3R, V(RA) kept, each repeat carried out ([REC]) */
     printf("unlock_loop: holding the back channel at 12000, its lock lost every 4 s\n");
     rc_call(&hc, &oc, 100000000L, 2048, 2307u);
     C.after_fwd = 1;
@@ -2871,6 +2912,55 @@ static void courier(void)
           RV.n == 1 && RV.to[0] == HST_ROLE_BACK && RV.nhc == 1 && RV.hc_len[0] == (HST_LONG_V17 ? 64 : HC_CR_TRN));
     bound("our receiver in data on it at 14400 (RATES rx 14400)", RC.nrx >= 1 && RC.rx_code[0] == 6 && rates_at(RV.sw[0], 0, 14400) >= 0);
     rc_data_line();
+    bound("the data both ways intact", C.bad == 0 && O.bad == 0 && C.r == O.to_send && O.r == C.to_send && O.end_ms < 0);
+}
+
+/* courier_cap (the bench, 2026-12-05..08, [REC]): `courier` without
+ * V90M_OPT_HST_FWD_FULL. The Courier lost some 80 % of our LTs at 12000
+ * and 14400 while asking for them, where its own at 14400 reached us
+ * whole: our forward channel at most 9600 (HST_FWD_MAX_CODE) from its
+ * first rate change on. The retrain after the LRs is at the best agreed
+ * rate, as the caller expects; its 0x34 then switches us by marks to
+ * 9600, its 0x35 and 0x36 are acknowledged and leave us there; its
+ * forward channel after its reversal still at 14400 (RATES rx 14400);
+ * the data both ways intact */
+static void courier_cap(void)
+{
+    hstcall_cfg hc;
+    our_cfg oc = hst_ours();
+    v90m_ec_status es;
+    int top = 0;
+    hc_defaults(&hc);
+    hc.ln_nsa_fixed = 1; hc.bpre_syms = 17; hc.courier_train = !HST_LONG_V17;
+    hc.force_kind = 0x30; hc.force_rate_code = 4; hc.force_rate_at_ms = 12000;
+    hc.force_more[0].kind = 0x30; hc.force_more[0].code = 5; hc.force_more[0].at_ms = 13900;
+    hc.force_more[1].kind = 0x30; hc.force_more[1].code = 6; hc.force_more[1].at_ms = 15800;
+    hc.rev_backlog = 64;
+    oc.opts = 0;                                         /* our ceiling: 9600 */
+    printf("courier_cap: as courier, our forward channel at most 9600\n");
+    our_init(&O, &oc);
+    line_init(0, 3901u);
+    cal_init_hst(&hc, 2048, 12288, 3901u);
+    C.after_fwd = 1;
+    rv_init();
+    run_start();
+    while (now_ms < 60000L && O.end_ms < 0 && !holding_back_data()) {
+        const hst_t *h;
+        run_ms(now_ms + 1, NULL);
+        h = &ans()->u.hst;
+        if (RC.nmk && h->link.role == HST_ROLE_FWD && hst_ftx_in_data(&h->ftx) && !hst_ftx_marking(&h->ftx) && h->ftx.code > top)
+            top = h->ftx.code;
+    }
+    run_ms(now_ms + 3000L, ended);
+    run_ms(60000L, data_done);
+    v90m_ec_get_status(O.ec, &es);
+    printf("  our switches by marks %d: %d to %d; our forward channel's highest code in data after %d; the caller's V(SA) %d,"
+           " its last LN 0x%02X; violations %lu\n", RC.nmk, RC.mk_from[0], RC.mk_to[0], top, (int)HC.mnp.vsa, es.attn_rx,
+           es.violations);
+    bound("its 0x34 our one switch by marks, 14400 to 9600; at 9600 after it, its three LNs taken",
+          RC.nmk == 1 && RC.mk_from[0] == 6 && RC.mk_to[0] == 4 && top == 4 && HC.mnp.vsa == 1 && es.violations == 0);
+    bound("its reversal: our receiver in data on it at 14400 (RATES rx 14400)",
+          RV.n == 1 && RV.to[0] == HST_ROLE_BACK && RC.nrx >= 1 && RC.rx_code[0] == 6 && rates_at(RV.sw[0], 0, 14400) >= 0);
     bound("the data both ways intact", C.bad == 0 && O.bad == 0 && C.r == O.to_send && O.r == C.to_send && O.end_ms < 0);
 }
 
@@ -3043,7 +3133,7 @@ static void courier_take_ln(void)
     courier_take_run(450, 480, 3911u);
 }
 
-#define NCASES 55
+#define NCASES 57
 /* The program is built as several (make: api_test_answer_hst_<k>, from
  * this file with -DHST_PART=k), so that none runs much over 30 s on
  * x86-64 (the whole set took 187 s; the final review's m7). With no case
@@ -3079,7 +3169,7 @@ static int in_part(int c)
     case 3: return c == RATES_6;
     case 4: return (c >= 2 && c <= 11) || c == 41 || c == 42;
     case 5: return (c >= 12 && c <= 24) || c == 40;
-    case 6: return (c >= 25 && c <= 39) || c == 43 || c == 44 || c == 45 || c == 46 || c == 47 || c == 48 || c == 49;
+    case 6: return (c >= 25 && c <= 39) || c == 43 || c == 44 || c == 45 || c == 46 || c == 47 || c == 48 || c == 49 || c == 56 || c == 57;
     default: return 1;
     }
 }
@@ -3202,6 +3292,8 @@ static void run_case(int c)
     case 53: rev_interactive(64, 1000, 120, 601u); break;
     case 54: rev_bulk(16384, 0, 611u); break;
     case 55: rev_bulk(16384, 1, 613u); break;
+    case 56: retrain_no_lna_rev(); break;
+    case 57: courier_cap(); break;
     default: break;
     }
 }
@@ -3210,7 +3302,7 @@ int main(int argc, char **argv)
 {
     /* the whole set's order; the BinModem profile's (its own, below) */
     static const int order[] = { RATES_23, RATES_45, RATES_6, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
-                                 18, 40, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 33, 35, 38, 36, 37, 39, 43, 44, 45, 46, 47, 48, 49, 41, 42 };
+                                 18, 40, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 33, 35, 38, 36, 37, 39, 43, 44, 45, 46, 47, 48, 49, 56, 57, 41, 42 };
     static const int order_bm[] = { RATES_23, RATES_45, RATES_6, 12, 33, 34, 19, 23 };
     int only;
     size_t i;

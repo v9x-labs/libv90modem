@@ -896,10 +896,17 @@ static void on_frame_annex(mnppeer_t *p, const uint8_t *b, int n, int framing)
         if (p->ln_dropped < p->cfg.drop_ln) { p->ln_dropped++; return; }   /* lost (drop_ln) */
         if (p->cfg.no_lna_rate && p->hst && ((b[7] >> 4) == 2 || (b[7] >> 4) == 3)) {
             if (p->lnr_n < MNPP_LNQ) p->lnr[p->lnr_n++] = b[7];
-            if (b[4] == p->vra) p->vra++;
-            return;                                      /* no LNA */
+            return;                                      /* no LNA, V(RA) as it is */
         }
-        if (b[4] == p->vra) {                            /* A.7.4.3 */
+        if (p->cfg.no_lna_rate && p->hst && b[4] != p->vra && b[4] != (uint8_t)(p->vra - 1))
+            return;                                      /* ahead of V(RA): nothing at all */
+        if (p->hst && b[4] == (uint8_t)(p->vra - 1) && b[7] != p->ln_last && p->lnr_n < MNPP_LNQ
+            && ((b[7] >> 4) == 2 || (b[7] >> 4) == 3)) {
+            /* HST: the last N(SA) with another rate change is a new one
+             * (a sender that keeps V(SA) without our LNA); V(RA) stays */
+            p->lnr[p->lnr_n++] = b[7];
+            p->ln_last = b[7];
+        } else if (b[4] == p->vra) {                     /* A.7.4.3 */
             if (p->lnr_n == MNPP_LNQ) {
                 /* no room: neither taken nor acknowledged; the sender's
                  * T401 brings it again (A.7.4.7) */
@@ -907,6 +914,7 @@ static void on_frame_annex(mnppeer_t *p, const uint8_t *b, int n, int framing)
                 return;
             }
             p->lnr[p->lnr_n++] = b[7];
+            p->ln_last = b[7];
             p->vra++;
             /* Table 5, destructive; but during our own destructive break
              * (Table 4: data held and discarded "until receive
@@ -1126,6 +1134,7 @@ void mnppeer_init(mnppeer_t *p, const mnp_peer_cfg *c)
     }
     p->ln_code = -1;
     p->vsa = p->vra = 1;
+    p->ln_last = -1;
     p->last_layout_rx = -1;
     p->last_nr = -1;
     p->rng = p->cfg.seed ? p->cfg.seed : 0x2545F491u;

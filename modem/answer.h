@@ -202,6 +202,10 @@ typedef enum {
                                    then the start-up of a caller without V.8
                                    (V90M_OPT_NO_V8). x2, K56flex (V.8bis) and V.92 Quick
                                    Connect, which need V.8, are not offered */
+/* answer_cfg.v8_opts also (0.9.0; the octet's other bits, answer_t keeps its
+ * size): HST, our forward channel up to 14400 (V90M_OPT_HST_FWD_FULL);
+ * without it, HST_FWD_MAX_CODE (hst.h) */
+#define ANS_OPT_HST_FWD_FULL 0x02u
 /* with ANS_MODE_HST and ANS_MODE_HST_LINKED: HST started through the V.42
  * XID on a V.22bis call (V90M_OPT_HST_XID; ans_hst.c ans_start_hst_xid) */
 #define ANS_MODE_HST_XID 0x10000000u
@@ -273,7 +277,7 @@ typedef struct {
                                 downstream to have: -0.5 dBm0 less 0.5 dB per step, 1..31;
                                 0 = the default, ANS_MAX_TX_CODE (-12 dBm0) (a byte since
                                 0.9.0: it was an int, and v8_opts takes the room) */
-    uint8_t       v8_opts;   /* ANS_V8_OPT_*: V.8's way */
+    uint8_t       v8_opts;   /* ANS_V8_OPT_*: V.8's way; ANS_OPT_HST_FWD_FULL */
     int16_t       qc_level_db10; /* Quick Connect's ANSpcm level asked for (qc_lm_at), 0.1 dBm0;
                                 0: -15 dBm0, or the nearest to tx_dbm0 when that is lower.
                                 (The last two octets of the int max_tx_code was: answer_t

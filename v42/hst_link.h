@@ -106,6 +106,8 @@ typedef struct {
     /* the pump writes */
     uint8_t  offer_rates;     /* 0xC0 rates: n = 2..6 with 2400n <= max_down_bps (0x7C unlimited) */
     uint8_t  cap_up_code;     /* highest rate code we may receive (max_up_bps), 6 unlimited */
+    uint8_t  cap_fwd_code;    /* highest rate code we send forward at (hst.h HST_FWD_MAX_CODE,
+                                 6 with ANS_OPT_HST_FWD_FULL), 0 = none: our 0x1R asks no higher */
     int      trained;         /* our first training has gone out */
     int      role, tx_bps, rx_bps, fwd_code;   /* the endpoint recomputes T401 (mnp_set_rates) when they change */
     int      ln_req;          /* attention the pump wants sent (0x1R/0x2R/0x3R), 0 = none; endpoint clears it */
