@@ -357,6 +357,11 @@ docs/api.md, "The training watch".
   (`test_slips` retrain in a burst, the watch on); the V.34 caller alike.
   A burst that stays: no record, no retrain. Bursts every 6.8 s: the
   same counts as without it.
+- Bearer A/B (`tools/ab-run.sh`, 10 seeds, V.34 and V.90, base 03face0
+  against `-o 512`): all 14 profiles the same, trial for trial (280
+  pairs). The retrain in a burst over the same 10 seeds (RMS 175 to 275,
+  the burst ending 0 to 2 s after the retrain's data): back to 31200 in
+  20 of 20 against 2 of 20, 8.6 to 17.8 s after the burst.
 - API: rule `noisy_training` (appended). `build/bearer-trial -o 512`
   turns it on at both ends. `v90m_mem_size()` unchanged (narrowed ints).
 
