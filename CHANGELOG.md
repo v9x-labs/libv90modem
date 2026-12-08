@@ -334,6 +334,42 @@ report nothing changes, sample for sample.
   is the answering engine's and does not move (106568 on x86-64, 106256
   on armv5 and armv7).
 
+### Changed, either role: V.90 and V.92 under the supervisor (the link supervisor's stage 4)
+
+The V.90 / V.92 modems' rules move out of their engines into the
+supervisor (#27), unchanged: what they decide, and when, is as before.
+- Answering: the digital modem's V.34 upstream (0.8.0's line E, as V.34's:
+  the error watch's resync and drop, the frame watch, the host's slip, the
+  B1 rules, dead and lost, the up-step and its grace, the caller's
+  renegotiation after a drop of ours) move from `modem/p34d.c` to
+  `modem/sup90d.c`. The engine measures and carries them out.
+- Calling: the analogue modem's downstream watch (0.8.0's E2 and E3) moves
+  from `modem/v90a_watch.c` to `modem/sup90a.c`. The engine sums, once a
+  data frame, the receiver's error and the noise CP was designed for; the
+  watch's thresholds are the supervisor's margin rules on them (the margin
+  of the measurements' `margin_db10`: degraded under 0 dB, collapsed under
+  -9 dB, good over +9 dB, the level moved 3 dB), each the exact comparison
+  it was.
+- The margin of the answerer's measurements is 0.8.0's F20 as it stands:
+  the error's 1024-symbol mean against the limit of the rate the start-up
+  took from TRN2d's data-mode SNR; `rate_down` reads the same mean.
+- The supervisor decides for V.90 and V.92 (`ORIG_V90`, `ANS_V90`) and no
+  longer shadows them: a V.90 call has no shadow records.
+- No echo search yet for the digital modem's near canceller (docs/api.md,
+  "The echo search"). A move at the caller's ATA (its playout) moves our
+  echo and slips the PCM downstream with it: the caller's watch retrains
+  on the collapse within 250 ms, before a search's first verdict. A move
+  of the upstream alone (late or repeated packets on their way to us)
+  is the search's case: in simulation with an echo some 10 dB down at the
+  caller's hybrid (`sim/impair` echo_b 0.3; the A/B profiles have none),
+  20 ms moves every 15 s lost 7 of 10 calls (late) and 10 of 10 (dup) in
+  60 s, each renegotiation failing into a retrain; with no echo, none.
+  Left for when V.34's search has settled (its drift fix is still new),
+  as one search both engines use rather than a copy.
+- Nothing else changes: `v90m_mem_size()` the same; the replay proof
+  against stage 3 differs in shadow lines only, every decided bit the
+  same.
+
 ### Added, either role: V.34's echo search (the link supervisor's stage 3)
 
 **Experimental**, off by default: on a line whose clock drifts steadily it

@@ -712,7 +712,7 @@ int p34d_retrain(p34d_t *p)
     return 0;
 }
 
-/* ---- for the supervisor's rules (sup90.c, p34di.h) ---- */
+/* ---- for the supervisor's rules (sup90d.c, p34di.h) ---- */
 
 void p34d__retrain(p34d_t *p, int ours) { retrain(p, ours); }
 void p34d__fail(p34d_t *p, int err) { fail(p, err); }

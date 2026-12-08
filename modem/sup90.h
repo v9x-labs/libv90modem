@@ -1,5 +1,5 @@
 /* The link supervisor's rules for V.90 and V.92 (0.9.0, #23 stage 4, #27):
- * see sup90.c. Called by the engines: the digital modem's (p34d.c) for its
+ * see sup90d.c and sup90a.c. Called by the engines: the digital modem's (p34d.c) for its
  * V.34 upstream, the analogue modem's (v90a_watch.c) for its PCM
  * downstream. Each decision is a note in the engine's own note (supnote.h),
  * the rule and the rung it took. */

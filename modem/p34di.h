@@ -1,5 +1,5 @@
 /* What the V.90 digital modem's engine (p34d.c) carries out for the rules
- * the supervisor holds for its upstream (sup90.c, 0.9.0 #27). Internal. */
+ * the supervisor holds for its upstream (sup90d.c, 0.9.0 #27). Internal. */
 #ifndef V90D_MODEM_P34DI_H
 #define V90D_MODEM_P34DI_H
 #include "p34d.h"
