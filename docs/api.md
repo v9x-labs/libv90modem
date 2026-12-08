@@ -1090,6 +1090,35 @@ packets the ways an HT802V2 does, at 3200 baud and at 3429, with an A/B
 against the rules alone (a jump of 160 samples: one renegotiation, under a
 second, against a retrain and 11 s without data).
 
+Its memory on the answering side is `answer_t`'s union, which the other
+engines share. Only the V.34 engine reads it, and that engine runs only
+in V.34 entered from V.8 (a fresh engine, the search cleared at each
+Phase 3) and is left for good: x2's marker or K56flex's flagged INFO1a
+(both from Phase 2), or the call's end. `test/test_echo_union.c` checks
+this on every sample of whole calls, both ends with the search on: a V.34
+call through a retrain of each end's, a renegotiation of each's and a
+cleardown (no other engine's phase between or after; nothing writes the
+union or the caller's search after the end; the V.34 engine does not
+run), and an x2 client sent from V.34's Phase 2 to x2 (the V.34 engine
+never ran a sample of Phase 3 or data). `make check-asan-echo` runs it and
+`test_echo_search` under ASan; `make check-ubsan` covers both.
+
+Cost: with the search on, V.34 data mode costs some 3 % more (32.42 to
+33.39 million ARMv5 instructions a second of line; about 2.7 % of the
+x86-64 CPU time); off, a test a sample (V.34 within its 1 % budget).
+
+What to look for with it on (`V90M_OPT_DECISION_EVENTS`, or
+`v90m_get_decision` after each block): `echo_moved` / `echo_b1_resume`
+(`repair`) with `echo_move` the samples it moved, then nothing more for a
+lost packet, or `echo_tx_slip` (`reneg_same`) for a move towards the far
+end; `echo_wait` before a rule's own answer where the echo stayed. A
+regression shows as an `echo_wait`, then `resync` (or `frames`), then a
+retrain some 2.5 s later with no record of its own: a renegotiation that
+timed out. In simulation that happens on a bearer whose clock drifts 100
+ppm (sim/impair `drift+100`, `drift-100`), where the search finds
+nothing to move: there it costs more than it saves.
+
+
 ## Control calls
 
 | | |

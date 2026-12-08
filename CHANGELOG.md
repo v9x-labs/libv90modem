@@ -368,6 +368,18 @@ rules answer as without it. docs/api.md, "The echo search".
   jump of 160 samples costs a renegotiation and 0.9 s of data, against a
   retrain and 11 s without the search; a lost 20 ms packet nothing,
   against a retrain, 9 s and the rate.
+- `test_echo_union` (new): the answering side's search lives in
+  `answer_t`'s union; whole calls with the search on at both ends (a V.34
+  call through each end's retrain and renegotiation and a cleardown; an x2
+  client sent on from V.34's Phase 2) show the V.34 engine never runs
+  while another engine owns the union, nor after. `make check-asan-echo`
+  (new) runs it and `test_echo_search` under ASan.
+- On, it costs V.34 data mode some 3 % (ARMv5, 32.42 to 33.39 million
+  instructions a second of line; x86-64 about 2.7 % of the CPU time). In
+  simulation it does worse on a bearer whose clock drifts 100 ppm
+  (`drift-100`: 51 per mille delivered against 795): an `echo_wait`
+  before each resync, whose renegotiation then times out into a retrain.
+  Off by default until a live A/B through the HT802.
 - Off, nothing changes, sample for sample. Memory: `v90m_mem_size()`
   grows by 16 octets on x86-64 (107304 to 107320) and 8 on 32-bit ARM
   (107000 to 107008), the search's pointer in the engines' configuration;
