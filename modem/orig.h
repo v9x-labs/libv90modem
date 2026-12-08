@@ -82,6 +82,7 @@
 #include "v23.h"
 #include "async.h"
 #include "v34orig.h"
+#include "v34srch.h"
 #include "v90a.h"
 #include "x2c.h"
 #include "k56c.h"
@@ -149,6 +150,8 @@ typedef enum {
  * own answerer only (test/api/test_v32terbo); the SNR probe has no terbo
  * figure yet (v32_pw) */
 #define ORIG_OPT_V32TERBO    0x20000u
+/* V.34's echo search (0.9.0, #26; V90M_OPT_ECHO_SEARCH): orig_t.srch, modem/sup34.c */
+#define ORIG_OPT_ECHO_SEARCH 0x40000u
 /* orig_cfg.v23_opts (a field of its own: the high bits of modes are
  * other options), the numbers of ANS_V23_OPT_*, with V8_MOD_V23 or
  * V8_MOD_V23HD:
@@ -252,6 +255,10 @@ typedef struct {
     callev_t   ev;
     int        rt_seen, rt_ours_seen, rt_ours, v22_why;
     uint32_t   v22_at;       /* ... and where it began (ev's clock) */
+    /* (0.9.0, #26) V.34's echo search (ORIG_OPT_ECHO_SEARCH): its state. Not in
+     * e: V.34's engine is there. orig_t stays smaller than answer_t, which
+     * sets v90m_mem_size */
+    v34srch_t  srch;
 } orig_t;
 /* V.23's engine shares the union with the others, and fits in it */
 typedef char orig_v23_size_check[sizeof(v23_t) <= sizeof(v90a_t) ? 1 : -1];

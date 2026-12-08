@@ -48,6 +48,9 @@ typedef struct {
     double ppm, foff, snr_db, tilt;
     int nsym, l;
     double sync_off;        /* extra delay told to qamrx_sync, samples */
+    int spoil;              /* >0: the receiver kept at symbol KEEP_AT, then adapted on random
+                               points for spoil symbols, put back, and coasting for COAST_N */
+    int no_put_back;        /* spoil: not put back (the coasting as with) */
 } scen_t;
 
 typedef struct {
@@ -56,7 +59,13 @@ typedef struct {
     int errors;
     int cen0, cen1;         /* tap centroid after training / at the end */
     double freq_hz;
+    int errors_back;        /* spoil: errors from COAST_N + 500 symbols past the put-back on */
+    int taps_back;          /* spoil: taps put back as kept (1) */
+    int clock_coast;        /* spoil: coasting symbols whose clock moved by other than t_integ */
 } res_t;
+
+#define KEEP_AT 20000
+#define COAST_N 200
 
 static void run(const scen_t *s, res_t *o)
 {
@@ -65,6 +74,14 @@ static void run(const scen_t *s, res_t *o)
     double t0, e2 = 0, d2 = 0;
     long i, isync;
     int n, synced = 0;
+    /* spoil: the averaged frequency (qamrx.h, Q12), the clock 4096 symbols
+     * before the keep (its rate), the keep */
+    static qamrx_keep_t kp;
+    int64_t favg = 0, rate = 0;
+    uint32_t clk0 = 0, clk = 0, clk_prev = 0;
+    int back_at = -1;
+    rng_t grng;
+    rng_seed(&grng, 9);
 
     L = s->l; ntx = 0;
     rng_seed(&srng, 77); rng_seed(&nrng, 5);
@@ -98,12 +115,43 @@ static void run(const scen_t *s, res_t *o)
         } else {
             int32_t dr = slice1(rx.zr, n), di = slice1(rx.zi, n);
             double wr = txr[PRE + n] * QRX_REF, wi = txi[PRE + n] * QRX_REF;
-            if (fabs(dr - wr) > 2 || fabs(di - wi) > 2) o->errors++;
+            int flags = QRX_EQ | QRX_CARRIER | QRX_TIMING, mu = n < TRAIN + DD4 ? 11 : 13;
+            if (fabs(dr - wr) > 2 || fabs(di - wi) > 2) {
+                o->errors++;
+                if (back_at >= 0 && n >= back_at + COAST_N + 500) o->errors_back++;
+            }
             if (n >= s->nsym - s->nsym / 4) {
                 e2 += (rx.zr - wr) * (rx.zr - wr) + (rx.zi - wi) * (rx.zi - wi);
                 d2 += wr * wr + wi * wi;
             }
-            qamrx_update(&rx, dr, di, QRX_EQ | QRX_CARRIER | QRX_TIMING, n < TRAIN + DD4 ? 11 : 13);
+            /* spoil: wrong decisions from KEEP_AT on; then put back and
+             * coast; the keep, the put-back and the clock right after a
+             * symbol's update */
+            if (s->spoil && n > KEEP_AT && n <= KEEP_AT + s->spoil) {
+                dr = (int32_t)(rng_gauss(&grng) * QRX_REF); di = (int32_t)(rng_gauss(&grng) * QRX_REF);
+                mu = 11;
+            }
+            if (s->spoil && back_at >= 0 && n <= back_at + COAST_N) flags = QRX_COAST;
+            qamrx_update(&rx, dr, di, flags, mu);
+            if (s->spoil) {
+                clk = qamrx_clock(&rx, (uint32_t)(i + 1));
+                if (back_at >= 0 && n <= back_at + COAST_N && clk - clk_prev != (uint32_t)rx.t_integ) o->clock_coast++;
+                clk_prev = clk;
+                if (n <= KEEP_AT) favg = favg ? favg + rx.freq - favg / 4096 : (int64_t)rx.freq * 4096;
+                if (n == KEEP_AT - 4096) clk0 = clk;
+                if (n == KEEP_AT) {
+                    rate = (int64_t)(int32_t)(clk - clk0);    /* Q12 a symbol over 4096 */
+                    qamrx_keep(&rx, favg, clk, &kp);
+                }
+                if (n == KEEP_AT + s->spoil) {
+                    int k, same = 1;
+                    if (!s->no_put_back) qamrx_put_back(&rx, &kp, rate, clk);
+                    for (k = 0; k < QRX_NTAP; k++) same &= rx.cr[k] == kp.cr[k] && rx.ci[k] == kp.ci[k];
+                    o->taps_back = same;
+                    back_at = n;
+                    clk_prev = qamrx_clock(&rx, (uint32_t)(i + 1));
+                }
+            }
         }
     }
     o->snr_db = 10 * log10(d2 / (e2 + 1e-9));
@@ -277,6 +325,30 @@ int main(void)
     CHECK_EQ_I(o.errors, 0);
     CHECK_NEAR(o.cen1 / 256.0, o.cen0 / 256.0, 0.5);
     CHECK_NEAR(o.freq_hz, -5.0, 0.5);
+
+    /* kept, spoilt, put back (qamrx_keep / qamrx_put_back, QRX_COAST; Will
+     * Sowerbutts's voip-fixes 690d636): 2000 symbols adapted on random
+     * points, as on an echo that moved, take the taps, the carrier and the
+     * timing anywhere; put back, the taps as they were, the clock coasting
+     * at the rate it had, and the receiver decides again without an error
+     * once it adapts. Without the put-back it does not come back */
+    {
+        static const double ppm[] = { 100, -100 };
+        int k;
+        for (k = 0; k < 2; k++) {
+            s.ppm = ppm[k]; s.foff = ppm[k] > 0 ? 5.0 : -5.0; s.nsym = 30000; s.spoil = 2000;
+            run(&s, &o);
+            printf("  %+.0f ppm, %+.0f Hz, spoilt for %d symbols and put back: taps as kept %d, coasting clock off %d, errors after %d, slicer SNR %.1f dB\n",
+                   s.ppm, s.foff, s.spoil, o.taps_back, o.clock_coast, o.errors_back, o.snr_db);
+            CHECK_EQ_I(o.taps_back, 1); CHECK_EQ_I(o.clock_coast, 0);
+            CHECK_EQ_I(o.errors_back, 0); CHECK(o.snr_db > 35.0);
+        }
+        s.no_put_back = 1; s.ppm = 100; s.foff = 5.0;
+        run(&s, &o);
+        printf("  the same, not put back: errors after %d, slicer SNR %.1f dB\n", o.errors_back, o.snr_db);
+        CHECK(o.errors_back > 1000); CHECK(o.snr_db < 20.0);
+        s.spoil = 0; s.no_put_back = 0;
+    }
 
     /* hostile audio after S: no overflow, the mse stays in range, the
      * taps stay within their bound (2^30 and one stretch of updates) */

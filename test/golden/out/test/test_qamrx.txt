@@ -8,4 +8,7 @@
   3200 tilt, 32 dB: slicer SNR 32.4 dB, errors 0
   +100 ppm, +5 Hz: slicer SNR 37.2 dB, errors 0, centroid 36.01 -> 36.01, loop 4.79 Hz
   -100 ppm, -5 Hz: slicer SNR 37.2 dB, errors 0, centroid 35.97 -> 35.98, loop -4.83 Hz
-qamrx: 30 checks, 0 failures
+  +100 ppm, +5 Hz, spoilt for 2000 symbols and put back: taps as kept 1, coasting clock off 0, errors after 0, slicer SNR 37.3 dB
+  -100 ppm, -5 Hz, spoilt for 2000 symbols and put back: taps as kept 1, coasting clock off 0, errors after 0, slicer SNR 37.2 dB
+  the same, not put back: errors after 7163, slicer SNR -0.9 dB
+qamrx: 40 checks, 0 failures

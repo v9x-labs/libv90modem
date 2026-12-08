@@ -99,6 +99,7 @@
 #include "p2d.h"
 #include "p34d.h"
 #include "v34ans.h"
+#include "v34srch.h"
 #include "x2d.h"
 #include "k56d.h"
 #include "v8bis.h"
@@ -214,6 +215,9 @@ typedef enum {
  * offered (V90M_MOD_V32TERBO, issue #42), with V8_MOD_V32: the V.32bis
  * engine is given 16800 and 19200 under the ceiling (ans_start_v32) */
 #define ANS_V8_OPT_V32TERBO 0x08u
+/* ... and (0.9.0, #26) V.34's echo search (V90M_OPT_ECHO_SEARCH; u.srch,
+ * modem/sup34.c), when V.8 chose V.34 */
+#define ANS_V8_OPT_V34_ECHO_SEARCH 0x10u
 /* with ANS_MODE_HST and ANS_MODE_HST_LINKED: HST started through the V.42
  * XID on a V.22bis call (V90M_OPT_HST_XID; ans_hst.c ans_start_hst_xid) */
 #define ANS_MODE_HST_XID 0x10000000u
@@ -326,8 +330,13 @@ typedef struct {
      * ANS_HST_WAIT on (a caller without V.8, after ANSam: none of the
      * others; V.22 and V.21, which may follow it, keep their own storage).
      * u.qc: short Phase 1 of V.92's Quick Connect, during ANS_QC only
-     * (after V.8, before Phase 2: none of the others is in use then). */
-    union { v32_t v32; v92d_t v92; x2d_t x2; v8bis_t v8b; k56d_t k56; hst_t hst; qcd_t qc; v23_t v23; } u;
+     * (after V.8, before Phase 2: none of the others is in use then).
+     * u.srch (0.9.0, #26): V.34's echo search (V90M_OPT_ECHO_SEARCH),
+     * from ANS_V34's Phase 3 on when V.8 chose V.34 (ans_start_v34): x2
+     * and K56flex leave V.34 at its Phase 2, never to come back, and the
+     * others are not V.34. Not when V.90's Phase 2 chose V.34
+     * (v34.from_v90), whose retrains go back to V.90 and V.92. */
+    union { v32_t v32; v92d_t v92; x2d_t x2; v8bis_t v8b; k56d_t k56; hst_t hst; qcd_t qc; v23_t v23; v34srch_t srch; } u;
     v32_aadet_t aadet;       /* 1800 Hz from the caller while the answer tone runs */
     v21mod_t   fmod;
     int        bpos;         /* the place in bpf */

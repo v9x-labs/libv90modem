@@ -19,6 +19,7 @@ void ans_v34_cfg(const answer_t *a, v34ans_cfg *c)
     c->sr_mask = (a->cfg.modes & ANS_MODE_V34_NO_3429) ? P2N_SR_2400 | P2N_SR_3000 | P2N_SR_3200 : 0;
     c->k56 = (uint8_t)(ANS_K56_AGREED_OF(a) ? (a->p2cfg.alaw ? 2 : 1) : 0);     /* 2: A-law (spec K7) */
     c->tx_cap = (a->cfg.modes & ANS_MODE_V34_TX_CAP) != 0;
+    c->srch = NULL;         /* (ans_start_v34 gives the echo search its storage) */
 }
 
 void answer_v34_tx_cap(const answer_t *a, int *proj_bps, int *ask_bps, int *capped)
@@ -49,6 +50,8 @@ void ans_start_v34(answer_t *a)
 {
     v34ans_cfg c;
     ans_v34_cfg(a, &c);
+    /* the echo search (0.9.0, #26): its state in u (answer.h) */
+    c.srch = (a->cfg.v8_opts & ANS_V8_OPT_V34_ECHO_SEARCH) ? &a->u.srch : NULL;
     v34ans_init(&a->v34, &c);
     ans_enter(a, ANS_V34); a->t = 0;
 }

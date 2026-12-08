@@ -48,12 +48,13 @@ enum { SUP_PH_NONE = 0, SUP_PH_DATA, SUP_PH_RENEG, SUP_PH_RETRAIN };
 #define SUP_EV_HOST_SLIP  0x0080u   /* ... a slip or a hint (v90m_line_slip, _hint) */
 #define SUP_EV_FRAMES     0x0100u   /* the decoder's frame watch suspects a slip */
 #define SUP_EV_B1_BAD     0x0200u   /* a B1 undecodable (decision records only) */
-/* Deferred hook (#25): the echo search (ecfind) and the transmit-slip
- * inference of Will Sowerbutts's voip-fixes (690d636, 9e5b9f6) are not in
- * this tree. When they are ported (#26) they set these two and echo_move,
- * and the policy (sup_policy in sup.c) names them as causes of their own:
- * an echo that moved starts at REPAIR, a transmit slip at RENEG_SAME. Until
- * then nothing sets them and the policy reads neither. */
+/* The echo search (ecfind) and the transmit-slip inference of Will
+ * Sowerbutts's voip-fixes (690d636, 9e5b9f6), V.34's from stage 3 (#26,
+ * V90M_OPT_ECHO_SEARCH): sup34_measure sets these two and echo_move for a
+ * second after the search moved a canceller or read a transmit slip. Only
+ * V.34 has them, whose rules are the supervisor's own (sup34.c), so the
+ * shadow policy (sup_policy in sup.c) reads neither; the decision records
+ * carry them. */
 #define SUP_EV_TX_SLIP    0x0400u
 #define SUP_EV_ECHO_MOVED 0x0800u
 
@@ -78,7 +79,7 @@ typedef struct {
     uint16_t since_hole_ms; /* since the signal was last gone; SUP_NONE_MS none (a filler
                                sets 0 for a hole now, and sup_tick runs it on) */
     uint16_t hole_ms;       /* ... how long it was gone */
-    int16_t  echo_move;     /* stage 2: the echo search's verdict, samples; 0 none */
+    int16_t  echo_move;     /* the echo search's last move, samples, within a second; 0 none */
     int32_t  tx_bps, rx_bps;
 } sup_meas_t;
 
@@ -177,8 +178,10 @@ void sup_init(sup_t *s);
 /* raw: the pump's own figures now (phase, rungs, rates and what a
  * sup_from_* filled; the rest SUP_NA); n: the samples since the last tick;
  * gaps, slips: the host's report counts (v90m_line_events). Measures, then
- * runs the policy (stage 2): s->note.seq moves on when it decides */
-void sup_tick(sup_t *s, const sup_meas_t *raw, uint32_t n, unsigned gaps, unsigned slips);
+ * runs the policy (stage 2), with policy 1: s->note.seq moves on when it
+ * decides. policy 0 where the pump's rules are the supervisor's own (V.34,
+ * stage 3: sup34.c), whose decisions are not shadowed */
+void sup_tick(sup_t *s, const sup_meas_t *raw, uint32_t n, unsigned gaps, unsigned slips, int policy);
 /* raw with no figures (every one SUP_NA, none of the evidence) */
 void sup_raw_clear(sup_meas_t *m);
 /* the fillers: V.34's receiver (v34dx, p34d, x2d, k56d), V.32bis's, the

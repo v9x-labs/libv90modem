@@ -99,6 +99,7 @@ static void start_v34(orig_t *o)
     /* 3429 (0.8.0 F19) by default, not with ORIG_OPT_V34_NO_3429 (nor
      * once K56flex is agreed: p2call) */
     c.sr_mask = (o->cfg.opts & ORIG_OPT_V34_NO_3429) ? P2N_SR_2400 | P2N_SR_3000 | P2N_SR_3200 : 0;
+    c.srch = (o->cfg.opts & ORIG_OPT_ECHO_SEARCH) ? &o->srch : NULL;
     v34orig_init(&o->e.v34, &c);
     o->phase = ORIG_V34; o->t = 0;
 }

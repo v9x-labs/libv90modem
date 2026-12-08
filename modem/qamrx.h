@@ -29,6 +29,9 @@
 #define QRX_SURE    64          /* with QRX_CARRIER: a point whose error passes sure_e2 does not
                                    steer the carrier: after a small phase hit the outer points
                                    fall in the wrong cells and would turn it further */
+#define QRX_COAST   128         /* not QRX_TIMING: the symbol clock goes on at the rate it has
+                                   (t_integ each symbol): a receiver put back (qamrx_put_back)
+                                   that adapts nothing until its carrier's phase is found */
 
 typedef struct {
     /* configuration */
@@ -92,6 +95,33 @@ void qamrx_get_eq(const qamrx_t *r, int32_t *cr, int32_t *ci, int32_t *freq);
 void qamrx_sync_eq(qamrx_t *r, int32_t delay_q8, const int32_t *cr, const int32_t *ci, int32_t freq);
 /* centre of gravity of the equaliser taps, in T/3 taps x 256 */
 int  qamrx_centroid(const qamrx_t *r);
+
+/* The receiver at a moment, to be put back later as if it had been held
+ * since (Will Sowerbutts's voip-fixes 690d636: an echo that moved has the
+ * receiver adapt on wrong decisions; the far end's signal went on all the
+ * while). Taken and put back right after a symbol (qamrx_tick returned 1).
+ *
+ * qamrx_clock: what timing has moved the symbol instants by so far, Q24
+ * samples (plus a constant, modulo 2^32), from tnext and the counts: no
+ * state of its own, so that qamrx_t keeps its size. samples is the
+ * caller's count of qamrx_tick calls; differences hold within a start-up
+ * (until qamrx_sync) and over less than 2^31 symbols.
+ *
+ * qamrx_keep: the taps, the carrier at favg (its frequency averaged by the
+ * caller: favg += freq - favg / 4096 on each symbol that adapts it, Q12),
+ * the clock and QRX_GLIDE's hold. qamrx_put_back: those back, the carrier's
+ * phase and the symbol instants where they would be by now, the
+ * instants moved at rate (Q12 of what the clock moves by in a symbol) since
+ * the keep in place of what timing moved them by. */
+typedef struct {
+    int32_t  cr[QRX_NTAP], ci[QRX_NTAP];
+    int64_t  freq;
+    uint32_t theta, clock;
+    int32_t  nsym, c_hold, glide;
+} qamrx_keep_t;
+uint32_t qamrx_clock(const qamrx_t *r, uint32_t samples);
+void qamrx_keep(const qamrx_t *r, int64_t favg, uint32_t clock, qamrx_keep_t *k);
+void qamrx_put_back(qamrx_t *r, const qamrx_keep_t *k, int64_t rate, uint32_t clock);
 /* For data mode: x, or 0 when it is an impulse: more than 18 dB above the
  * input's RMS (64 times its power, bpw), and above QRX_BLANK_MAX however loud
  * the line, up to a line whose RMS is more than QRX_BLANK_MAX / 4.5 (-7.8

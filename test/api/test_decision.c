@@ -7,8 +7,10 @@
  *     the noisier line), one event each, in order, with the rates, the cause
  *     and the line as measured; the noise back down: an up-step's;
  *   - V.32bis: the same step: its policy's drop;
- *   - the supervisor in shadow (stage 2): its own records beside them,
- *     printed (shadow 1, numbered apart: test_sup_shadow checks them);
+ *   - the supervisor in shadow (stage 2): its own records beside them
+ *     at V.32bis, printed (shadow 1, numbered apart: test_sup_shadow
+ *     checks them); none at V.34, whose rules are the supervisor's own
+ *     (stage 3, #26);
  *   - the event only with V90M_OPT_DECISION_EVENTS (in .options; in
  *     .modulations V90M_EINVAL): one a record with it, none without, the
  *     records kept either way;
@@ -93,6 +95,7 @@ static void step_call(const char *name, unsigned mods, v90m_conn conn, int opt)
      * those; the modem's counted here) */
     printf("  %d records, %ld events (V90M_OPT_DECISION_EVENTS %s)\n", nrec, opt ? events - nsrec : events, opt ? "on" : "off");
     CHECK(nrec >= 2); CHECK_EQ_I(events, opt ? (long)(nrec + nsrec) : 0L);
+    if (!isv32) CHECK_EQ_I(nsrec, 0);
     for (i = 0; i < nrec; i++) {
         ok &= rec[i].seq == (uint32_t)i + 1 && rec[i].size == sizeof rec[i] && rec[i].shadow == 0;
         ok &= i == 0 || rec[i].ms >= rec[i - 1].ms;

@@ -334,6 +334,94 @@ report nothing changes, sample for sample.
   is the answering engine's and does not move (106568 on x86-64, 106256
   on armv5 and armv7).
 
+### Added, either role: V.34's echo search (the link supervisor's stage 3)
+
+**Experimental**, off by default: on a line whose clock drifts steadily it
+can cost throughput (900 s soak, `drift+100`: 12.0 % delivered with the
+search on, 75.4 % off). Search-on tuning for drift is a follow-up.
+
+Will Sowerbutts's echo search (voip-fixes 690d636, 3ebd21f, 9e5b9f6's
+transmit slip; ce2735c's `v34_rx_skip`), ported onto the supervisor's
+V.34 rules (#26), with `V90M_OPT_ECHO_SEARCH` (new, 0x0400 in
+`v90m_cfg.options`; off by default). Behind a VoIP adapter a jitter
+buffer moves our echo, or a lost packet brings it forward with the far
+end's data; the cancellers then cancel nothing, and the rules alone
+renegotiate, drop and retrain. With the search an alarm waits while it
+looks for where the echo went (`V90M_ACT_COAST`); found, the canceller
+moves there and the receiver is put back as it was before the move, its
+clock and carrier carried on (`V90M_ACT_REPAIR`); a move on the path to
+the far end renegotiates at the same rates. Where the echo stayed, the
+rules answer as without it. docs/api.md, "The echo search".
+
+- API: rules `echo_wait`, `echo_b1_wait`, `echo_moved`,
+  `echo_b1_resume`, `echo_tx_slip`, `echo_reneg` (appended);
+  `V90M_EVID_ECHO_MOVED`, `V90M_EVID_TX_SLIP`, and `echo_move` set (stage
+  2 left it 0). `v90m-replay -E`; `tools/replay-proof.sh` takes
+  `RP_EXTRA=-E` to run it over every recording against a REF without it.
+- Not Will's: his retrain policy (the SNR falling fast, or 30 s under the
+  call's best: `sup_long` in shadow has the latter) and his rate raise;
+  0.8.0's rules hold those. His search state lived in `v34dx_t`; here it
+  is `v34srch_t` (`modem/v34srch.h`), outside the engine. A renegotiation
+  while a search our receiver's trouble began runs does not lower our
+  ceiling from the receiver's error (the move's), which his tree did not
+  measure.
+- `test_echo_search` (new): his test, the cases of his own policy left
+  out; the HT802V2's jumps and lost packets at two echo strengths, all
+  with no retrain and no rate lost, lost packets with no renegotiation at
+  3200 baud (one at 3429, where no packet is whole symbols); the A/B: a
+  jump of 160 samples costs a renegotiation and 0.9 s of data, against a
+  retrain and 11 s without the search; a lost 20 ms packet nothing,
+  against a retrain, 9 s and the rate.
+- `test_echo_union` (new): the answering side's search lives in
+  `answer_t`'s union; whole calls with the search on at both ends (a V.34
+  call through each end's retrain and renegotiation and a cleardown; an x2
+  client sent on from V.34's Phase 2) show the V.34 engine never runs
+  while another engine owns the union, nor after. `make check-asan-echo`
+  (new) runs it and `test_echo_search` under ASan.
+- On, it costs V.34 data mode some 3 % (ARMv5, 32.42 to 33.39 million
+  instructions a second of line; x86-64 about 2.7 % of the CPU time).
+  Off by default until a live A/B through the HT802.
+- Where the search has already found the echo stayed (on every canceller
+  that matters), an alarm or an undecodable B1 no longer waits for its
+  next verdict: the rules answer at once, as without it. And while a
+  search our receiver's trouble began leaves a renegotiation unmeasured,
+  the far end's renegotiation no longer restores a drop of ours
+  (`far_restore`), which only that measure capped. Before, on a bearer
+  whose clock drifts 100 ppm, the wait put each resync's E onto the next
+  slip and the renegotiation timed out into a retrain, and the restored
+  rate was one the far end's B1 could not be decoded at (bearer A/B, 10
+  seeds, per mille delivered with the search off / on: `drift-100` 795 /
+  51 before, 795 / 795 now; `drift+100` 227 / 154 before, 227 / 227 now).
+  A search that moved nothing no longer starts the check that the decoder
+  is in step (`sane_start`, kept for after a move): with nothing moved,
+  the frame watch is the check, as without the search. Its earlier
+  renegotiation sent the 900 s soak's `drift-100` call another way, lost
+  at 899 s (21.6 % delivered against 91.3 % off); now it is the same as
+  off. Over seven slip phases of 900 s, 9 of 14 drift calls go exactly
+  as with the search off; of the other five, two do better, three worse
+  (`drift-100` at one phase lost at 764 s, where off stayed up; the
+  soak's `drift+100` stays up but at 31200, flapping: 12.0 % delivered
+  against 75.4 % off; one other only just).
+  `test_echo_search`'s three cases where the echo stays (noise that
+  stays, noise with no far echo, an echo farther than it searches) now
+  end as they do with the search off.
+- Off, nothing changes, sample for sample. Memory: `v90m_mem_size()`
+  grows by 16 octets on x86-64 (107304 to 107320) and 8 on 32-bit ARM
+  (107000 to 107008), the search's pointer in the engines' configuration;
+  its 10 KB share the answering side's memory with x2 and K56flex, and the
+  calling side's fits within it.
+
+### Changed, either role: V.34 under the supervisor (the link supervisor's stage 3)
+
+V.34's rules, 0.8.0's line E (the error watch's resync and drop, the frame
+watch, the host's slip, the B1 rules, dead and lost, the up-step and its
+grace), move out of the engine (`modem/v34dx.c`) into the supervisor's
+`modem/sup34.c` (#26), unchanged: what V.34 decides, and when, is as
+before. The supervisor decides for V.34 and no longer shadows it: a V.34
+call has no shadow records (`test_sup_shadow`, `test_decision` and the
+`ht802-move` fixture lose their V.34 shadow lines, re-recorded, those
+lines alone).
+
 ### Added, either role: the supervisor in shadow (the link supervisor's stage 2)
 
 `modem/sup.c` (#25): every 10 ms of a connection, after its measurements,

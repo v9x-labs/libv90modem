@@ -308,7 +308,13 @@ level steps) is not tested. A host should log `v90m_get_restarts` (its
 
 The watch costs a pass over the branch metrics per 4D symbol; it changes
 nothing the decoder delivers. There is still no alignment search: the
-decoder does not find the frames again by itself.
+decoder does not find the frames again by itself. Where the owner knows how
+many symbols were lost or repeated (an even number), `v34_rx_skip()` (Will
+Sowerbutts, 0.9.0) moves the decoder's places in the mapping frame, the
+data frame and the superframe by as many, and the data is right again some
+100 symbols later; the frame watch starts afresh there. `test_resync.c`: 2
+to 128 symbols at three symbol rates, told at once or only once the watch
+suspects the slip.
 
 ## Cost
 
@@ -374,8 +380,9 @@ A server that dictates the trellis in its MP should ask for 16 states: the
 * **MP, CP, INFO, E sequence contents.** Only the modulation (J-type
   modulator and demodulator); the bit formats and CRCs are not here.
 * **Detection of S, S-bar, PP.** Not here by design.
-* **Superframe or frame resynchronisation.** None: the frame watch (0.7.7,
-  see above) finds the decoder out of step, and the owner retrains.
+* **Superframe or frame resynchronisation.** None but `v34_rx_skip()`: the
+  frame watch (0.7.7, see above) finds the decoder out of step, and the
+  owner renegotiates, or tells the decoder how far it slipped.
 * **Interoperability.** Nothing was tested against an independent V.34
   implementation or a real modem. The encoder and decoder agree with each
   other and with hand-derived vectors for the shell mapper, mapper,

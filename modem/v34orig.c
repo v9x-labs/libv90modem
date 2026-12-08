@@ -52,6 +52,7 @@ void v34orig_dx_cfg(const p2call_t *p2, const v34orig_cfg *cfg, int peer_1664, v
      * the cap would cost those calls a step. */
     dx->max_tx_rate = cfg->max_tx_rate;
     dx->getbit = cfg->getbit; dx->putbit = cfg->putbit; dx->user = cfg->user;
+    dx->srch = cfg->srch;
 }
 
 /* a retrain is due, whoever began it: 70 ms of silence, then Phase 2 again */

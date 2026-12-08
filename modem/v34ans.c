@@ -57,6 +57,7 @@ void v34ans_dx_cfg(const p2ans_t *p2, const v34ans_cfg *cfg, v34dx_cfg *dx)
     dx->max_tx_rate = cfg->tx_cap ? v34_tx_ceiling(cfg->max_tx_rate, p2->info1c.sr[p2->sym_idx].max_rate)
                                   : cfg->max_tx_rate;
     dx->getbit = cfg->getbit; dx->putbit = cfg->putbit; dx->user = cfg->user;
+    dx->srch = cfg->srch;
 }
 
 /* Phase 2's retrains (p2.retrains) are ours, all of them */

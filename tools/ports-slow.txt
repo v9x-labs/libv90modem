@@ -3,6 +3,7 @@ arm_test_orig_v90
 arm_test_orig_v32
 arm_test_v92a
 arm_test_v34call
+arm_test_echo_search
 arm_test_v22bis
 v32/arm_test_call
 v34/arm_test_ber

@@ -446,4 +446,14 @@ int v34_rx_frames_lost(const v34_rx_t *rx);
  * worse line (0.7.8) */
 int v34_rx_frames_suspect(const v34_rx_t *rx);
 
+/* The input has skipped n symbols (n < 0: repeated), an even number: the
+ * places in the mapping frame, the data frame and the superframe that the
+ * decoder counts go on by as many (Will Sowerbutts, voip-fixes ce2735c).
+ * What was in it and what came meanwhile is lost; the rest flushes by
+ * itself, the data right again some 100 symbols later. The frame watch
+ * starts afresh: its windows counted against the old places, and would
+ * report a slip the skip has just put right (#23's port plan). Once B1 is
+ * past. */
+void v34_rx_skip(v34_rx_t *rx, int32_t n);
+
 #endif

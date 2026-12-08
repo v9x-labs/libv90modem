@@ -256,8 +256,11 @@ int qamrx_tick(qamrx_t *r, int16_t xin)
 {
     /* Two T/3 instants can fall within one input sample. When the first of
      * them completed a symbol, the second was left for now, so that the caller's
-     * qamrx_update() saw the equaliser line as it was for that symbol. */
-    if (r->running) while (r->tnext <= 0) (void)produce(r);
+     * qamrx_update() saw the equaliser line as it was for that symbol. Only
+     * where qamrx_put_back has moved the instants back can one of those left
+     * complete a symbol: then it is this sample's, and the rest wait again */
+    int got = 0;
+    if (r->running) while (!got && r->tnext <= 0) got = produce(r);
 
     r->ring[r->rpos] = xin;
     r->rpos = (r->rpos + 1) & 63;
@@ -265,10 +268,8 @@ int qamrx_tick(qamrx_t *r, int16_t xin)
     if (!r->running) return 0;
 
     r->tnext -= ONE24;
-    while (r->tnext <= 0) {
-        if (produce(r)) return 1;
-    }
-    return 0;
+    while (!got && r->tnext <= 0) got = produce(r);
+    return got;
 }
 
 void qamrx_update(qamrx_t *r, int32_t dr, int32_t di, int flags, int mu_shift)
@@ -330,6 +331,7 @@ void qamrx_update(qamrx_t *r, int32_t dr, int32_t di, int flags, int mu_shift)
         r->theta += (uint32_t)(phi * 1043);
     }
     r->theta += r->dcar + (uint32_t)r->freq;
+    if (flags & QRX_COAST) r->tnext += r->t_integ;
 
     /* The equaliser can absorb any timing phase, so the timing loop alone does
      * not pin the taps in place. Every 1024 symbols nudge the sampling instant
@@ -349,4 +351,35 @@ void qamrx_update(qamrx_t *r, int32_t dr, int32_t di, int flags, int mu_shift)
         if (flags & QRX_GLIDE) r->glide = c * 655 / 1024;
         else r->tnext -= c * 655;
     }
+}
+
+uint32_t qamrx_clock(const qamrx_t *r, uint32_t samples)
+{
+    /* each T/3 output adds step to tnext, each sample takes ONE24 off, and
+     * timing's moves (the loop, the centroid's nudge or glide, QRX_COAST)
+     * the rest; at a symbol the outputs are 3 a symbol (qamrx_tick) */
+    return (uint32_t)r->tnext + (samples << 24) - 3u * (uint32_t)r->step * (uint32_t)r->nsym;
+}
+
+void qamrx_keep(const qamrx_t *r, int64_t favg, uint32_t clock, qamrx_keep_t *k)
+{
+    int i;
+    for (i = 0; i < QRX_NTAP; i++) { k->cr[i] = r->cr[i]; k->ci[i] = r->ci[i]; }
+    k->freq = favg; k->theta = r->theta; k->clock = clock; k->nsym = r->nsym;
+    k->c_hold = r->c_hold; k->glide = r->glide;
+}
+
+void qamrx_put_back(qamrx_t *r, const qamrx_keep_t *k, int64_t rate, uint32_t clock)
+{
+    int32_t n = (int32_t)(((uint32_t)r->nsym - (uint32_t)k->nsym) & 0x7fffffffu);
+    int i;
+    for (i = 0; i < QRX_NTAP; i++) { r->cr[i] = k->cr[i]; r->ci[i] = k->ci[i]; }
+    hold_taps(r);
+    r->freq = (int32_t)(k->freq / 4096); r->t_integ = (int32_t)(rate / 4096);
+    r->theta = k->theta + (uint32_t)n * r->dcar + (uint32_t)(k->freq * n / 4096);
+    r->c_hold = k->c_hold; r->glide = k->glide;
+    r->timing_on = 0;                   /* (the last update's timing step, undone with it) */
+    /* the instants where timing at rate would have them by now, not where
+     * it took them since (clock - k->clock) */
+    r->tnext = (int32_t)((uint32_t)r->tnext + (uint32_t)(rate * n / 4096) - (clock - k->clock));
 }

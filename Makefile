@@ -9,6 +9,7 @@
 #                        the run times of the last runs ($(BUILD)/test-times.txt)
 #   make check-ubsan     the host suite with undefined behaviour trapped (clang)
 #   make check-asan-hstlink  the HST link's lifetimes (test_ec_hstlink, test_api) under ASan (clang)
+#   make check-asan-echo     the echo search's storage and test (test_echo_union, test_echo_search) under ASan
 #   make golden          make check, then every program's output against its golden copy
 #                        (test/golden/out, tools/golden.sh); golden-record writes them
 #   make bench-hashes    the benches' transmit and receive hashes on the host against
@@ -174,8 +175,8 @@ HDRS     := $(wildcard modem/*.h sim/*.h test/*.h v90/*.h v34/*.h v92/*.h v90/te
 TEST_DATA := $(if $(findstring TEST_DATA_DIR,$(EXTRA_CPPFLAGS)),,-DTEST_DATA_DIR="\"$(CURDIR)/test/data\"")
 T_CFLAGS := $(CFLAGS) -D_POSIX_C_SOURCE=200809L $(EXTRA_CPPFLAGS) $(TEST_DATA) -Iv90 -Imodem -Isim -Iv92 -Iv34
 TESTS    := test_g711 test_noise test_filt test_resamp test_channel test_v21 test_v23 test_v23call test_ansam test_v8msg test_v8rx test_v8ans \
-            test_v22tx test_v22rx test_v22bis test_v14 test_answer test_info test_dpsk test_probe test_p2 test_qamrx test_ec test_ecdly test_v34train test_sres test_answer_v90 test_p34 test_pcmenc \
-            test_v34mp test_p2ans test_v34mod test_v34dx test_v34call test_answer_v34 test_answer_v32 test_answer_v90_v34 \
+            test_v22tx test_v22rx test_v22bis test_v14 test_answer test_info test_dpsk test_probe test_p2 test_qamrx test_ec test_ecdly test_ecfind test_v34train test_sres test_answer_v90 test_p34 test_pcmenc \
+            test_v34mp test_p2ans test_v34mod test_v34dx test_v34call test_answer_v34 test_answer_v32 test_answer_v90_v34 test_echo_search test_echo_union \
             test_p2_v92 test_v92call test_answer_v92 test_v92real test_answer_lin \
             test_anstone test_v8orig test_orig test_orig_v32 test_p2call test_orig_v34 test_v90arx test_v90arx_robust test_v90adec test_v90dil test_p2v90 test_v90a test_orig_v90 test_v90_ata test_orig_v90_te test_orig_seeds test_orig_retrain test_pcmtx test_v92aseq test_p2v92a test_v92a test_orig_v92 test_belltone test_orig_bell test_realcheck test_x2_pad test_answer_x2 test_x2rec test_x2map test_x2tx test_x2rt test_k56tab test_k56enc test_k56tx test_v8bismsg test_v8bis test_answer_k56 test_clock test_shared test_fixmath test_v34up test_ans_table test_exact test_interp_bound test_v90arx_paths test_small_exact test_v92_hostile test_hst_back test_hst_det test_hst_fwd test_hstcall test_qca test_qcsig test_qc1a test_answer_qc test_p2_qc test_dsp_exact test_dsp_exact_nb \
             test_hstxid test_ans_hstxid test_impair test_orig_x2 test_x2demap test_orig_k56 test_k56dec test_v34_3429 test_v90_3429
@@ -593,6 +594,13 @@ UBSAN_FLAGS := -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-s
 # (test/api/test_ec_hstlink.c, lifetimes); the API tests link two archives
 # with the same objects, hence no ODR indicators
 ASAN_FLAGS := -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address -fno-sanitize-address-use-odr-indicator -fno-omit-frame-pointer
+.PHONY: check-asan-echo
+# the echo search (#26): its storage in answer_t's union, whole calls in both
+# roles (test_echo_union), and its own test, under ASan
+check-asan-echo:
+	@$(MAKE) -s BUILD=$(BUILD)/asan CC=clang CFLAGS="$(ASAN_FLAGS)" $(BUILD)/asan/test_echo_union $(BUILD)/asan/test_echo_search
+	@$(BUILD)/asan/test_echo_union > $(BUILD)/asan/echo_union.log 2>&1 && $(BUILD)/asan/test_echo_search > $(BUILD)/asan/echo_search.log 2>&1 \
+	 && echo "ASAN ECHO SEARCH CLEAN" || { tail -30 $(BUILD)/asan/echo_union.log $(BUILD)/asan/echo_search.log; echo "ASAN ECHO SEARCH FAILED"; exit 1; }
 .PHONY: check-asan-hstlink
 check-asan-hstlink:
 	@$(MAKE) -s BUILD=$(BUILD)/asan CC=clang CFLAGS="$(ASAN_FLAGS)" $(BUILD)/asan/api_test_ec_hstlink $(BUILD)/asan/api_test_api

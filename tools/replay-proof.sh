@@ -40,6 +40,10 @@
 #                                     one's last line printed. The only way a
 #                                     scanner reaches a recording
 #
+# RP_EXTRA: flags added to every replay of this tree's tool (not REF's, in
+# diff; record refuses it): RP_EXTRA=-E tools/replay-proof.sh diff main, the
+# echo search (0.9.0, #26) on every recording against main without it.
+#
 # RECS (default /home/georgica/sync-build/live-050) holds the recordings; they
 # are private and never in the repository: test/golden/recordings.sha256 is
 # checked first. V90M_NO_RECS=1 skips the proof (exit 0). BUILD (default
@@ -72,7 +76,7 @@ if [ "${1:-}" = --job ]; then
     if [ "$RP_USEB" = 1 ]; then b="-b $RP_OUT/$set/$rec.bits"; else b=; fi
     # shellcheck disable=SC2086
     if command -v timeout >/dev/null 2>&1; then tm="timeout ${RP_TIMEOUT:-120}"; else tm=; fi
-    (cd "$w" && env -u V92_TRACE -u RXBITS -u TXBITS -u TXOWN $tm "$RP_TOOL" $o $b "$RP_RECS/$rec.raw" > "$RP_OUT/$set/$rec.txt" 2>&1
+    (cd "$w" && env -u V92_TRACE -u RXBITS -u TXBITS -u TXOWN $tm "$RP_TOOL" $o ${RP_X:-} $b "$RP_RECS/$rec.raw" > "$RP_OUT/$set/$rec.txt" 2>&1
      r=$?; echo $r > "$RP_OUT/$set/$rec.rc"; [ -n "$tm" ] && [ $r -eq 124 ] && : > "$RP_OUT/$set/$rec.timeout")
     [ "$RP_USEB" = 1 ] || mv "$w/bits.txt" "$RP_OUT/$set/$rec.bits" 2>/dev/null || : > "$RP_OUT/$set/$rec.bits"
     [ -f "$RP_OUT/$set/$rec.bits" ] || : > "$RP_OUT/$set/$rec.bits"
@@ -225,7 +229,7 @@ run_all() {
     rm -rf "$2"; mkdir -p "$2" || exit 1
     for s in $SETS; do mkdir -p "$2/$s"; done
     for s in $SETS; do for r in $RECLIST; do echo "$s $r"; done; done |
-        RP_TOOL=$1 RP_OUT=$2 RP_USEB=$3 RP_RECS=$RECS xargs -P "$JOBS" -L 1 sh "$SELF" --job ||
+        RP_TOOL=$1 RP_OUT=$2 RP_USEB=$3 RP_X=${4:-} RP_RECS=$RECS xargs -P "$JOBS" -L 1 sh "$SELF" --job ||
         { echo "replay proof: a job failed to run"; exit 1; }
     if [ -n "$(find "$2" -name '*.timeout' | head -1)" ]; then
         echo "replay proof: replays timed out:"; find "$2" -name '*.timeout' | sort | head -10 | sed 's/^/  /'
@@ -242,11 +246,12 @@ hashes() {
 
 make -s "$BUILD/v90m-replay" BUILD="$BUILD" >&2 || { echo "replay proof: build failed"; exit 1; }
 OUT=$BUILD/replay
-run_all "$BUILD/v90m-replay" "$OUT" 1
+run_all "$BUILD/v90m-replay" "$OUT" 1 "${RP_EXTRA:-}"
 hashes "$OUT" > "$BUILD/replay.sha256.now"
 
 case $mode in
 record)
+    [ -z "${RP_EXTRA:-}" ] || { echo "replay proof: RP_EXTRA set, manifest not written"; exit 1; }
     [ "$(wc -l < "$BUILD/replay.sha256.now")" -eq $((NRUNS * 3)) ] || { echo "replay proof: incomplete outputs, manifest not written"; exit 1; }
     cp "$BUILD/replay.sha256.now" "$MAN.new" && mv "$MAN.new" "$MAN" || exit 1
     echo "replay proof: $NRUNS runs recorded in test/golden/replay.sha256"
