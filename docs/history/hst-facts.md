@@ -474,6 +474,26 @@ is the type. From the firmware's receive path 8FBB:1892 and frame builders at
   at 9600 some 40 % not taken (losses and the window behind them), at
   12000 and 14400, which it asked for itself (0x35, 0x36), some 80 %. Its
   LTs to us at 14400 on the same line: clean. [REC]
+- Its start-of-call run (bench, 13 calls on 685bd63, 7f5e84c and e743171
+  with ATI6; 6 of them, and 15 of 33 older captures since 12-04): right
+  after its first LT (pppd chat's CR, `19 0D`, then `04 01 0D`) and our LA
+  `05 01 08`, it sends on the back channel `04 B0 74`, `04 B1 0D`, ... to
+  `04 00 74`, the octet `0D` at every N(S) ending in 1, `74` at the rest,
+  some carrying `08 N(S) N(R) N(k)` with its LAs for our LTs (taken: they
+  advance). Always N(S) 0xB0 to 0x00, 81 frames, 9.3 to 9.5 s, then `08 01
+  ...` (its real LT 1 again) and an LN 0x14; its data starts at N(S) 2
+  after the reversal, PPP some 10 s late. Each is out of sequence to us
+  (V(R) 2): LA `05 01 08` to each within 0.06 s, on the forward channel it
+  was taking our LTs from; it went on regardless. ATI6 counts all 81 as
+  sent again: its "Blocks resent" less the 81 is 1 to 66 in those calls,
+  12 to 47 in the rest (e743171: 105 - 81 = 24, against 27 in the call
+  without it). What starts it (our splash text, the timing up to it and
+  the level all seen both ways) is not known. [REC]
+- Our LAs on the back channel while it holds forward (e743171 call 2):
+  one per 0.107 s, N(k) 8 always, none held for a reversal; an LA due
+  while our own LT is on the back channel waits for its end (a 66-octet
+  LT 1.2 s at 450), and its window of 8 (0.46 s at 12000) stands for the
+  rest, some 1.1 s each time, with nothing sent again after. [REC]
 - Its 0x24 (a2eceec calls 3 and 4, 3 of 3): our LNA, 20 ms of ones, our
   training at 9600; it asked again with the same N(SA) (it never had the
   LNA) and took none of our LTs after. Ours from then: HST_REV_DRAIN_MS
