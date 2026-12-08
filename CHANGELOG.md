@@ -374,6 +374,17 @@ rules answer as without it. docs/api.md, "The echo search".
   its 10 KB share the answering side's memory with x2 and K56flex, and the
   calling side's fits within it.
 
+### Changed, either role: V.34 under the supervisor (the link supervisor's stage 3)
+
+V.34's rules, 0.8.0's line E (the error watch's resync and drop, the frame
+watch, the host's slip, the B1 rules, dead and lost, the up-step and its
+grace), move out of the engine (`modem/v34dx.c`) into the supervisor's
+`modem/sup34.c` (#26), unchanged: what V.34 decides, and when, is as
+before. The supervisor decides for V.34 and no longer shadows it: a V.34
+call has no shadow records (`test_sup_shadow`, `test_decision` and the
+`ht802-move` fixture lose their V.34 shadow lines, re-recorded, those
+lines alone).
+
 ### Added, either role: the supervisor in shadow (the link supervisor's stage 2)
 
 `modem/sup.c` (#25): every 10 ms of a connection, after its measurements,
