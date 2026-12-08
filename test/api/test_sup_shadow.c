@@ -26,9 +26,10 @@
  *   - long under the call's best (30 s, b0118df): a retrain;
  *   - a pump with no rungs (K56flex): nothing; x2 (retrain, give up only):
  *     a step retrains;
- *   - through the API, a V.34 call whose noise rises 20 dB: the records
- *     (shadow 1, numbered apart, an event each), the step named first, at
- *     the same rates, before the modem acted; none on the clean line.
+ *   - through the API, a V.32bis call whose noise rises 30 dB, and a V.34
+ *     and a V.90 call whose noise rises 20 dB: no shadow record, their
+ *     rules the supervisor's own (stages 3 to 5), the modem's records and
+ *     events as before; and the rules' names, once.
  * Linked with the development archive (modem/sup.h, test/callpair.h). */
 #include <stdio.h>
 #include <string.h>
@@ -278,27 +279,26 @@ static void long_run(void)
     CHECK(d[0].rule == SUPR_SUP_NOISE && d[0].action == SUPA_RATE_DOWN);
 }
 
-/* through the API, a V.32bis call between two of ours (test/callpair.h):
- * the noise the answerer hears raised 30 dB in data mode (20 dB, as
- * test_decision's, decides nothing at V.32bis).
- * The supervisor's records come beside the modem's, shadow 1, numbered on
- * their own, one V90M_EV_DECISION each: the step named, its first answer
- * the same rates (never a drop), before the pump acted, with the line as
- * measured; none on the clean line before it. A V.34 call the same, with
- * no shadow record: its rules are the supervisor's own (stage 3, #26); and
- * a V.90 call, the answerer's V.34 upstream (stage 4, #27) */
+/* through the API, a call between two of ours (test/callpair.h): the
+ * noise the answerer hears raised `db` dB in data mode (20, or 30 at
+ * V.32bis: 20, as test_decision's, decides nothing there). No pump a call
+ * between two of ours reaches is in shadow any more: V.34's, V.90's and
+ * V.32bis's rules are the supervisor's own (stage 3, #26; stage 4, #27;
+ * stage 5, #28). So: the modem's records, one V90M_EV_DECISION each, none
+ * on the clean line before the noise, and no shadow record. (The shadow's
+ * records were checked here through a V.32bis call until stage 5; x2's
+ * shadow, the one left, is checked above with scripted measurements.) */
 static long events;
 static void on_ev(void *u, v90m_event ev) { (void)u; if (ev == V90M_EV_DECISION) events++; }
-static void api_call(unsigned mods, v90m_conn conn, const char *name)
+static void api_call(unsigned mods, v90m_conn conn, const char *name, int db)
 {
     static cpair_t p;
     bearer_cfg bc;
     v90m_cfg c;
-    v90m_decision r, sh[16];
-    long k, first_pump = -1;
-    int nsh = 0, npump = 0, i, ok = 1;
-    int shadowed = conn != V90M_CONN_V34 && conn != V90M_CONN_V90;
-    printf("through the API: a %s call, the noise raised %d dB\n", name, shadowed ? 30 : 20);
+    v90m_decision r;
+    long k;
+    int nsh = 0, npump = 0, i;
+    printf("through the API: a %s call, the noise raised %d dB\n", name, db);
     bearer_cfg_clear(&bc);
     bc.noise_a = bc.noise_b = 20;
     if (cp_init(&p, mods, mods, conn, &bc)) { CHECK(0); return; }
@@ -311,40 +311,35 @@ static void api_call(unsigned mods, v90m_conn conn, const char *name)
     CHECK(p.t_data >= 0);
     for (i = 0; i < 2; i++) {
         k = p.k + 8000L * (i ? 15 : 25);
-        if (i) p.line.c.noise_a *= shadowed ? 30 : 10;        /* (V.32bis: +30 dB, its own noise is low, as test_decision) */
+        if (i) p.line.c.noise_a *= db >= 30 ? 30 : 10;         /* (V.32bis: +30 dB, its own noise is low, as test_decision) */
         while (p.k < k && cp_step(&p)) {
             while (v90m_get_decision(p.a.m, &r, sizeof r) > 0) {
-                if (!r.shadow) { npump++; if (first_pump < 0) first_pump = r.ms; continue; }
-                printf("  shadow %u at %.2f s: %s, %s (%s); rx %d -> %d; margin %d step %d evid %03x\n", (unsigned)r.seq,
-                       r.ms / 1000.0, v90m_rule_name(r.rule), v90m_action_name(r.action), v90m_cause_name(r.cause),
-                       r.rx_bps, r.rx_bps_to, r.margin_db10, r.step_db10, r.evid);
-                if (nsh < 16) sh[nsh++] = r;
+                if (!r.shadow) { npump++; continue; }
+                printf("  shadow %u at %.2f s: %s, %s (%s)\n", (unsigned)r.seq, r.ms / 1000.0,
+                       v90m_rule_name(r.rule), v90m_action_name(r.action), v90m_cause_name(r.cause));
+                nsh++;
             }
         }
         if (!i) { CHECK_EQ_I(nsh + npump, 0); }                     /* the clean line: none */
     }
     printf("  %d shadow records, %d of the modem's, %ld events\n", nsh, npump, events);
     CHECK(npump >= 1); CHECK_EQ_I(events, (long)(nsh + npump));
-    if (!shadowed) { CHECK_EQ_I(nsh, 0); cp_free(&p); return; }
-    CHECK(nsh >= 1);
-    if (nsh >= 1) {
-        CHECK_EQ_I(sh[0].rule, V90M_RULE_SUP_STEP); CHECK_EQ_I(sh[0].action, V90M_ACT_RENEG_SAME);
-        CHECK_EQ_I(sh[0].cause, V90M_CAUSE_RX_ERRORS); CHECK(sh[0].evid & V90M_EVID_STEP);
-        CHECK(sh[0].margin_db10 < 0); CHECK(first_pump >= 0 && sh[0].ms <= (uint32_t)first_pump);
-        CHECK(strcmp(v90m_rule_name(sh[0].rule), "sup_step") == 0);
-    }
-    for (i = 0; i < nsh; i++) {
-        ok &= sh[i].seq == (uint32_t)i + 1 && sh[i].size == sizeof sh[i] && sh[i].shadow == 1;
-        ok &= sh[i].modulation == conn && sh[i].rx_bps > 0 && sh[i].snr_db10 != V90M_NA;
-        ok &= sh[i].rule >= V90M_RULE_SUP_DEAD && sh[i].rule <= V90M_RULE_SUP_ROOM;
-    }
-    CHECK(ok);
+    CHECK_EQ_I(nsh, 0);
+    cp_free(&p);
+}
+
+/* the rules' names through the API, once: the supervisor's last, then
+ * (stage 3, #26) the echo search's, then (#58) V.32's slip watch's, the
+ * last of them */
+static void api_rule_names(void)
+{
+    printf("rule names through the API\n");
+    CHECK(strcmp(v90m_rule_name(V90M_RULE_SUP_STEP), "sup_step") == 0);
     CHECK(strcmp(v90m_rule_name(V90M_RULE_SUP_ROOM), "sup_room") == 0);
-    /* (stage 3, #26: the echo search's rules follow, the last of them) */
     CHECK(strcmp(v90m_rule_name(V90M_RULE_ECHO_WAIT), "echo_wait") == 0);
     CHECK(strcmp(v90m_rule_name(V90M_RULE_ECHO_RENEG), "echo_reneg") == 0);
-    CHECK(strcmp(v90m_rule_name((v90m_rule)(V90M_RULE_ECHO_RENEG + 1)), "?") == 0);
-    cp_free(&p);
+    CHECK(strcmp(v90m_rule_name(V90M_RULE_V32_SLIP), "v32_slip") == 0);
+    CHECK(strcmp(v90m_rule_name((v90m_rule)(V90M_RULE_V32_SLIP + 1)), "?") == 0);
 }
 
 static void pumps(void)
@@ -370,8 +365,9 @@ int main(void)
     room();
     long_run();
     pumps();
-    api_call(V90M_MOD_V32BIS, V90M_CONN_V32BIS, "V.32bis");
-    api_call(V90M_MOD_V34, V90M_CONN_V34, "V.34");
-    api_call(V90M_MOD_V90 | V90M_MOD_V34, V90M_CONN_V90, "V.90");
+    api_call(V90M_MOD_V32BIS, V90M_CONN_V32BIS, "V.32bis", 30);
+    api_call(V90M_MOD_V34, V90M_CONN_V34, "V.34", 20);
+    api_call(V90M_MOD_V90 | V90M_MOD_V34, V90M_CONN_V90, "V.90", 20);
+    api_rule_names();
     T_REPORT("sup_shadow");
 }

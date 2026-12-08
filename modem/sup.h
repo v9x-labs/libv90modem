@@ -180,7 +180,8 @@ void sup_init(sup_t *s);
  * gaps, slips: the host's report counts (v90m_line_events). Measures, then
  * runs the policy (stage 2), with policy 1: s->note.seq moves on when it
  * decides. policy 0 where the pump's rules are the supervisor's own (V.34,
- * stage 3: sup34.c), whose decisions are not shadowed */
+ * stage 3: sup34.c; V.32bis and V.32terbo, stage 5: sup32.c), whose
+ * decisions are not shadowed */
 void sup_tick(sup_t *s, const sup_meas_t *raw, uint32_t n, unsigned gaps, unsigned slips, int policy);
 /* raw with no figures (every one SUP_NA, none of the evidence) */
 void sup_raw_clear(sup_meas_t *m);

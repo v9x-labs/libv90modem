@@ -5,14 +5,16 @@
  *
  *   build/bearer-trial [-s SECS] [-f FIRST] [-g PERMILLE] [-o OPTIONS] MOD PROFILE SEED
  *
- *   MOD       V.32bis, V.22bis, V.34, V.90 (or 32bis, 22bis, 34, 90)
+ *   MOD       V.32bis, V.22bis, V.34, V.90, V.32terbo (or 32bis, 22bis,
+ *             34, 90, 32terbo)
  *   PROFILE   one of sim/impair's (clean, loss, late, dup, drift+100,
  *             drift-100, ht802v2, ht802v2-sntp, ht802v2-wrap, audiocodes)
  *   SEED      moves the profile's events by up to a second and seeds the
  *             noise fill: each seed is another trial of the same fault
  *   -s SECS   data mode to run, 60 by default
  *   -f FIRST  the first events this many seconds into the call (15)
- *   -o N      v90m_cfg.options for both ends, decimal (1024: V90M_OPT_ECHO_SEARCH)
+ *   -o N      v90m_cfg.options for both ends, decimal (1024: V90M_OPT_ECHO_SEARCH;
+ *             4096: V90M_OPT_V32_SLIP_REPAIR)
  *   -g N      a pass needs the call up at the end and at least N per
  *             thousand of the data delivered right (900)
  *

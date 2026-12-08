@@ -76,7 +76,8 @@ Each item names where it is recorded.
   retrained at once; now it first costs one renegotiation (some 200 ms)
   and, with a far end that never answers, 1 s more of R4 before the
   retrain (`test_call`: the retrain 3.2 s after the line turned bad, 2.15 s
-  before). Issue #23's supervisor is to take these decisions over
+  before). These are the link supervisor's rules from 0.9.0's stage 5
+  (#28, `modem/sup32.c`); a host's policy still replaces them
   (`v32_set_policy`).
 - **V.32bis, the far preamble in data mode: a false start not seen in 30
   min.** The detectors that find the far preamble's reversal (the

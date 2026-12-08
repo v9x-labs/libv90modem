@@ -334,6 +334,60 @@ report nothing changes, sample for sample.
   is the answering engine's and does not move (106568 on x86-64, 106256
   on armv5 and armv7).
 
+### Added, either role: V.32's slip watch (the link supervisor's stage 5)
+
+`V90M_OPT_V32_SLIP_REPAIR` (new, 0x1000 in `v90m_cfg.options`; off by
+default): V.32bis's and V.32terbo's receiver repairs a slip in place
+(#58). A packet bearer whose clock runs apart from ours drops or repeats
+a sample every so often (every 1.25 s at 100 ppm); the timing loop took
+most of a second to pull each in, and the rules dropped the rate. With
+it, a jump in the timing error held over two 10 ms windows moves the
+sampling instants a sample back, the carrier phase with them, and the
+loop's integrator back to before it: a decision record `v32_slip`
+(`V90M_ACT_REPAIR`, cause `rx_frames`). docs/api.md, "The slip watch".
+
+- Bearer A/B (`tools/ab-run.sh`, 10 seeds, V.32bis and V.32terbo, the
+  rules alone against the option on): `drift+100` and `drift-100` from
+  0 of 10 to 10 of 10 on both (McNemar p = 1.8e-12 over the 40 pairs
+  that differ, none the other way); `late` better on the mean (V.32terbo
+  984 to 993 per mille, V.32bis 994 to 996), two of its V.32terbo trials
+  under 1000 per mille (995, 988) where the rules had dropped the rate,
+  each now delivering 13 % more bits at 19200; the other seven profiles
+  the same, trial for trial.
+- API: rule `v32_slip` (appended); `v90m-replay -T` (new) turns it on,
+  and `RP_EXTRA=-T` runs it through the replay proof. `build/bearer-trial -o 4096`
+  (stage 4's `-o`) turns it on at both ends; `v32/test/test_bench` turns
+  the watch on with `V32_BENCH_SLIP` set, for `make -C v32 cost-arm`.
+- `test_v32_slip` (new): both drifts at both rates, off and on (every slip
+  repaired at both ends; delivery from 817-838 to 914-919 per mille), and
+  clean and loss calls, and V.34, the same bits with it as without.
+- Cost (ARMv5, `make -C v32 cost-arm`, instructions a sample against
+  stage 3): off, data mode at 14400 3974 to 3981 (+0.18 %), at 4800 2687
+  to 2694, training +8 a sample as well; on, data
+  3984 and 2697 (+0.25 %, +0.37 %), a test and a sum a symbol.
+- Off, nothing changes: the replay proof against stage 3 is identical
+  (848 runs), as are bench-hashes, the 200 bearer trials and every golden
+  but the shadow lines of the change below; `v90m_mem_size()` does not
+  move (107320 on x86-64, 107008 on armv5). With it on (`-T`) the 848
+  runs are identical too, but none of the recordings is a V.32 call: the
+  watch has not yet met a real V.32 line.
+
+### Changed, either role: V.32bis and V.32terbo under the supervisor (the link supervisor's stage 5)
+
+V.32bis's rules (0.9.0's: the leaky error count's drop, the raise with
+3 dB in hand and its hold-off, the retrains and giving up) move out of
+the engine (`v32_policy_default`, `v32/v32_rn.c`) into the supervisor's
+`modem/sup32.c` (#28) as `sup32_rules`, unchanged: what V.32bis and
+V.32terbo decide, and when, is as before. V.32terbo's 16800 and 19200 are
+two more rungs of the same ladder, so a step up or down crosses them and
+the V.32bis rates alike (`v32/test/test_policy`'s Terbo cases). A host's
+`v32_set_policy` still replaces them. The supervisor no longer shadows
+V.32bis. With stage 4's V.90, no pump that a call between two of ours
+reaches is shadowed any more: `test_sup_shadow`'s API leg checks that
+V.32bis, V.34 and V.90 calls have no shadow records (x2's shadow keeps
+its scripted check), and it and `test_decision` lose their V.32bis
+shadow lines (re-recorded, those lines alone).
+
 ### Changed, either role: V.90 and V.92 under the supervisor (the link supervisor's stage 4)
 
 The V.90 / V.92 modems' rules move out of their engines into the

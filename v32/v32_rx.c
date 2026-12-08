@@ -39,6 +39,8 @@
 #define U_COS (-23170)
 #define U_SIN 23170
 
+static void slip_rest(v32rx_t *r);
+
 static void reset_train(v32rx_t *r)
 {
     int i;
@@ -68,6 +70,7 @@ void v32rx_init(v32rx_t *r, int answer, v32_putbit_fn putbit, void *user)
     r->dph = (uint32_t)(((uint64_t)1800 << 32) / 8000u);
     r->half = 0; r->nsamp = 0;
     r->lr = r->li = r->ur = r->ui = 0; r->te = 0;
+    r->sl_on = 0; r->slips = 0;
     for (i = 0; i < 8; i++) r->yr[i] = r->yi[i] = 0;
     r->ypos = 0;
     r->pw_raw = 0; r->tone_p = r->tone_q = 0; r->tone_run = 0; r->pure_run = 0;
@@ -80,6 +83,7 @@ void v32rx_init(v32rx_t *r, int answer, v32_putbit_fn putbit, void *user)
     r->ac_rev = 0; r->ac_rev_t = 0; r->ac_hold = 0;
     v32_vit_init(&r->vit, 1);
     reset_train(r);
+    slip_rest(r);
 }
 
 void v32rx_set_mode(v32rx_t *r, v32_rxmode mode)
@@ -305,6 +309,60 @@ static void symbol(v32rx_t *r)
     }
 }
 
+/* ---------------- the slip watch (0.9.0, #58: v32_set_slip_repair) ----------------
+ * A sample dropped or repeated on the way (a jitter buffer's slip, as a
+ * packet bearer's clock drift gives every 10000 samples at 100 ppm) moves
+ * what arrives by 0.3 of a symbol at once: the band-edge phase the timing
+ * loop reads (te) jumps by about 108 degrees and stays there. The loop pulls
+ * that in over most of a second (its integrator winds up and overshoots),
+ * the equaliser deciding wrongly all the while. The watch, in data mode
+ * only: te's mean over a 10 ms window (24 symbols) beyond SL_E in two
+ * windows in a row, the same way, is read as one slip. Our instants move a
+ * whole sample the other way (te > 0: ours come late, so one sample
+ * earlier), the carrier's phase with them (a sample's worth of 1800 Hz),
+ * and the integrator goes back to where it stood V32_SL_HIST windows
+ * before. Not judged again for SL_HOLD windows, nor in the first SL_HOLD
+ * windows of data mode (a start-up's or a renegotiation's own pull-in). */
+#define SL_SYMS  24             /* a window: 10 ms */
+#define SL_E     600            /* te's mean (of +-1024) a slip shows */
+#define SL_HOLD  10             /* windows (100 ms) */
+static void slip_rest(v32rx_t *r)
+{
+    int k;
+    r->sl_acc = 0; r->sl_last = 0; r->sl_n = 0; r->sl_hold = SL_HOLD;
+    for (k = 0; k < V32_SL_HIST; k++) r->sl_integ[k] = r->t_integ;
+}
+/* each data symbol, the timing error e: 1 when it repaired a slip (the
+ * loop's own update skipped this symbol) */
+static int slip_watch(v32rx_t *r, int32_t e)
+{
+    int32_t m, prev;
+    int k, sg;
+    r->sl_acc += e;
+    if (++r->sl_n < SL_SYMS) return 0;
+    m = r->sl_acc / SL_SYMS; prev = r->sl_last;
+    r->sl_acc = 0; r->sl_n = 0; r->sl_last = m;
+    if (r->sl_hold > 0) r->sl_hold--;
+    else if ((m > SL_E && prev > SL_E) || (m < -SL_E && prev < -SL_E)) {
+        sg = m > 0 ? 1 : -1;
+        r->tnext -= sg * SAMPLE_STEP;
+        r->cph += (uint32_t)(sg * (int32_t)r->dph);
+        r->t_integ = r->sl_integ[V32_SL_HIST - 1];
+        slip_rest(r);
+        r->slips++;
+        return 1;
+    }
+    for (k = V32_SL_HIST - 1; k > 0; k--) r->sl_integ[k] = r->sl_integ[k - 1];
+    r->sl_integ[0] = r->t_integ;
+    return 0;
+}
+
+void v32rx_slip_watch(v32rx_t *r, int on)
+{
+    r->sl_on = on != 0;
+    slip_rest(r);
+}
+
 /* ---------------- timing: band-edge phase at the instant p/48 sample back ---------------- */
 static void timing(v32rx_t *r, int p)
 {
@@ -326,6 +384,10 @@ static void timing(v32rx_t *r, int p)
     e = xr > 0 ? xi / (den >> 10) : (xi >= 0 ? 1024 : -1024);
     if (e > 1024) e = 1024; else if (e < -1024) e = -1024;
     r->te = e;
+    if (r->sl_on) {
+        if (r->mode != V32_RX_DATA) slip_rest(r);
+        else if (slip_watch(r, e)) return;
+    }
     if (r->mode == V32_RX_S) {
         r->tnext -= e * 2;                      /* S: pure tones, pull in fast */
     } else {

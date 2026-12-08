@@ -158,6 +158,7 @@ values. The rule:
 | `V90M_OPT_NEG_EVENTS` | 0x200000 | an option (added in 0.8.0), off by default, either role: report `V90M_EV_NEGOTIATION`, see "The negotiation" |
 | `V90M_OPT_DECISION_EVENTS` | 0x2000 | (added in 0.9.0) in `.options` only (in `.modulations`, where bits 0 to 15 are the modulations', `V90M_EINVAL`), off by default, either role: report `V90M_EV_DECISION`, see "The link supervisor's decision records". Off, the event never comes; the records are kept either way |
 | `V90M_OPT_ECHO_SEARCH` | 0x0400 | (added in 0.9.0, #26) in `.options` only (in `.modulations` 0x0400 is `V90M_MOD_HST`), experimental, off by default (on a line with steady clock drift it can cost throughput), either role, V.34 when V.8 chose it (not V.90's or V.92's V.34 upstream, nor V.34 from V.90's Phase 2): the echo search, Will Sowerbutts's; see "The echo search" |
+| `V90M_OPT_V32_SLIP_REPAIR` | 0x1000 | (added in 0.9.0, #58) in `.options` only (in `.modulations` 0x1000 is `V90M_MOD_V32TERBO`), off by default, either role, V.32bis and V.32terbo: the slip watch, a sample dropped or repeated on a packet bearer repaired in place; see "The slip watch" |
 | `V90M_OPT_K56_REAL` | 0x800000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56`: K56flex's training with a real server's lengths (Gough Lui's server, measured: TRN1C 16416, Js until the client's S is heard and 0.3 s more, TRN2A 8320, TRN2B at least 4080) instead of SM56's; no S within 11 s of Js: `V90M_END_K56_FAILED`. `v90m_k56.profile` says which ran; calling: ignored |
 | `V90M_OPT_K56_V1_NO_TRN1B` | 0x1000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_OPT_K56_V1`: a client whose MS selected version 1 gets the training without TRN1B, the grid of 24 then counted from TRN1C (our choice). Alone it changes nothing; for a live WebTV test. `v90m_k56.trn1b` says whether TRN1B went out; calling: ignored |
 | `V90M_OPT_K56_ALAW` | 0x4000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56` on an A-law line: K56flex offered there too (V.8bis with the CL's law octet 0xc0, INFO1c 0x009 taken, INFO1a 0x005, the training on A-law codes, data on the A-law tables at 0 dB; a 3 or 6 dB pad ends the call at the client's J24); see [limits.md](limits.md). Without it an A-law line offers no K56flex. Calling (0.8.0): our K56flex client on an A-law line (our MS's law octet A-law, INFO1c 0x009, MICA's data sign); without it an A-law line calls without K56flex |
@@ -918,7 +919,7 @@ their own) shows the gap.
 | `ms` | data mode this call, ms, at the end of the block it came in (it stands still in a renegotiation or retrain) |
 | `modulation` | the connection's |
 | `rule` | `v90m_rule`, the branch taken (`V90M_RULE_*`, only ever appended to): `v90m_rule_name` (below) |
-| `action` | `v90m_action`: `V90M_ACT_NONE` (nothing: a request refused, an up-step our own measure turned down), `_RENEG_SAME`, `_RATE_DOWN`, `_RETRAIN`, `_RATE_UP`, `_GIVE_UP`; `_COAST` (an alarm waits for the echo search) and `_REPAIR` (the canceller moved, the receiver put back) with `V90M_OPT_ECHO_SEARCH` |
+| `action` | `v90m_action`: `V90M_ACT_NONE` (nothing: a request refused, an up-step our own measure turned down), `_RENEG_SAME`, `_RATE_DOWN`, `_RETRAIN`, `_RATE_UP`, `_GIVE_UP`; `_COAST` (an alarm waits for the echo search) and `_REPAIR` (the canceller moved, the receiver put back) with `V90M_OPT_ECHO_SEARCH`; `_REPAIR` also with `V90M_OPT_V32_SLIP_REPAIR` (the V.32 receiver moved back in step after a slip) |
 | `cause` | `v90m_cause`, with 0.9.0's `V90M_CAUSE_B1` (a B1 undecodable) and `V90M_CAUSE_RATE_UP` (room for a higher rate), which only records carry: `v90m_get_restarts` reports what it did |
 | `shadow` | 0: the modem acted; 1 (0.9.0, stage 2): the supervisor's own judgement, what it would have done, nothing done (`rule` one of `V90M_RULE_SUP_*`) |
 | `rx_bps`, `tx_bps` | the rates in force as it was taken |
@@ -956,13 +957,14 @@ The rules (`V90M_RULE_*`, appended to only; `v90m_rule_name`):
 | `host_slip`, `host_slip_bypass`, `host_slip_refused` | ... the host's slip report | the resync it brings sooner; refused (a relapse, the budget) |
 | `up_step`, `far_restore`, `up_refused` | ... | a higher rate; the far end's renegotiation after our drop restores the ceiling; an up-step our measure turned down |
 | `v90a_level`, `v90a_collapse`, `v90a_regrace`, `v90a_spent`, `v90a_noise`, `v90a_up` | the V.90 / V.92 caller's watch | retrain (level moved, collapse, soon again), the retrains spent, a renegotiation down (noise), up again |
-| `v32_drop`, `v32_up`, `v32_retrain`, `v32_give_up` | V.32bis's policy | |
+| `v32_drop`, `v32_up`, `v32_retrain`, `v32_give_up` | V.32bis's and V.32terbo's rules (the supervisor's, `modem/sup32.c`, from stage 5; or a host's `v32_set_policy`) | a lower rate, a higher one, a retrain, the end |
 | `x2_b1`, `x2_frames`, `x2_lost`, `x2_deaf` | x2's server | its retrains, or the end |
 | `v22_no_sync`, `v22_no_answer`, `v22_lost` | V.22bis, calling | its retrains |
 | `hst_ask` | HST | a rate change or retrain asked of the far end |
 | `echo_wait`, `echo_b1_wait` | V.34's echo search (`V90M_OPT_ECHO_SEARCH`) | an alarm, or a renegotiation's B1 undecodable, while it searches: it waits (coast); if it finds the echo stayed, the rule above answers |
 | `echo_moved`, `echo_b1_resume` | ... | the echo found moved: the canceller moved there and the receiver put back (repair), in data mode or where the B1 failed |
 | `echo_tx_slip`, `echo_reneg` | ... | the move was on the path to the far end (its frames out of step with ours), or the data not good again after the move: the same rates |
+| `v32_slip` | V.32bis's and V.32terbo's slip watch (`V90M_OPT_V32_SLIP_REPAIR`) | a sample dropped or repeated on the way: the receiver moved back in step (repair; cause `rx_frames`) |
 | `sup_dead`, `sup_lost`, `sup_slip`, `sup_hole`, `sup_step`, `sup_long`, `sup_unknown`, `sup_noise`, `sup_room` | the supervisor, in shadow (0.9.0, stage 2; `shadow` 1 only) | the cause it named: below |
 
 `int v90m_link_report(v90m_t *m, const v90m_link_counts *c)`: the host's
@@ -995,9 +997,10 @@ on real traffic and on the bearer harness before a supervisor that acts
 replaces the pumps' own rules (stages 3 to 7). It runs where the
 measurements do: not HST (stage 6, #51), and not where the modulation has
 no action it could pick (K56flex, V.22bis). Nor, from stage 3 (#26), V.34,
-and from stage 4 (#27), V.90 and V.92 (the answerer's V.34 upstream, the
-caller's PCM downstream): their rules are the supervisor's own there
-(`modem/sup34.c`, `modem/sup90d.c`, `modem/sup90a.c`), their records
+from stage 4 (#27), V.90 and V.92 (the answerer's V.34 upstream, the
+caller's PCM downstream), and from stage 5 (#28), V.32bis and V.32terbo:
+their rules are the supervisor's own there (`modem/sup34.c`,
+`modem/sup90d.c`, `modem/sup90a.c`, `modem/sup32.c`), their records
 `shadow` 0, and nothing is shadowed.
 
 The causes (`rule`), in the order it names them when more than one shows,
@@ -1035,16 +1038,17 @@ is a named constant in `modem/sup.h` (`SUP_PERSIST_MS`, `SUP_SETTLE_MS`,
 `SUP_GRACE_MS`, `SUP_CLEAR_MS`, `SUP_JUDGE_S`, `SUP_REPEAT_S`,
 `SUP_HOLD_MIN_S`, `SUP_HOLD_DOUBLINGS`, `SUP_UP_S`, `SUP_UP_HOLD_S`,
 `SUP_LONG_S`), to be tuned on real traffic before any becomes the default
-of a supervisor that acts. V.32bis has no fit, so the supervisor neither
-raises its rate nor names a lower one.
+of a supervisor that acts.
 The echo search's evidence (`ECHO_MOVED`, `TX_SLIP`, `echo_move`) comes only
 with V.34's rules, which are not shadowed: no shadow record carries it.
 
 `v90m-replay` prints them as "decision N (shadow)" lines.
 `test/api/test_sup_shadow.c` drives the policy with scripted measurements
 (the ladder, the judge, the repeat, the back-offs and hold-offs, every
-cause) and checks the records through a V.32bis call whose noise rises 30
-dB, and that a V.34 call and a V.90 call have none.
+cause), and checks that a V.32bis call (its noise raised 30 dB), a V.34
+call and a V.90 call (20 dB) have none: no pump that a call between two
+of ours reaches is shadowed any more (x2's shadow is checked with
+scripted measurements only).
 
 ### The echo search
 
@@ -1136,6 +1140,43 @@ nothing leaves the rest to the rules and the frame watch (bearer A/B, 10
 seeds: `drift-100` 795 per mille delivered, `drift+100` 227, both as with
 the search off; over seven slip phases of 900 s each, 9 of 14 calls
 go exactly as with it off, two better, three worse).
+
+### The slip watch
+
+Added in 0.9.0 (#58, with the supervisor's stage 5),
+`V90M_OPT_V32_SLIP_REPAIR` (0x1000 in `v90m_cfg.options`); off by
+default. V.32bis and V.32terbo, either role. A packet bearer whose clock
+runs apart from ours drops or repeats a sample now and then (a jitter
+buffer's slip: at 100 ppm, every 1.25 s). What arrives moves by a third of
+a symbol at once; the receiver's timing loop pulls that in over most of a
+second, its integrator overshooting, and the errors meanwhile bring the
+rules' drop to a lower rate.
+
+With it, in data mode, the receiver averages its timing error over each
+10 ms. Two windows in a row beyond the threshold, the same way, are read
+as a slip: its sampling instants move a whole sample back the other way,
+its carrier phase with them, and the loop's integrator goes back to where
+it stood 40 ms before (`v32_slip`, `V90M_ACT_REPAIR`, cause
+`V90M_CAUSE_RX_FRAMES`). It does not judge again for 100 ms, nor in the
+first 100 ms of each data mode (a start-up's or a renegotiation's own
+pull-in). The rules (`modem/sup32.c`) are unchanged: a repair that does
+not bring the error down still ends in their drop.
+
+On the bearer harness (`tools/ab-run.sh -m V.32bis,V.32terbo`, 10 seeds,
+`build/bearer-trial -o 4096` against the rules alone), `drift+100` and
+`drift-100` go from 0 of 10 to 10 of 10 on both (per mille delivered
+right: V.32bis 838 to 919 and 914, V.32terbo 837 to 919 and 817 to 914);
+`late` gains (V.32terbo 984 to 993, V.32bis 994 to 996); clean, loss,
+dup, ht802v2, ht802v2-sntp, ht802v2-wrap and audiocodes are the same,
+trial for trial. `test/api/test_v32_slip.c` checks both drifts at both
+rates with it off and on (every slip repaired at both ends, 48 or 49 in
+60 s), and that clean and loss calls, and V.34, give the same bits with
+it as without. `v90m-replay -T` runs it on a recording
+(`RP_EXTRA=-T tools/replay-proof.sh diff REF` over every one).
+
+Cost: on, V.32bis data mode at 14400 costs 3984 ARMv5 instructions a
+sample against 3974 before stage 5 (+0.25 %; `V32_BENCH_SLIP=1 make -C v32
+cost-arm`); off, 3981 (a test a symbol). `v90m_mem_size()` unchanged.
 
 
 ## Control calls

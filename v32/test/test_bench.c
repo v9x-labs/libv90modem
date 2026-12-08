@@ -13,6 +13,10 @@
  *   test_bench check <file>                  replay all, compare the checksum
  *   test_bench fir <n>                       n calls of the 128-tap reference FIR
  *
+ * With V32_BENCH_SLIP set (to anything) in the environment the answerer's
+ * slip watch is on (0.9.0, #58: v32_set_slip_repair), for its cost:
+ * V32_BENCH_SLIP=1 make cost-arm (qemu passes the environment on)
+ *
  * The reference FIR is the kernel of stage0/bench.c, which the project timed
  * on the real box (25.4 MMAC/s on the 400 MHz ARM926): instructions per
  * sample / instructions per MAC gives the cost in MACs, and that against
@@ -48,6 +52,7 @@ static void modem_init(int rate)
     c.level = 3000; c.rates = 1u << rate; c.getbit = getbit; c.putbit = putbit; c.user = 0; c.echo_delay = 0;
     lfsr = 1;
     v32_init(&m, &c);
+    if (getenv("V32_BENCH_SLIP")) v32_set_slip_repair(&m, 1);
 }
 
 #define MAXN (8000L * 12)
