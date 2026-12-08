@@ -336,6 +336,10 @@ report nothing changes, sample for sample.
 
 ### Added, either role: V.34's echo search (the link supervisor's stage 3)
 
+**Experimental**, off by default: on a line whose clock drifts steadily it
+can cost throughput (900 s soak, `drift+100`: 12.0 % delivered with the
+search on, 75.4 % off). Search-on tuning for drift is a follow-up.
+
 Will Sowerbutts's echo search (voip-fixes 690d636, 3ebd21f, 9e5b9f6's
 transmit slip; ce2735c's `v34_rx_skip`), ported onto the supervisor's
 V.34 rules (#26), with `V90M_OPT_ECHO_SEARCH` (new, 0x0400 in
