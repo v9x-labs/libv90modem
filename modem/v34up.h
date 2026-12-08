@@ -203,6 +203,11 @@ int      v34up_data_begin(v34up_t *u, const v34_cfg_t *c, v34_putbit_fn put, voi
  * when it passes; once ready, watch_dead / watch_slow count V34UP_DEAD /
  * V34UP_SLOW. Returns V34UP_*: the first that happened */
 int      v34up_data(v34up_t *u, int watch_dead, int watch_slow);
+/* The same, the receiver coasting (QRX_COAST): it decides and the
+ * watches count, but nothing adapts and the symbol clock goes on at the
+ * rate it had. For a receiver put back (qamrx_put_back) until its
+ * carrier's phase is found (v34dx's echo search) */
+int      v34up_data_coast(v34up_t *u, int watch_dead, int watch_slow);
 /* The watches of one data-mode symbol, after its qamrx_update: once B1
  * has passed (rx_ready), watch_dead / watch_slow count V34UP_DEAD /
  * V34UP_SLOW; the loss of the signal is counted always. Returns V34UP_*:

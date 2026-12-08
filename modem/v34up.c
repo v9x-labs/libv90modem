@@ -102,7 +102,7 @@ int v34up_data_begin(v34up_t *u, const v34_cfg_t *c, v34_putbit_fn put, void *us
     return 0;
 }
 
-int v34up_data(v34up_t *u, int watch_dead, int watch_slow)
+static inline int data_sym(v34up_t *u, int watch_dead, int watch_slow, int coast)
 {
     qamrx_t *r = &u->rx;
     v34_pt_t in, tent, sent;
@@ -124,14 +124,18 @@ int v34up_data(v34up_t *u, int watch_dead, int watch_slow)
      * only with the error watch on (watch_slow), whose count is that gate:
      * x2d keeps it off, and its upstream stayed garbled after a late
      * packet, no retrain (0.8.0 re-review of 0cee445) */
-    qamrx_update(r, dr, di, QRX_EQ | QRX_CARRIER | QRX_TIMING | QRX_DENSE | QRX_GLIDE
-                 | (u->rx_ready && watch_slow && u->q_bad < V34UP_SURE_QBAD ? QRX_SURE : 0), 13);
+    if (coast) qamrx_update(r, dr, di, QRX_DENSE | QRX_GLIDE | QRX_COAST, 13);    /* (GLIDE: its hold kept) */
+    else qamrx_update(r, dr, di, QRX_EQ | QRX_CARRIER | QRX_TIMING | QRX_DENSE | QRX_GLIDE
+                      | (u->rx_ready && watch_slow && u->q_bad < V34UP_SURE_QBAD ? QRX_SURE : 0), 13);
     if (v34up_b1_in(u)) {
         if (u->vrx.b1_errors * 8 > u->vrx.b1_bits) return V34UP_B1_BAD;
         u->rx_ready = 1;
     }
     return v34up_watch(u, watch_dead, watch_slow);
 }
+
+int v34up_data(v34up_t *u, int watch_dead, int watch_slow) { return data_sym(u, watch_dead, watch_slow, 0); }
+int v34up_data_coast(v34up_t *u, int watch_dead, int watch_slow) { return data_sym(u, watch_dead, watch_slow, 1); }
 
 int v34up_watch(v34up_t *u, int watch_dead, int watch_slow)
 {
