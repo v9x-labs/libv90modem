@@ -198,6 +198,8 @@
  *               a 0x2R/0x3R): granted
  *   courier_cap (57) courier without V90M_OPT_HST_FWD_FULL: our forward
  *               channel at 9600 throughout, its at 14400
+ *   rev_ping    (58) a ping every 2.5 s from the caller, our reply when it
+ *               is in: round trips under 3 s, few reversals
  *   flag_after_ones  (45) our switch to the forward channel, 12 times at as
  *               many points of the back channel's frames: every LA we build
  *               from there on reaches the caller (a flag of its own after
@@ -3133,7 +3135,7 @@ static void courier_take_ln(void)
     courier_take_run(450, 480, 3911u);
 }
 
-#define NCASES 57
+#define NCASES 58
 /* The program is built as several (make: api_test_answer_hst_<k>, from
  * this file with -DHST_PART=k), so that none runs much over 30 s on
  * x86-64 (the whole set took 187 s; the final review's m7). With no case
@@ -3168,7 +3170,7 @@ static int in_part(int c)
     case 2: return c == RATES_45;
     case 3: return c == RATES_6;
     case 4: return (c >= 2 && c <= 11) || c == 41 || c == 42;
-    case 5: return (c >= 12 && c <= 24) || c == 40;
+    case 5: return (c >= 12 && c <= 24) || c == 40 || c == 58;
     case 6: return (c >= 25 && c <= 39) || c == 43 || c == 44 || c == 45 || c == 46 || c == 47 || c == 48 || c == 49 || c == 56 || c == 57;
     default: return 1;
     }
@@ -3205,6 +3207,50 @@ static void rev_interactive(long pkt, long every, long secs, uint32_t seed)
            pkt, every, secs, HST_TEST_CALLER_HOLD, (int)MNP_HST_BACKLOG, (int)MNP_HST_FAR_MS, (int)RV.n, RV.n * 60000.0 / (double)end_s);
     printf("  data: %ld of %ld to the caller, %ld of %ld to us, %ld wrong; drained %ld ms after the load; end %ld\n",
            C.r, O.to_send, O.r, C.to_send, C.bad + O.bad, drained < 0 ? -1L : drained - end_s, O.end_ms);
+}
+
+/* rev_ping (the bench, 7f5e84c calls 1 to 4, light load): the caller's
+ * pppd pings every 2.5 s (a 70-octet frame), ours replies once the request
+ * is in. Each end asks for the forward channel above 64 octets queued (the
+ * caller as a Courier did: 15 to 22 0x04s in 2 min). The bench gave 37 to
+ * 49 reversals in 2 min and round trips of 3.8 to 16 s; a ping and its
+ * reply fit the back channel (70 octets, about 1.4 s at 450 bit/s) */
+static void rev_ping(void)
+{
+    enum { PKT = 70, EVERY = 2500, SECS = 120, NP = SECS * 1000 / EVERY };
+    hstcall_cfg hc;
+    our_cfg oc = hst_ours();
+    long req_at[NP], req_end[NP], rep_end[NP], next = 5000, rtt_sum = 0, rtt_max = 0, rtt_late = 0, t0;
+    int nreq = 0, nrep = 0, nans = 0, sw0;
+    hc_defaults(&hc);
+    hc.back_bps = 450; hc.rev_backlog = 64; hc.rev_hold_ms = HST_TEST_CALLER_HOLD; hc.no_lna_rate = 1;
+    our_init(&O, &oc);
+    line_init(0, 5811u);
+    cal_init_hst(&hc, 0, 0, 5811u);
+    rv_init();
+    run_start();
+    t0 = now_ms; sw0 = RV.n;
+    while (now_ms < t0 + SECS * 1000L + 15000L && O.end_ms < 0) {
+        run_ms(now_ms + 20, NULL);
+        if (nreq < NP && now_ms >= t0 + next) {
+            C.to_send += PKT; req_at[nreq] = now_ms; req_end[nreq] = C.to_send; nreq++; next += EVERY;
+        }
+        while (nrep < nreq && O.r >= req_end[nrep]) { O.to_send += PKT; rep_end[nrep] = O.to_send; nrep++; }
+        while (nans < nrep && C.r >= rep_end[nans]) {
+            long rtt = now_ms - req_at[nans];
+            rtt_sum += rtt; if (rtt > rtt_max) rtt_max = rtt;
+            if (req_at[nans] - t0 >= 20000 && rtt > rtt_late) rtt_late = rtt;
+            if (verbose) printf("  (ping %d at %ld ms: %ld ms, reversals so far %d)\n", nans, req_at[nans] - t0, rtt, RV.n - sw0);
+            nans++;
+        }
+    }
+    printf("rev_ping: a %d-octet ping every %d ms for %d s, our reply when it is in\n", PKT, EVERY, SECS);
+    printf("  answered %d of %d; round trip mean %ld ms, max %ld ms (%ld ms from 20 s on); reversals %d; %ld wrong\n",
+           nans, nreq, nans ? rtt_sum / nans : -1L, rtt_max, rtt_late, RV.n - sw0, C.bad + O.bad);
+    bound("every ping answered, none wrong", nreq == NP && nans == nreq && C.bad + O.bad == 0);
+    /* the first pings wait out the caller's own hold (2 s) before its 0x1R */
+    bound("round trip under 3 s on the mean; from 20 s on, under 3 s each", nans > 0 && rtt_sum / nans < 3000 && rtt_late < 3000);
+    bound("fewer than 15 reversals in 2 min", RV.n - sw0 < 15);
 }
 
 /* one-way bulk (the tuning's regression): `bytes` from us, nothing back,
@@ -3294,6 +3340,7 @@ static void run_case(int c)
     case 55: rev_bulk(16384, 1, 613u); break;
     case 56: retrain_no_lna_rev(); break;
     case 57: courier_cap(); break;
+    case 58: rev_ping(); break;
     default: break;
     }
 }
@@ -3302,7 +3349,7 @@ int main(int argc, char **argv)
 {
     /* the whole set's order; the BinModem profile's (its own, below) */
     static const int order[] = { RATES_23, RATES_45, RATES_6, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
-                                 18, 40, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 33, 35, 38, 36, 37, 39, 43, 44, 45, 46, 47, 48, 49, 56, 57, 41, 42 };
+                                 18, 40, 58, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 33, 35, 38, 36, 37, 39, 43, 44, 45, 46, 47, 48, 49, 56, 57, 41, 42 };
     static const int order_bm[] = { RATES_23, RATES_45, RATES_6, 12, 33, 34, 19, 23 };
     int only;
     size_t i;

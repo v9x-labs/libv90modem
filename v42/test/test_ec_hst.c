@@ -720,7 +720,8 @@ static void unknown(void)
 }
 
 /* holding the back channel: ask for the forward one when the backlog is
- * over 64 octets and the far end has held it 2000 ms */
+ * over what the back channel drains in MNP_HST_DRAIN_MS (112 octets at
+ * 450 bit/s) and the far end has held it 2000 ms */
 static int policy_run(int octets, int ms)
 {
     uint8_t b[128];
@@ -733,6 +734,7 @@ static int policy_run(int octets, int ms)
     CHECK_EQ_I(v42ec_write(&E, b, (size_t)octets), octets);
     S.L.role = HST_ROLE_BACK;            /* the caller has taken the forward channel */
     S.L.fwd_code = 5;
+    S.L.tx_bps = 450; S.L.rx_bps = 12000; /* ours the back channel's rate now */
     S.L.epoch++;
     run(1);                              /* the tick that sees it */
     run(ms);
@@ -741,17 +743,17 @@ static int policy_run(int octets, int ms)
 
 static void reversal_policy(void)
 {
-    int a = policy_run(65, 2000), b, c, code = -1, t;
+    int a = policy_run(113, 2000), b, c, code = -1, t;
     CHECK_EQ_I(a, 0x15);
     clock_on = 1;
     for (t = 0; t < 3000 && code < 0; t++) { step(); code = mnppeer_get_ln(&P); }
     CHECK_EQ_I(code, 0x15);
-    b = policy_run(64, 3000);
+    b = policy_run(112, 3000);
     CHECK_EQ_I(b, -1);
-    c = policy_run(65, 1999);
+    c = policy_run(113, 1999);
     CHECK_EQ_I(c, -1);
-    printf("reversal_policy: 65 octets after 2000 ms: LN %02X (the peer got %02X); 64 octets after 3000 ms: %d; "
-           "65 after 1999 ms: %d\n", a, code, b, c);
+    printf("reversal_policy: 113 octets after 2000 ms: LN %02X (the peer got %02X); 112 octets after 3000 ms: %d; "
+           "113 after 1999 ms: %d\n", a, code, b, c);
 }
 
 /* max_up_bps: a reversal above cap_up_code is granted, then our 0x2R at

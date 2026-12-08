@@ -10,6 +10,16 @@ this library's own answering modem, never against a real modem or server.
 
 ## Unreleased (0.9.0)
 
+The Courier on 7f5e84c (four light calls, ping every 2 to 3 s): 37 to 49
+reversals in 2 min, round trips of 3.8 to 16 s. Each 70-octet ping reply
+passed our 64-octet backlog, so we asked for the forward channel for each,
+and the Courier asked it back for its next request. Holding back, we now
+ask only for a backlog the back channel cannot drain in 2 s
+(MNP_HST_DRAIN_MS: 112 octets at 450 bit/s, 75 at 300; MNP_HST_BACKLOG
+the floor). In the sim against a Courier-like caller: 3 reversals in
+2 min instead of 37, a round trip of 2.0 s once settled (test_answer_hst
+rev_ping).
+
 The Courier on 32c9f41 (three calls). Call 2 (it held forward at 12000):
 24 of 60 pings lost. We held the back channel; after our 0x35 and 0x25,
 which it carried out with no LNA, our 0x15 (reversal) went one N(SA) past

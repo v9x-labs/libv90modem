@@ -345,6 +345,14 @@ static int cap_code(const mnp_t *m)
     return 2;
 }
 
+/* HST, holding back: the backlog over which we ask for the forward
+ * channel, what our back channel drains in MNP_HST_DRAIN_MS */
+static size_t hst_backlog(const mnp_t *m)
+{
+    size_t d = (size_t)m->tx_bps * MNP_HST_DRAIN_MS / 8000u;
+    return d > MNP_HST_BACKLOG ? d : MNP_HST_BACKLOG;
+}
+
 static void hst_hold(mnp_t *m)
 {
     m->attn_hold = 1;
@@ -923,7 +931,7 @@ static void hst_attention(mnp_t *m, hst_link_t *L, size_t queued)
         m->cap_due = 0;
     } else if (m->hst_role == HST_ROLE_BACK && !m->attn_hold && m->far_ms >= MNP_HST_FAR_MS
                && L->fwd_code >= 2 && L->fwd_code <= 7
-               && queued > MNP_HST_BACKLOG) {
+               && queued > hst_backlog(m)) {
         /* the reversal policy (D14, untransmitted octets only), at the
          * forward rate in force, under our ceiling (cap_fwd_code) */
         code = 0x10 | (L->cap_fwd_code && L->fwd_code > L->cap_fwd_code ? L->cap_fwd_code : L->fwd_code);

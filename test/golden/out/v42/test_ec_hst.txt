@@ -9,7 +9,7 @@ attn_out: ln_req 16: LN 16 sent, attn_tx 16, rev_lna_rx 1; LTs held 1, LAs 5, th
 hold_bound: no epoch: LTs again 12000 ms after the LN was asked for
 layout_learn: A: LT 4 lost, then LT 5: 3 octets, right; C: LT 2 again as 01 01 30: state 2, 2 octets; D: a standard LNA at V(R) 7: 6 octets, right
 unknown: rx_unknown 1, id 3F, no LA for it; its data 3004 ms later (the peer's T401 3000 ms)
-reversal_policy: 65 octets after 2000 ms: LN 15 (the peer got 15); 64 octets after 3000 ms: -1; 65 after 1999 ms: -1
+reversal_policy: 113 octets after 2000 ms: LN 15 (the peer got 15); 112 octets after 3000 ms: -1; 113 after 1999 ms: -1
 max_up: cap code 4: LN 16 granted, then our 24 after the switch; its LN 36: a count, our 24
 attn_lost: none of ours acknowledged before: our LN 25 lost, then the pump's 24 alone, V(SA) in step: 1 1 1
 attn_lost: our LN 25 lost, then the pump's 24: sent again at once, the far end gets 25 then 24, V(SA) in step: 1 1 1 (at 14400/450, 450/9600, 300/9600)

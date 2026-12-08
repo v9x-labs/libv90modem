@@ -74,8 +74,8 @@
  *    current forward rate) when our backlog, the octets not yet
  *    transmitted (queued; the patent's "untransmitted data", not the
  *    unacknowledged ones: an LA lost at a switch would count them until
- *    T401 and ask for a needless reversal), is over MNP_HST_BACKLOG
- *    octets, the far end has held the forward channel MNP_HST_FAR_MS and no attention is outstanding (D14);
+ *    T401 and ask for a needless reversal), is over what the back channel
+ *    drains in MNP_HST_DRAIN_MS (at least MNP_HST_BACKLOG octets), the far end has held the forward channel MNP_HST_FAR_MS and no attention is outstanding (D14);
  *  - a repeated N(R) sends us back once per N(R) value: the LAs a single
  *    loss draws on the slow channel come one after another, each of them
  *    a go-back under A.7.3.5 a's literal reading; a loss of the frame
@@ -117,6 +117,15 @@
 #endif
 #ifndef MNP_HST_FAR_MS
 #define MNP_HST_FAR_MS      2000
+#endif
+/* HST: a backlog the back channel drains in this long goes there, no
+ * reversal asked: 112 octets at 450 bit/s, 75 at 300 (MNP_HST_BACKLOG the
+ * floor). A ping and its reply fit the back channel; asking for each gave
+ * 37 to 49 reversals in 2 min and round trips of 4 to 16 s against a
+ * Courier V.Everything (7f5e84c calls 1 to 4; test_answer_hst rev_ping)
+ * [OURS] */
+#ifndef MNP_HST_DRAIN_MS
+#define MNP_HST_DRAIN_MS    2000
 #endif
 /* HST: an attention's hold on our LTs at most this long, the longest a
  * call goes without a far signal (spec "Retrain, watchdogs") [OURS] */
