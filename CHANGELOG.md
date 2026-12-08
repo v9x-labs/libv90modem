@@ -10,11 +10,10 @@ this library's own answering modem, never against a real modem or server.
 
 ## Unreleased (0.9.0)
 
-V.FC (issue #43), answering at 14400 bit/s, EXPERIMENTAL: not yet tried
-against a real V.FC caller. From our own spec of the USR Courier's V.FC
+V.FC (issue #43), answering and calling at 14400 bit/s, EXPERIMENTAL: not
+yet tried live against a real V.FC modem in either role. From our own spec of the USR Courier's V.FC
 (`vfc/README.md`; clean room: no other implementation read).
-- `V90M_MOD_VFC` (0x4000), answering only (calling: `V90M_ENOTSUP`), off by
-  default; `V90M_CONN_VFC` (14, appended), `v90m_conn_name` "V.FC". The
+- `V90M_MOD_VFC` (0x4000), either role, off by default; `V90M_CONN_VFC` (14, appended), `v90m_conn_name` "V.FC". The
   engine gets it as `ANS_V8_OPT_VFC` (0x10, in `v8_opts`).
 - With it, a caller's 800 Hz during the answer tone (V.8's ANSam, or the
   plain tone with `V90M_OPT_NO_V8`), before any CM, takes the call to V.FC:
@@ -53,6 +52,23 @@ against a real V.FC caller. From our own spec of the USR Courier's V.FC
   `make -C vfc replay`: what it sends against what v90d sent, 36 to 40
   dB a piece). `sim/vfccall_tabs.c` is gone: the test caller uses the
   library's pulse table (`vfc_c8_g`, the same values).
+- Calling with `V90M_MOD_VFC` (was `V90M_ENOTSUP`): the engine watches
+  beside V.8 (`ORIG_VFC`, `ORIG_OPT_VFC` in `modem/orig`). From a 2100 Hz
+  answer tone's onset nothing else is sent until it decides, 1.44 s
+  later: V.FC's ID heard, V.FC (`V90M_CONN_VFC`, 14400 both ways);
+  otherwise the call goes on as without the flag, its CM (or AA, or
+  Bell's wait) 1.44 s later than before; with V.FC alone,
+  `V90M_END_NO_COMMON`. A failed start-up is `V90M_END_FAILED` with a
+  new cause family, `VFCC_ERR_*` (`v90m_err_name`); a lost carrier,
+  `V90M_END_LOST`. `v90m_get_vfc` calling: our C0-C4 and their copies,
+  the answerer's A0-A6 as heard, its alternation's time. Simulation: api
+  `test_vfc_api` (our caller and our answerer through the API, V.FC both
+  ways; with an answerer without V.FC, V.34 as without the flag, 1.38 s
+  later). Memory: `orig_t` gains `vfc_call_t` beside its union (8808
+  octets on x86-64; 73096 to 81912), still under `answer_t` (106456):
+  `v90m_mem_size()` does not change.
+- The ID's receiver in the caller follows V.8's ANSam (its AM and
+  reversals): our own answerer sends the ID under ANSam when V.8 is on.
 
 HST transmits 6 dB under the configured level by default (half its RMS):
 both channels, every HST signal; not the V.22bis start-up of the XID path

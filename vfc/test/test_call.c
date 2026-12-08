@@ -49,7 +49,7 @@ static int compare(const uint8_t *got, uint32_t n_got, uint32_t seed, uint32_t n
     return bad;
 }
 
-typedef struct { const char *name; double echo_db, c_echo_db, noise, foff, ppm; int mulaw, delay, no_id; } call_case;
+typedef struct { const char *name; double echo_db, c_echo_db, noise, foff, ppm; int mulaw, delay, no_id, ansam; } call_case;
 
 static void test_call(const call_case *cc)
 {
@@ -79,7 +79,7 @@ static void test_call(const call_case *cc)
     cfg.freq_offset = cc->foff; cfg.ppm = cc->ppm; cfg.seed = 3;
     v32line_init(&line, &cfg);
     ansam_init(&ans, FS, 4000, 1);
-    ansam_plain(&ans);
+    if (!cc->ansam) ansam_plain(&ans);
     for (n = 0; n < end; n++) {
         int16_t a_rx;
         /* the answerer: 0.5 s of silence, then its tone (and the ID) */
@@ -146,10 +146,11 @@ static void test_call(const call_case *cc)
 int main(void)
 {
     static const call_case calls[] = {
-        { "clean",   300, 300, -70, 0.0,   0, 0,  40, 0 },
-        { "a line",   25,  25, -50, 2.0, -20, 1, 120, 0 },
-        { "echo",     25,  12, -50, 0.0,   0, 1, 120, 0 },     /* our hybrid only 12 dB down */
-        { "no ID",   300, 300, -70, 0.0,   0, 0,  40, 1 },
+        { "clean",   300, 300, -70, 0.0,   0, 0,  40, 0, 0 },
+        { "a line",   25,  25, -50, 2.0, -20, 1, 120, 0, 0 },
+        { "echo",     25,  12, -50, 0.0,   0, 1, 120, 0, 0 },     /* our hybrid only 12 dB down */
+        { "no ID",   300, 300, -70, 0.0,   0, 0,  40, 1, 0 },
+        { "ANSam",    25,  25, -50, 0.0,   0, 1, 120, 0, 1 },  /* V.8's tone: its AM and reversals over the ID */
     };
     unsigned i;
     for (i = 0; i < sizeof calls / sizeof calls[0]; i++) test_call(&calls[i]);

@@ -250,9 +250,9 @@ typedef enum {
  * v90m_negotiation, not a modulation flag; the two words are never
  * mixed.) */
 #define V90M_MOD_V32TERBO 0x1000u
-/* EXPERIMENTAL, answering only (calling: V90M_ENOTSUP), not in the
- * defaults: V.FC, Rockwell's V.Fast Class, at 14400 bit/s (issue #43),
- * from our own measurements of a USR Courier (vfc/README.md). A caller's
+/* EXPERIMENTAL, either role (calling since 0.9.0's caller, below), not in
+ * the defaults: V.FC, Rockwell's V.Fast Class, at 14400 bit/s (issue #43),
+ * from our own measurements of a USR Courier (vfc/README.md). Answering: a caller's
  * 800 Hz heard under our answer tone, before any CM, starts it; any other
  * call goes as without the flag. With it our answer tone carries V.FC's
  * PN and "ROCK" ID from its first sample (what makes a V.FC caller send
@@ -261,6 +261,13 @@ typedef enum {
  * 800-baud start-up in vfc_p10, 14400 data both ways in vfc_p9); this
  * library's own answerer has not yet called a real modem (bench pending).
  * The caller's frames are decoded and logged in v90m_vfc.
+ * Calling: an answer tone with V.FC's ID under it (heard by 1.44 s after
+ * its onset) takes the call to V.FC, our 800 Hz exactly 11,540 samples
+ * after the tone's onset; nothing else is sent from the onset until then
+ * (CI, CM, AA and V.8bis wait: with any other answerer the call goes on
+ * as without the flag, 1.44 s later). With V.FC alone and no ID,
+ * V90M_END_NO_COMMON. Tried against this library's answerer and replayed
+ * on recordings of v90d calling a Courier; no live call yet.
  * In data mode v90m_state.modulation is V90M_CONN_VFC, tx_bps and rx_bps
  * 14400. (0x4000 is also V90M_OPT_HST_FWD_FULL, by chance: an option of
  * .options, not of .modulations; the two words are never mixed. 0x2000
@@ -1572,9 +1579,13 @@ typedef struct {
 } v90m_echo;
 int      v90m_get_echo(const v90m_t *m, v90m_echo *e, size_t size);
 
-/* V.FC's 800-baud exchange (0.9.0, answering with V90M_MOD_VFC; issue #43):
- * the caller's 40-bit frames C0-C4 as our receiver decoded them from its
+/* V.FC's 800-baud exchange (0.9.0, with V90M_MOD_VFC; issue #43).
+ * Answering: the caller's 40-bit frames C0-C4 as our receiver decoded them from its
  * 1025 Hz channel, and our frames A0-A6 (vfc/README.md, "The frames").
+ * Calling: c the frames C0-C4 we send (fixed) and c_copies how many of
+ * each so far, a the answerer's A0-A6 as last decoded (0 none), c_other
+ * its frames with another step code, idle_bits -1, onset_ms its
+ * alternation heard, ms after our 800 Hz began.
  * Ours are the spec's fixed bits, whatever the caller's say (the frames
  * a Courier sent when it connected); the caller's are only logged. For
  * the host's call log: a caller set up otherwise (a Courier's S54, its

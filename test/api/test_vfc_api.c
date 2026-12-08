@@ -1,10 +1,13 @@
 /* V.FC through the public API (V90M_MOD_VFC, issue #43, experimental):
- * the numbers and the configuration rules (answering only, not in the
+ * the numbers and the configuration rules (either role, not in the
  * defaults), then our answerer against sim/vfccall (a V.FC caller, 4-wire,
  * one sample each way): V90M_CONN_VFC at 14400 both ways, a line of text
  * each way read back whole, the phase names on the way, and the caller's
- * loss (VFCA_ERR_LOST). Linked with the
- * development archive (sim/vfccall). */
+ * loss (VFCA_ERR_LOST). Then our caller against our answerer, both
+ * through the API: V.FC both ways with the frames each logs; our caller
+ * with V.FC against an answerer without it (the same modulation as
+ * without V.FC, CM 1.44 s later), and with V.FC alone (V90M_END_NO_COMMON).
+ * Linked with the development archive (sim/vfccall). */
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -60,11 +63,12 @@ static void test_cfg(void)
     c.modulations = V90M_MOD_VFC;
     CHECK_EQ_I(v90m_reset(m, &c), V90M_OK);
     v90m_destroy(m);
-    /* calling: not supported */
+    /* calling (0.9.0): with the defaults, or alone */
     v90m_cfg_default(&c); c.role = V90M_ROLE_ORIGINATE; c.modulations |= V90M_MOD_VFC;
-    err = 99; m = v90m_create(&c, &err); CHECK(m == NULL); CHECK_EQ_I(err, V90M_ENOTSUP);
+    err = 99; m = v90m_create(&c, &err); CHECK(m != NULL); CHECK_EQ_I(err, V90M_OK);
     c.modulations = V90M_MOD_VFC;
-    err = 99; m = v90m_create(&c, &err); CHECK(m == NULL); CHECK_EQ_I(err, V90M_ENOTSUP);
+    CHECK_EQ_I(v90m_reset(m, &c), V90M_OK);
+    v90m_destroy(m);
 }
 
 static void print_bits(uint32_t b) { int i; for (i = 0; i < 25; i++) putchar('0' + (int)((b >> i) & 1u)); }
@@ -171,9 +175,171 @@ static void test_call(void)
     v90m_async_destroy(an_a); v90m_async_destroy(cl_a);
 }
 
+/* ---- our caller against our answerer, both through the API ---- */
+typedef struct { v90m_t *m; v90m_async_t *a; char got[128]; size_t n; int connects; } end_t;
+static int  e_get(void *u) { return v90m_async_getbit(((end_t *)u)->a); }
+static void e_put(void *u, int bit) { v90m_async_putbit(((end_t *)u)->a, bit); }
+static void e_event(void *u, v90m_event ev) { if (ev == V90M_EV_CONNECTED) ((end_t *)u)->connects++; }
+static end_t ec, ea;
+static int16_t ec_rx, ea_rx;
+
+static void open_end(end_t *e, v90m_role role, unsigned mods)
+{
+    v90m_cfg c;
+    int err;
+    memset(e, 0, sizeof *e);
+    e->a = v90m_async_create(&err);
+    v90m_cfg_default(&c);
+    c.role = role; c.modulations = mods;
+    c.getbit = e_get; c.putbit = e_put; c.on_event = e_event; c.user = e;
+    e->m = v90m_create(&c, &err);
+    CHECK(e->m != NULL);
+}
+static void close_ends(void)
+{
+    v90m_destroy(ec.m); v90m_async_destroy(ec.a);
+    v90m_destroy(ea.m); v90m_async_destroy(ea.a);
+}
+static void step2(long n)
+{
+    while (n-- > 0) {
+        int16_t ct, at;
+        v90m_process_linear(ec.m, &ec_rx, &ct, 1);
+        v90m_process_linear(ea.m, &ea_rx, &at, 1);
+        ea_rx = ct; ec_rx = at;
+        ec.n += v90m_async_read(ec.a, (uint8_t *)ec.got + ec.n, sizeof ec.got - 1 - ec.n);
+        ea.n += v90m_async_read(ea.a, (uint8_t *)ea.got + ea.n, sizeof ea.got - 1 - ea.n);
+    }
+}
+/* samples to both ends moving, or -1 (an end, or 20 s) */
+static long to_data(void)
+{
+    long k;
+    v90m_state a, b;
+    for (k = 0; k < 8000L * 20; k++) {
+        step2(1);
+        v90m_get_state(ec.m, &a); v90m_get_state(ea.m, &b);
+        if (a.moving && b.moving) return k;
+        if (a.end || b.end) return -1;
+    }
+    return -1;
+}
+
+static const char to_an2[] = "V.FC, our caller to our answerer\r\n";
+static const char to_cl2[] = "V.FC, our answerer to our caller\r\n";
+
+static void both_vfc(void)
+{
+    static const uint32_t fixed_a[7] = { 0x1C13EF0u, 0x1E25E55u, 0x1404E61u, 0x1417E12u, 0x1C00E03u, 0x1800E07u, 0x1207EF7u };
+    static const uint32_t fixed_c[5] = { 0x1C13EF0u, 0x1E25E55u, 0x1417E12u, 0x1C00E03u, 0x1207EF7u };
+    static const int copies[5] = { 0, 4, 4, 4, 11 };   /* C0's: until A0 is heard */
+    v90m_state sc, sa;
+    v90m_diag d;
+    v90m_vfc fc, fa;
+    long k;
+    int i;
+    printf("our caller and our answerer, both with V.FC\n");
+    ec_rx = ea_rx = 0;
+    open_end(&ec, V90M_ROLE_ORIGINATE, V90M_MOD_V34 | V90M_MOD_V32BIS | V90M_MOD_V22 | V90M_MOD_V21 | V90M_MOD_VFC);
+    open_end(&ea, V90M_ROLE_ANSWER, V90M_MOD_V34 | V90M_MOD_V32BIS | V90M_MOD_V22 | V90M_MOD_V21 | V90M_MOD_VFC);
+    if (!ec.m || !ea.m) return;
+    k = to_data();
+    v90m_get_state(ec.m, &sc); v90m_get_state(ea.m, &sa);
+    v90m_get_diag(ec.m, &d);
+    printf("  moving at %.2f s: caller %s %d/%d, answerer %s %d/%d; caller's diag %s, %s\n", k / 8000.0,
+           v90m_conn_name(sc.modulation), sc.tx_bps, sc.rx_bps, v90m_conn_name(sa.modulation), sa.tx_bps, sa.rx_bps,
+           v90m_conn_name(d.selected), v90m_phase_name(d.phase));
+    CHECK(k > 0);
+    CHECK_EQ_I(sc.modulation, V90M_CONN_VFC); CHECK_EQ_I(sa.modulation, V90M_CONN_VFC);
+    CHECK_EQ_I(sc.tx_bps, 14400); CHECK_EQ_I(sc.rx_bps, 14400);
+    CHECK_EQ_I(sc.used_v8, 0);
+    CHECK_EQ_I(d.selected, V90M_CONN_VFC); CHECK_EQ_I(d.phase, V90M_PHASE_DATA);
+    CHECK_EQ_I(ec.connects, 1); CHECK_EQ_I(ea.connects, 1);
+    /* the frames: the caller's log has ours fixed and the answerer's heard;
+     * the answerer's has ours decoded */
+    CHECK_EQ_I(v90m_get_vfc(ec.m, &fc, sizeof fc), (int)sizeof fc);
+    CHECK_EQ_I(v90m_get_vfc(ea.m, &fa, sizeof fa), (int)sizeof fa);
+    printf("  caller's log: valid %d, alternation at %d ms, other %d; C x", fc.valid, fc.onset_ms, fc.c_other);
+    for (i = 0; i < 5; i++) printf(" %d", fc.c_copies[i]);
+    printf("\n");
+    CHECK_EQ_I(fc.valid, 1); CHECK_EQ_I(fc.idle_bits, -1); CHECK_EQ_I(fc.c_other, 0); CHECK_EQ_I(fc.reserved0, 0);
+    CHECK(fc.onset_ms > 700 && fc.onset_ms < 1000);     /* its alternation, after our 800 Hz and marker */
+    CHECK(fc.c_copies[0] >= 3);
+    for (i = 0; i < 5; i++) {
+        CHECK_EQ_I(fc.c[i], fixed_c[i]); CHECK_EQ_I(fa.c[i], fixed_c[i]);
+        if (i) CHECK_EQ_I(fc.c_copies[i], copies[i]);
+    }
+    for (i = 0; i < 7; i++) CHECK_EQ_I(fc.a[i], fixed_a[i]);
+    /* a line each way */
+    v90m_async_write(ec.a, (const uint8_t *)to_an2, strlen(to_an2));
+    v90m_async_write(ea.a, (const uint8_t *)to_cl2, strlen(to_cl2));
+    step2(8000);
+    ec.got[ec.n] = ea.got[ea.n] = 0;
+    printf("  the answerer read %d octets, the caller %d\n", (int)ea.n, (int)ec.n);
+    CHECK(!strcmp(ea.got, to_an2)); CHECK(!strcmp(ec.got, to_cl2));
+    /* the answerer gone: the caller's carrier lost after 1 s, its cause named */
+    {
+        int16_t z = 0, ct;
+        v90m_state s;
+        for (k = 0; k < 8000L * 3; k++) { v90m_process_linear(ec.m, &z, &ct, 1); v90m_get_state(ec.m, &s); if (s.end) break; }
+        v90m_get_diag(ec.m, &d);
+        printf("  the answerer gone: the caller ended after %.2f s, %s, %s, data reached %d\n", k / 8000.0,
+               v90m_err_name(d.error), v90m_conn_name(d.selected), d.data_reached);
+        CHECK_EQ_I(s.end, V90M_END_LOST);
+        CHECK(strcmp(v90m_err_name(d.error), "VFCC_ERR_LOST") == 0);
+        CHECK_EQ_I(d.selected, V90M_CONN_VFC); CHECK_EQ_I(d.data_reached, 1);
+        CHECK_EQ_I(v90m_get_vfc(ec.m, &fc, sizeof fc), (int)sizeof fc);
+        CHECK_EQ_I(fc.valid, 1); CHECK_EQ_I(fc.a[6], fixed_a[6]);   /* kept after the end */
+    }
+    close_ends();
+}
+
+/* our caller with V.FC on, against an answerer without it: the call goes as
+ * without (the same modulation), CM 1.44 s later; with V.FC alone, ended */
+static void caller_others(void)
+{
+    static const unsigned mods = V90M_MOD_V34 | V90M_MOD_V32BIS | V90M_MOD_V22 | V90M_MOD_V21;
+    v90m_state sc, sa;
+    long k0, k1;
+    printf("our caller with V.FC, an answerer without\n");
+    ec_rx = ea_rx = 0;
+    open_end(&ec, V90M_ROLE_ORIGINATE, mods); open_end(&ea, V90M_ROLE_ANSWER, mods);
+    if (!ec.m || !ea.m) return;
+    k0 = to_data();
+    v90m_get_state(ec.m, &sc);
+    close_ends();
+    ec_rx = ea_rx = 0;
+    open_end(&ec, V90M_ROLE_ORIGINATE, mods | V90M_MOD_VFC); open_end(&ea, V90M_ROLE_ANSWER, mods);
+    if (!ec.m || !ea.m) return;
+    k1 = to_data();
+    v90m_get_state(ec.m, &sa);
+    printf("  without V.FC: %s at %.2f s; with: %s at %.2f s (%+.2f s), V.8 %d\n", v90m_conn_name(sc.modulation), k0 / 8000.0,
+           v90m_conn_name(sa.modulation), k1 / 8000.0, (k1 - k0) / 8000.0, sa.used_v8);
+    CHECK(k0 > 0); CHECK(k1 > 0);
+    CHECK_EQ_I(sa.modulation, sc.modulation); CHECK_EQ_I(sa.used_v8, 1);
+    CHECK(k1 - k0 > 8000 && k1 - k0 < 8000 * 2);
+    {
+        v90m_vfc f;
+        CHECK_EQ_I(v90m_get_vfc(ec.m, &f, sizeof f), (int)sizeof f);
+        CHECK_EQ_I(f.valid, 0);
+    }
+    close_ends();
+    /* V.FC alone: nothing in common once the tone has no ID */
+    ec_rx = ea_rx = 0;
+    open_end(&ec, V90M_ROLE_ORIGINATE, V90M_MOD_VFC); open_end(&ea, V90M_ROLE_ANSWER, mods);
+    if (!ec.m || !ea.m) return;
+    k1 = to_data();
+    v90m_get_state(ec.m, &sc);
+    printf("  V.FC alone: end %d (V90M_END_NO_COMMON %d)\n", (int)sc.end, (int)V90M_END_NO_COMMON);
+    CHECK(k1 < 0); CHECK_EQ_I(sc.end, V90M_END_NO_COMMON);
+    close_ends();
+}
+
 int main(void)
 {
     test_cfg();
     test_call();
+    both_vfc();
+    caller_others();
     T_REPORT("test_vfc_api");
 }

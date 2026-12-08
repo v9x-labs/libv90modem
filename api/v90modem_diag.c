@@ -76,6 +76,10 @@ static const char *const vfc_names[] = {
     N(VFCA_ERR_800), N(VFCA_ERR_ONSET), N(VFCA_ERR_NO_S), N(VFCA_ERR_NO_SBAR), N(VFCA_ERR_NO_E),
     N(VFCA_ERR_BAD_E), N(VFCA_ERR_LOST)
 };
+static const char *const vfcc_names[] = {
+    N(VFCC_ERR_NO_ALT), N(VFCC_ERR_NO_A0), N(VFCC_ERR_NO_S), N(VFCC_ERR_NO_SEQ2), N(VFCC_ERR_NO_SBAR),
+    N(VFCC_ERR_RECORDS), N(VFCC_ERR_NO_R), N(VFCC_ERR_RATE), N(VFCC_ERR_NO_E), N(VFCC_ERR_BAD_E), N(VFCC_ERR_LOST)
+};
 #undef N
 
 #define FAM(t) { t, sizeof t / sizeof t[0] }
@@ -89,7 +93,8 @@ static const struct { const char *const *name; unsigned n; } fam[DG_NFAM] = {
     [DG_P2L] = FAM(p2l_names),    [DG_V34O] = FAM(v34o_names),
     [DG_V90A] = FAM(v90a_names), [DG_ANS] = FAM(ans_names),
     [DG_ORIG] = FAM(orig_names),   [DG_X2C] = FAM(x2c_names),
-    [DG_K56C] = FAM(k56c_names),   [DG_VFC] = FAM(vfc_names)
+    [DG_K56C] = FAM(k56c_names),   [DG_VFC] = FAM(vfc_names),
+    [DG_VFCC] = FAM(vfcc_names)
 };
 #undef FAM
 /* each table runs from 1 to its family's count (index 0 unused): one
@@ -101,14 +106,14 @@ ROWS(v92d_names, DG_COUNT_V92D) ROWS(p2n_names, DG_COUNT_P2N) ROWS(dx_names, DG_
 ROWS(v34a_names, DG_COUNT_V34A) ROWS(x2d_names, DG_COUNT_X2D) ROWS(k56d_names, DG_COUNT_K56D)
 ROWS(p2l_names, DG_COUNT_P2L) ROWS(v34o_names, DG_COUNT_V34O) ROWS(v90a_names, DG_COUNT_V90A)
 ROWS(ans_names, DG_COUNT_ANS) ROWS(orig_names, DG_COUNT_ORIG) ROWS(x2c_names, DG_COUNT_X2C)
-ROWS(k56c_names, DG_COUNT_K56C) ROWS(vfc_names, DG_COUNT_VFC)
+ROWS(k56c_names, DG_COUNT_K56C) ROWS(vfc_names, DG_COUNT_VFC) ROWS(vfcc_names, DG_COUNT_VFCC)
 #undef ROWS
 /* a family's numbers stay below the next family's base */
 typedef char dg_fits[DG_COUNT_V8 < 100 && DG_COUNT_V21 < 100 && DG_COUNT_V22 < 100 && DG_COUNT_V32 < 100
                      && DG_COUNT_P2D < 100 && DG_COUNT_P34 < 100 && DG_COUNT_V92D < 100 && DG_COUNT_P2N < 100
                      && DG_COUNT_DX < 100 && DG_COUNT_V34A < 100 && DG_COUNT_X2D < 100 && DG_COUNT_K56D < 100
                      && DG_COUNT_P2L < 100 && DG_COUNT_V34O < 100 && DG_COUNT_V90A < 100 && DG_COUNT_ANS < 100
-                     && DG_COUNT_ORIG < 100 && DG_COUNT_VFC < 100 ? 1 : -1];
+                     && DG_COUNT_ORIG < 100 && DG_COUNT_VFC < 100 && DG_COUNT_VFCC < 100 ? 1 : -1];
 
 const char *v90m_err_name(int code)
 {
@@ -418,6 +423,10 @@ void diag_track_orig(diag_track_t *t, const orig_t *o)
         ph = o->e.k56.state == K56CL_DATA ? V90M_PHASE_DATA : k56c_in_phase4(&o->e.k56) ? V90M_PHASE_PHASE4 : V90M_PHASE_PHASE3;
         sel = V90M_CONN_K56FLEX;
         break;
+    case ORIG_VFC:          /* V.FC: from our 800 Hz, its start-up, then data */
+        ph = o->connected ? V90M_PHASE_DATA : V90M_PHASE_TRAIN;
+        sel = V90M_CONN_VFC;
+        break;
     default:
         break;
     }
@@ -552,6 +561,9 @@ int diag_err_orig(const orig_t *o, const diag_track_t *t)
         break;
     case ORIG_K56:
         if (o->e.k56.error) return C(DG_K56C, o->e.k56.error);
+        break;
+    case ORIG_VFC:
+        if (o->vfc.err) return C(DG_VFCC, o->vfc.err);
         break;
     default:
         break;

@@ -172,10 +172,13 @@ static int32_t onset_back(const vfc_call_t *v)
     return -1;
 }
 
-/* the ID's receiver: the tone taken out by two LMS weights at 2100 Hz (a
- * notch some 40 Hz wide that follows its reversals in a few ms), then the
- * frame receiver at 2000 Hz with GPA: its descrambled bits are the PN's
- * ones, then "ROCK" at bit 2240 (1.40 s) */
+/* the ID's receiver: the tone taken out by two LMS weights at 2100 Hz,
+ * then the frame receiver at 2000 Hz with GPA: its descrambled bits are
+ * the PN's ones, then "ROCK" at bit 2240 (1.40 s). The step, 1/2, follows
+ * V.8's ANSam (its 15 Hz AM and its reversals every 450 ms): under it the
+ * bits go wrong only in the 25 or so after each reversal (the last before
+ * "ROCK" at bit 2160: its 32 ones from 2208 are clear); at 1/16 the AM
+ * left errors in "ROCK" itself (test_call's ANSam call) */
 static void id_rx(vfc_call_t *v, int16_t rx)
 {
     int32_t c = sintab[((v->lms_ph >> 22) + SIN_N / 4) & SIN_MASK], s = sintab[(v->lms_ph >> 22) & SIN_MASK];
@@ -184,8 +187,8 @@ static void id_rx(vfc_call_t *v, int16_t rx)
     uint32_t nb = v->f8.nbits;
     v->lms_ph += TONEDET_2100;
     if (e > 32767) e = 32767; else if (e < -32768) e = -32768;
-    v->lms_c += (e * c) >> 7;               /* mu 1/16 */
-    v->lms_s += (e * s) >> 7;
+    v->lms_c += (e * c) >> 4;
+    v->lms_s += (e * s) >> 4;
     (void)vfc_f8rx_tick(&v->f8, (int16_t)e);
     if (v->f8.nbits == nb) return;
     /* a bit pair in: the window's newest bits */

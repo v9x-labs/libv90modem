@@ -16,4 +16,12 @@ a V.FC caller
     A6 1110111101111110000001001
   the answerer read 65 octets, the caller 65
   the caller gone: ended after 1.01 s, VFCA_ERR_LOST, V.FC, data reached 1
-test_vfc_api: 73 checks, 0 failures
+our caller and our answerer, both with V.FC
+  moving at 9.27 s: caller V.FC 14400/14400, answerer V.FC 14400/14400; caller's diag V.FC, data
+  caller's log: valid 1, alternation at 861 ms, other 0; C x 6 4 4 4 11
+  the answerer read 34 octets, the caller 34
+  the answerer gone: the caller ended after 1.00 s, VFCC_ERR_LOST, V.FC, data reached 1
+our caller with V.FC, an answerer without
+  without V.FC: V.34 at 8.39 s; with: V.34 at 9.77 s (+1.38 s), V.8 1
+  V.FC alone: end 7 (V90M_END_NO_COMMON 7)
+test_vfc_api: 137 checks, 0 failures

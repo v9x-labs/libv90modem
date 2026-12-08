@@ -38,6 +38,7 @@ enum {
     DG_X2C,     /* X2C_ERR_*: calling x2 (modem/x2c.h; 0.8.0, after the families of 0.7) */
     DG_K56C,    /* K56C_ERR_*: calling K56flex (modem/k56c.h; 0.8.0) */
     DG_VFC,     /* VFCA_ERR_*: answering V.FC (vfc/vfc_ans.h; 0.9.0) */
+    DG_VFCC,    /* VFCC_ERR_*: calling V.FC (vfc/vfc_call.h; 0.9.0) */
     DG_NFAM
 };
 #define V90M_DIAG_CODE(fam, n) ((fam) * 100 + (n))
@@ -101,12 +102,13 @@ enum {
 #define DG_COUNT_X2C  X2C_ERR_RETRAINS
 #define DG_COUNT_K56C K56C_ERR_CARRIER
 #define DG_COUNT_VFC  VFCA_ERR_LOST
+#define DG_COUNT_VFCC VFCC_ERR_LOST
 static inline int dg_count(int fam)
 {
     static const uint8_t n[DG_NFAM] = {
         0, DG_COUNT_V8, DG_COUNT_V21, DG_COUNT_V22, DG_COUNT_V32, DG_COUNT_P2D, DG_COUNT_P34, DG_COUNT_V92D,
         DG_COUNT_P2N, DG_COUNT_DX, DG_COUNT_V34A, DG_COUNT_X2D, DG_COUNT_K56D, DG_COUNT_P2L, DG_COUNT_V34O,
-        DG_COUNT_V90A, DG_COUNT_ANS, DG_COUNT_ORIG, DG_COUNT_X2C, DG_COUNT_K56C, DG_COUNT_VFC
+        DG_COUNT_V90A, DG_COUNT_ANS, DG_COUNT_ORIG, DG_COUNT_X2C, DG_COUNT_K56C, DG_COUNT_VFC, DG_COUNT_VFCC
     };
     return fam >= 0 && fam < DG_NFAM ? n[fam] : 0;
 }
