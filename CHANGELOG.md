@@ -771,6 +771,16 @@ measured from our own USR Courier recordings; nothing else.
   14400, either end without it; text both ways each time. Our caller
   offers terbo too, so far tested only against our own answerer; calling,
   `v90m_state.snr_db10` has no figure at 16800 and 19200 yet (-1).
+- Cost (#42): the transmitter's 16-bit symbols (0195113) doubled the
+  history it shifted by one place each symbol, two `memmove`s of 70
+  octets, and took HST's held forward channel (cost-hst's
+  `hst.fwdhold`) to +1.97 % over `costs.txt`, past the 1 % budget. The
+  history now sits twice over in `v32tx_t` and moves up once in 36
+  symbols: `hst.fwdhold` 13780018 to 13419325 ARM instructions a second
+  (-0.70 % against `costs.txt`); `hst.backhold` 28538201 to 28554938
+  (+0.60 % against `costs.txt`). No sample
+  changes (goldens and bench hashes identical); `sizeof(v32_t)` 37160 to
+  37312 on ARMv5, `v90m_mem_size()` unchanged (x86-64 107208).
 
 ## 0.8.2 (2026-12-03)
 
