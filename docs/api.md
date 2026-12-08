@@ -895,8 +895,9 @@ Added in 0.9.0, stage 1 of the link supervisor (issue #23, #24). Every
 decision the modem takes about the line is recorded: which rule fired,
 what it did and why, and the line as measured then (the last 10 ms
 measurement). The decisions are the modem's own, as before; nothing here
-changes them. Stage 2 adds the supervisor's own judgement alongside, as
-records with `shadow` 1.
+changes them. Stage 2 (#25) adds the supervisor's own judgement alongside,
+as records with `shadow` 1: what it would have done, nothing done (see
+"The supervisor in shadow" below).
 
 `int v90m_get_decision(v90m_t *m, v90m_decision *d, size_t size)` takes
 the oldest record not yet read. It returns the library's
@@ -906,18 +907,19 @@ is waiting; `V90M_EINVAL` for a NULL `m` or `d` or a `size` under
 `sizeof(size_t)`. Four are kept: read them after each block, or at each
 `V90M_EV_DECISION` (with `V90M_OPT_DECISION_EVENTS`, as for
 `V90M_EV_NEGOTIATION`: a host that does not ask never meets the event). When a fifth comes the oldest is dropped, and `seq`
-(which counts every decision of the call from 1) shows the gap.
+(which counts every decision of the call from 1, the shadow records on
+their own) shows the gap.
 `v90m_reset` clears them. Safe from a callback.
 
 | member | |
 |---|---|
-| `seq` | the decision's number this call, from 1 |
+| `seq` | the decision's number this call, from 1 (the shadow records numbered on their own, from 1) |
 | `ms` | data mode this call, ms, at the end of the block it came in (it stands still in a renegotiation or retrain) |
 | `modulation` | the connection's |
 | `rule` | `v90m_rule`, the branch taken (`V90M_RULE_*`, only ever appended to): `v90m_rule_name` (below) |
 | `action` | `v90m_action`: `V90M_ACT_NONE` (nothing: a request refused, an up-step our own measure turned down), `_RENEG_SAME`, `_RATE_DOWN`, `_RETRAIN`, `_RATE_UP`, `_GIVE_UP`; `_COAST` and `_REPAIR` come with stage 3 |
 | `cause` | `v90m_cause`, with 0.9.0's `V90M_CAUSE_B1` (a B1 undecodable) and `V90M_CAUSE_RATE_UP` (room for a higher rate), which only records carry: `v90m_get_restarts` reports what it did |
-| `shadow` | 0: the modem acted (every stage 1 record) |
+| `shadow` | 0: the modem acted; 1 (0.9.0, stage 2): the supervisor's own judgement, what it would have done, nothing done (`rule` one of `V90M_RULE_SUP_*`) |
 | `rx_bps`, `tx_bps` | the rates in force as it was taken |
 | `rx_bps_to` | the receive rate (or ceiling) asked for; 0 the same, or none |
 | `snr_db10`, `avg_db10` | our receiver's signal to error now, and its mean (what the rate drop reads), 0.1 dB |
@@ -929,7 +931,7 @@ is waiting; `V90M_EINVAL` for a NULL `m` or `d` or a `size` under
 | `below_best_s` | seconds in a row 6 dB or more under the best, the rate failing |
 | `since_hole_ms` | since the signal was last gone (a bearer's fill); -1 none |
 | `evid` | `V90M_EVID_*`: `STEP`, `LEVEL` (3 dB from the data mode's own), `COLLAPSE` (the error 12 dB over the limit), `DEAD`, `LOST`, `HOLE` (within a second), `HOST_GAP`, `HOST_SLIP` (the host's reports within a second), `FRAMES` (the frame watch's suspicion), `B1_BAD` |
-| `echo_move` | stage 2: the echo search's verdict; 0 |
+| `echo_move` | the echo search's verdict; 0 (the search is not in 0.9.0's stage 2: #25, deferred to its port) |
 | `link` | the host's last `v90m_link_report`; `link.size` 0: none yet (`v90m_link_counts` ends with a `reserved0`, as `v90m_echo` does) |
 
 A figure the modulation in force does not measure reads `V90M_NA`
@@ -957,6 +959,7 @@ The rules (`V90M_RULE_*`, appended to only; `v90m_rule_name`):
 | `x2_b1`, `x2_frames`, `x2_lost`, `x2_deaf` | x2's server | its retrains, or the end |
 | `v22_no_sync`, `v22_no_answer`, `v22_lost` | V.22bis, calling | its retrains |
 | `hst_ask` | HST | a rate change or retrain asked of the far end |
+| `sup_dead`, `sup_lost`, `sup_slip`, `sup_hole`, `sup_step`, `sup_long`, `sup_unknown`, `sup_noise`, `sup_room` | the supervisor, in shadow (0.9.0, stage 2; `shadow` 1 only) | the cause it named: below |
 
 `int v90m_link_report(v90m_t *m, const v90m_link_counts *c)`: the host's
 error-control counters, for the records (and later the supervisor's
@@ -973,6 +976,67 @@ each record (a "decision" line).
 (the resync, the step its B1 brings, the up-step when the noise falls
 again), a V.32bis call (its policy's drop and raise), the link counts, the
 four kept and the gap after them, a smaller size's prefix.
+
+### The supervisor in shadow
+
+Added in 0.9.0, stage 2 of the link supervisor (#25). Every 10 ms of a
+connection the supervisor (`modem/sup.c`) reads its measurements, names a
+cause, and picks the cheapest action the modulation in force has for it.
+It does nothing: when it would act, it writes a record with `shadow` 1,
+numbered on its own `seq`, with the same members as the modem's records
+(the action, `cause`, the rates, the line as measured), and
+`V90M_EV_DECISION` with the option. The modem's own decisions are made as
+before; a record of each still comes. Its purpose is to compare the two
+on real traffic and on the bearer harness before a supervisor that acts
+replaces the pumps' own rules (stages 3 to 7). It runs where the
+measurements do: not HST (stage 6, #51), and not where the modulation has
+no action it could pick (K56flex, V.22bis).
+
+The causes (`rule`), in the order it names them when more than one shows,
+and the action each starts at; trouble is the margin under 0 (or a
+collapse) unless the cause says otherwise:
+
+| `rule` | when | first action |
+|---|---|---|
+| `sup_dead` | nothing received | retrain |
+| `sup_lost` | the signal 12 dB under its nominal | retrain |
+| `sup_slip` | the frame watch's suspicion, or the host's slip report with the rate failing | repair in place (none has it before stage 3: the same rates) |
+| `sup_hole` | the rate failing within a second of a hole or the host's fill | coast (none has it before stage 3: the next rung) |
+| `sup_step` | ... after a step of 6 dB in a second (echo moved or noise: unknown) | the same rates |
+| `sup_long` | ... 30 s and more 6 dB under the call's best (voip-fixes b0118df) | retrain |
+| `sup_unknown` | ... a collapse with no other evidence | coast (as `sup_hole`) |
+| `sup_noise` | ... the mean fallen with no step | a lower rate (`rx_bps_to`: the fit, when lower) |
+| `sup_room` | none of those, the fit over the rate in force, which is under the call's highest, for 10 s | a higher rate (`rx_bps_to`: the fit, at most the call's highest) |
+
+A cause the evidence does not name, and a step, never start at a lower
+rate: a slip read as a bad line is what 0.8.0 had to fix. The action is the
+first the modulation has at or above the one wanted (rungs it lacks are
+passed over upward). Trouble is judged once it has lasted 200 ms, or at
+once when the modem stops data first (its own decision or the far end's),
+then again each 5 s it stays with data unbroken (a rung up: that answer
+did not hold). Per cause it remembers its last answer: the same cause
+again within 30 s climbs a rung (coast, repair, the same rates, a lower
+rate, retrain, give up); within 5 min it takes the same rung; later it
+starts afresh. A retrain for a cause has a hold-off of 1 min (the rung
+under it is taken instead while it runs), doubled by each retrain that
+does not hold, to 16 min; a retrain that fails at 16 min gives up (`dead`
+and `lost` give up at the first retrain that fails). A raise is not taken
+again within its own hold-off of 1 min, doubled when trouble comes within
+30 s of it (to 16 min), back to 1 min when one holds. Every time constant
+is a named constant in `modem/sup.h` (`SUP_PERSIST_MS`, `SUP_SETTLE_MS`,
+`SUP_GRACE_MS`, `SUP_CLEAR_MS`, `SUP_JUDGE_S`, `SUP_REPEAT_S`,
+`SUP_HOLD_MIN_S`, `SUP_HOLD_DOUBLINGS`, `SUP_UP_S`, `SUP_UP_HOLD_S`,
+`SUP_LONG_S`), to be tuned on real traffic before any becomes the default
+of a supervisor that acts. V.32bis has no fit, so the supervisor neither
+raises its rate nor names a lower one; the V.90 / V.92 caller likewise.
+Not in stage 2 (deferred to its port with stage 3, #26): the echo search
+(ecfind) in shadow ("would move +N") and the transmit-slip inference;
+`echo_move` stays 0 and their evidence bits are never set.
+
+`v90m-replay` prints them as "decision N (shadow)" lines.
+`test/api/test_sup_shadow.c` drives the policy with scripted measurements
+(the ladder, the judge, the repeat, the back-offs and hold-offs, every
+cause) and checks the records through a V.34 call whose noise rises 20 dB.
 
 ## Control calls
 
