@@ -273,12 +273,14 @@ check-headers:
 # (FIXED_CC, the armv5 soft-float one): every library object compiled alone,
 # its undefined symbols against an allowlist (tools/check-fixed.sh): no
 # soft-float helper, no libm, malloc and free only in api/v90modem.o
+# (-fno-stack-protector: distro cross compilers turn it on by default, the box's
+# uclibc one does not, and its __stack_chk_* symbols are not what this checks)
 FIXED_CC  ?= $(firstword $(wildcard $(CURDIR)/../toolchains/armv5-eabi--uclibc--*/bin/arm-linux-gcc))
 FIXED_NM   = $(patsubst %gcc,%nm,$(FIXED_CC))
 FIXED_OBJ := $(patsubst %.c,$(BUILD)/fixed/%.o,$(LIB_SRC))
 $(BUILD)/fixed/%.o: %.c $(LIB_HDR)
 	@mkdir -p $(dir $@)
-	$(FIXED_CC) $(CFLAGS) $(CPPFLAGS_ALL) $(INC) -c -o $@ $<
+	$(FIXED_CC) $(CFLAGS) -fno-stack-protector $(CPPFLAGS_ALL) $(INC) -c -o $@ $<
 .PHONY: check-fixed fixed-objs
 fixed-objs: $(FIXED_OBJ)
 check-fixed:
