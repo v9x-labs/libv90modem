@@ -991,3 +991,17 @@ int v34_rx_frames_suspect(const v34_rx_t *rx)
 {
     return rx->fa_bad != 0;
 }
+
+void v34_rx_skip(v34_rx_t *rx, int32_t n)
+{
+    /* in 4D symbols: a half data frame, a superframe, a data frame */
+    const int32_t half = 2 * rx->p->map.P, super = 2 * rx->p->map.J * half, data = 2 * half;
+    int32_t in = rx->half_in * half + rx->m_in, out = 4 * rx->mf + rx->j, d = n / 2;
+
+    in = ((in + d) % super + super) % super;
+    out = ((out + d) % data + data) % data;
+    rx->half_in = (uint8_t)(in / half); rx->m_in = (uint8_t)(in % half);
+    rx->mf = (uint8_t)(out / 4); rx->j = (uint8_t)(out % 4);
+    rx->swc = (uint8_t)(rx->mf * rx->p->map.r % rx->p->map.P);
+    rx->fa_all = 0; rx->fa_hf = 0; rx->fa_near = 0; rx->fa_n = 0; rx->fa_bad = 0;
+}
