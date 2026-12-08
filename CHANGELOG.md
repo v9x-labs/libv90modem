@@ -375,11 +375,22 @@ rules answer as without it. docs/api.md, "The echo search".
   while another engine owns the union, nor after. `make check-asan-echo`
   (new) runs it and `test_echo_search` under ASan.
 - On, it costs V.34 data mode some 3 % (ARMv5, 32.42 to 33.39 million
-  instructions a second of line; x86-64 about 2.7 % of the CPU time). In
-  simulation it does worse on a bearer whose clock drifts 100 ppm
-  (`drift-100`: 51 per mille delivered against 795): an `echo_wait`
-  before each resync, whose renegotiation then times out into a retrain.
+  instructions a second of line; x86-64 about 2.7 % of the CPU time).
   Off by default until a live A/B through the HT802.
+- Where the search has already found the echo stayed (on every canceller
+  that matters), an alarm or an undecodable B1 no longer waits for its
+  next verdict: the rules answer at once, as without it. And while a
+  search our receiver's trouble began leaves a renegotiation unmeasured,
+  the far end's renegotiation no longer restores a drop of ours
+  (`far_restore`), which only that measure capped. Before, on a bearer
+  whose clock drifts 100 ppm, the wait put each resync's E onto the next
+  slip and the renegotiation timed out into a retrain, and the restored
+  rate was one the far end's B1 could not be decoded at (bearer A/B, 10
+  seeds, per mille delivered with the search off / on: `drift-100` 795 /
+  51 before, 795 / 795 now; `drift+100` 227 / 154 before, 227 / 257 now).
+  `test_echo_search`'s three cases where the echo stays (noise that
+  stays, noise with no far echo, an echo farther than it searches) now
+  end as they do with the search off.
 - Off, nothing changes, sample for sample. Memory: `v90m_mem_size()`
   grows by 16 octets on x86-64 (107304 to 107320) and 8 on 32-bit ARM
   (107000 to 107008), the search's pointer in the engines' configuration;

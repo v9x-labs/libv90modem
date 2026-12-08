@@ -41,6 +41,21 @@ static int grace_run(const v34dx_t *p)
 }
 static int may_raise(const v34dx_t *p) { return (p->up_flags & DX_UP_LAST) || grace_run(p); }
 
+/* Does the echo search leave a renegotiation's measure out (#26)? While it
+ * runs on trouble of our receiver's that is new: the error may be of a move
+ * or a slip it is looking at, ours or what we receive, as when the far
+ * end's TX_SLIP renegotiation answers a jump our receiver had too. Measured
+ * all the same: a search the far end's S began (nothing wrong here before
+ * it: an up-step of the far end's), and trouble that outlasted a resync of
+ * ours (DX_RS_ENTRY), the line's. Unmeasured, in noise that stays, the far
+ * end's B1 came at a rate our receiver could not decode, and a retrain
+ * followed */
+static int search_unmeasured(const v34dx_t *p)
+{
+    const v34srch_t *s = p->cfg.srch;
+    return s && s->find.on && s->find_trouble && !(p->up_flags2 & DX_RS_ENTRY);
+}
+
 /* A rate renegotiation's MP: our receive ceiling no higher than what our
  * receiver makes of the far end's own TRN and MP there (4-point, as Phase
  * 4's measure), when our receiver is on them by the end of our TRN (always
@@ -55,18 +70,10 @@ void sup34_reneg_limits(v34dx_t *p)
      * error watch's first answer): the receiver's smoothed error still holds
      * the slipped decoder's, and would lower the rate the slip never
      * touched; a line really worse shows as its B1 undecodable or the error
-     * watch again, the drop (review: C1 / I2). Nor while the echo search
-     * runs (#26) on trouble of our receiver's that is new: the error may be
-     * of a move or a slip it is looking at, ours or what we receive, as when
-     * the far end's TX_SLIP renegotiation answers a jump our receiver had
-     * too. Measured all the same: a search the far end's S began (nothing
-     * wrong here before it: an up-step of the far end's), and trouble that
-     * outlasted a resync of ours (DX_RS_ENTRY), the line's. Unmeasured, in
-     * noise that stays, the far end's B1 came at a rate our receiver could
-     * not decode, and a retrain followed */
+     * watch again, the drop (review: C1 / I2). Nor where the echo search
+     * leaves it out (search_unmeasured) */
     if (p->rxmode == RX_SEQ && !(p->up_flags & DX_RN_FRAMES) && !(p->up_flags2 & DX_RESYNC)
-        && !(p->cfg.srch && p->cfg.srch->find.on && p->cfg.srch->find_trouble
-             && !(p->up_flags2 & DX_RS_ENTRY))) {
+        && !search_unmeasured(p)) {
         int n = v34up_rate_n(v34up_snr_db10(p->up.rx.mse), p->cfg.sym_rate);
         if (n < p->line_n) {
             /* an up-step of ours that our own measure turns down: the line
@@ -154,10 +161,14 @@ static void up_watch(v34dx_t *p)
  * what our receiver makes of the far end's TRN (always measured when
  * the far end began it). As an up-step: one our measure turns down, or
  * a drop soon after, doubles the grace (as 0.7.8; the controller's
- * ruling, line E: 0.8.0 not worse than 0.7.8) */
+ * ruling, line E: 0.8.0 not worse than 0.7.8). Not where the echo search
+ * leaves that measure out (search_unmeasured): nothing would cap it, and
+ * on a bearer that slips at a steady rate (impair drift-100) the far end's
+ * B1 came at the restored rate our receiver could not decode (#26) */
 void sup34_far_reneg(v34dx_t *p)
 {
-    if (p->state == DX_DATA && (p->up_flags & DX_UP_DROPPED) && (p->up_flags >> 4) > p->line_n) {
+    if (p->state == DX_DATA && (p->up_flags & DX_UP_DROPPED) && (p->up_flags >> 4) > p->line_n
+        && !search_unmeasured(p)) {
         p->line_n = p->up_flags >> 4; set_mp_limits(p, 0);
         p->up_flags |= DX_UP_LAST; rate_moved(p);
         supnote(&p->note, SUPR_FAR_RESTORE, SUPA_RATE_UP, CEV_FAR, p->line_n * 2400);
@@ -418,7 +429,7 @@ static void alarm_rule(v34dx_t *p, int32_t inrow)
 
 static void search_stop(v34srch_t *s)
 {
-    s->find.on = s->find_wait = s->find_2nd = s->find_moved = s->find_settle = s->find_tries = s->find_rn = 0;
+    s->find.on = s->find_wait = s->find_2nd = s->find_moved = s->find_settle = s->find_tries = s->find_rn = s->find_stayed = 0;
 }
 
 /* of an error this much of the signal, in the units of pw_res */
@@ -702,6 +713,7 @@ static void find_tick(v34dx_t *p)
         if (++s->find_good >= FIND_GOOD) { search_stop(s); sane_start(p); return; }       /* the data is good again */
     } else s->find_good = 0;
     if (this_one) v = ecfind_verdict(&s->find, s->gap_len && clk_diff(p->now, s->gap_t) < GAP_FOR ? s->gap_len : 0, &d);
+    if (v != ECF_STAYED) s->find_stayed = 0;
     if (v == ECF_MOVED && !late && find_move(p, d, b1 ? SUPR_ECHO_B1_RESUME : SUPR_ECHO_MOVED) == 0) return;
     if (late || (v != ECF_STAYED && n >= FIND_MAX)) { find_gives_up(p); return; }
     if (v != ECF_STAYED || s->ph_n != -PH_OFF || s->resume) return;
@@ -713,15 +725,18 @@ static void find_tick(v34dx_t *p)
         return;
     }
     if (p->in_reneg && !b1) {                       /* so far; from here on */
+        s->find_stayed = !other;                   /* (the other is not looked at here) */
         find_begin(s, s->find_far, 0);
         return;
     }
     if (other) {
         s->find_2nd = 1;
+        s->find_stayed = 0;
         find_begin(s, !s->find_far, 0);
         return;
     }
     if (b1 || wait) find_gives_up(p);
+    else s->find_stayed = 1;        /* (nothing to move: search_wait, search_b1) */
 }
 
 /* A renegotiation of the search's own: the far end answers our S within a
@@ -738,30 +753,46 @@ static void find_rn_tick(v34dx_t *p)
     start_reneg_tx(p);
 }
 
-/* An alarm while the search runs: it waits for the search (COAST). A
+/* An alarm while the search runs: it waits for the search (COAST), 1. A
  * search begun on a lesser dip before a slot was filled has the echo where
-* it was in its history, and would find it stayed there: begun again. What
- * waits, an alarm of the error watch or of the frame watch (find_wait 1, 2) */
-static void search_wait(v34dx_t *p, int32_t inrow, int frames)
+ * it was in its history, and would find it stayed there: begun again. What
+ * waits, an alarm of the error watch or of the frame watch (find_wait 1, 2).
+ * A search that has found nothing to move (find_stayed: the echo stayed, on
+ * every canceller that matters) has nothing to wait for: it stops, 0, and
+ * the rules answer the alarm at once, as without the search. Waiting there
+ * only put the same renegotiation off to the next verdict, up to
+ * FIND_EVERY (128 ms) later; on a bearer that slips at a steady rate
+ * (impair drift-100) 20 ms of that moved its E onto the next slip, both
+ * ends lost it, and the renegotiation timed out into a retrain (#26). The
+ * verdicts come every FIND_EVERY, the alarm a second after the error
+ * began: a move behind that error has had several verdicts already */
+static int search_wait(v34dx_t *p, int32_t inrow, int frames)
 {
     v34srch_t *s = p->cfg.srch;
-    if (s->find_wait) return;
+    if (s->find_wait) return 1;
     if (!s->find_moved && s->gap_len && clk_diff(s->gap_t, s->find_t0) > 0) { search_stop(s); find_start(p); }
+    else if (!s->find_moved && s->find_stayed) { search_stop(s); return 0; }
     s->find_wait = frames ? 2 : 1; s->inrow = inrow;
     supnote(&p->note, SUPR_ECHO_WAIT, SUPA_COAST, CEV_OF(WHY_RX_ERRORS), 0);
+    return 1;
 }
 
 /* A renegotiation's B1 undecodable while the search watches it: the search
  * decides from here (a move found puts the receiver back, the far end being
- * in data mode); a move it found already, at once */
-static void search_b1(v34dx_t *p)
+ * in data mode), 1; a move it found already, at once. One that has found
+ * nothing to move (find_stayed, as search_wait) stops, 0: the rules answer
+ * the B1 at once, as without the search (waiting a verdict only put their
+ * answer off, impair drift+100) */
+static int search_b1(v34dx_t *p)
 {
     v34srch_t *s = p->cfg.srch;
-    if (s->b1_bad) return;      /* (said on every symbol) */
+    if (s->b1_bad) return 1;    /* (said on every symbol) */
+    if (!s->find_moved && s->find_stayed) { search_stop(s); return 0; }
     s->b1_bad = 1;
     find_begin(s, s->find_far, 0);
     if (s->find_moved) { supnote(&p->note, SUPR_ECHO_B1_RESUME, SUPA_REPAIR, CEV_B1, 0); s->resume = 1; }
     else supnote(&p->note, SUPR_ECHO_B1_WAIT, SUPA_COAST, CEV_B1, 0);
+    return 1;
 }
 
 /* ---- the search's hooks in the engine (sup34.h) ---- */
@@ -856,19 +887,16 @@ void sup34_rules(v34dx_t *p, int ev, int32_t inrow)
     v34srch_t *s = p->cfg.srch;
     switch (ev) {
     case V34UP_B1_BAD:
-        if (s && p->in_reneg && s->find.on) search_b1(p);
-        else b1_rule(p);
+        if (!(s && p->in_reneg && s->find.on && search_b1(p))) b1_rule(p);
         break;
     case V34UP_DEAD:   supnote(&p->note, SUPR_DEAD, SUPA_RETRAIN, CEV_OF(WHY_RX_LOST), 0); retrain(p, WHY_RX_LOST); break;
     case V34UP_SLOW:
-        if (s && s->find.on) search_wait(p, inrow, 0);
-        else alarm_rule(p, inrow);
+        if (!(s && s->find.on && search_wait(p, inrow, 0))) alarm_rule(p, inrow);
         break;
     case V34UP_LOST:   supnote(&p->note, SUPR_LOST, SUPA_GIVE_UP, CEV_OF(WHY_RX_LOST), 0); fail(p, DX_ERR_CARRIER); break;
     /* out of step with the far end's frames (0.7.7's watch) */
     case V34UP_FRAMES:
-        if (s && s->find.on) search_wait(p, inrow, 1);
-        else { supnote(&p->note, SUPR_FRAMES, SUPA_RENEG_SAME, CEV_FRAMES, 0); frames_reneg(p, 0); }
+        if (!(s && s->find.on && search_wait(p, inrow, 1))) { supnote(&p->note, SUPR_FRAMES, SUPA_RENEG_SAME, CEV_FRAMES, 0); frames_reneg(p, 0); }
         break;
     /* nothing wrong: is the line good again for more? (0.8.0) Not while
      * the search runs, nor (up-steps) while it checks the data after it */

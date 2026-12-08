@@ -1111,12 +1111,17 @@ What to look for with it on (`V90M_OPT_DECISION_EVENTS`, or
 `v90m_get_decision` after each block): `echo_moved` / `echo_b1_resume`
 (`repair`) with `echo_move` the samples it moved, then nothing more for a
 lost packet, or `echo_tx_slip` (`reneg_same`) for a move towards the far
-end; `echo_wait` before a rule's own answer where the echo stayed. A
-regression shows as an `echo_wait`, then `resync` (or `frames`), then a
-retrain some 2.5 s later with no record of its own: a renegotiation that
-timed out. In simulation that happens on a bearer whose clock drifts 100
-ppm (sim/impair `drift+100`, `drift-100`), where the search finds
-nothing to move: there it costs more than it saves.
+end; `echo_wait` before a rule's own answer while the search has yet to
+say. Where it has already found the echo stayed, the rule's answer comes
+at once, with no `echo_wait`, as with the search off. A regression shows
+as an `echo_wait`, then `resync` (or `frames`), then a retrain some 2.5 s
+later with no record of its own: a renegotiation that timed out. In
+simulation that happened on a bearer whose clock drifts 100 ppm
+(sim/impair `drift-100`) until the search stopped waiting where it had
+nothing to move: the wait put the renegotiation's E onto the next slip.
+There it now does as well as without the search (bearer A/B, 10 seeds:
+`drift-100` 795 per mille delivered both ways, `drift+100` 257 against
+227).
 
 
 ## Control calls

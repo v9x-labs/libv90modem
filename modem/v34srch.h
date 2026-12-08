@@ -47,6 +47,9 @@ typedef struct v34srch {
     int32_t      find_resent;
     uint32_t     find_t0;           /* when it began */
     int32_t      find_trouble;      /* it began on our receiver's trouble, not the far end's S */
+    int32_t      find_stayed;       /* its verdict so far: the echo stayed, on every canceller
+                                       that matters (nothing to move: an alarm, or an
+                                       undecodable B1, need not wait for it) */
     int32_t      inrow;             /* the alarm's bad symbols in a row (the rules' resync) */
     int32_t      coast;             /* the receiver coasts (v34up_data_coast) */
     int32_t      resume;            /* put the receiver back after the next symbol */
