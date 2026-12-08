@@ -1,7 +1,9 @@
 /* The answering modem (modem/answer) with a V.32bis caller (sim/v32call on
  * sim/v32line, mu-law at our side): through V.8, and a caller without V.8
  * that answers the answer tone with AA; data both ways, the rate ceiling,
- * our retrain, loss of the caller; and V.32bis not offered. */
+ * our retrain, loss of the caller; and V.32bis not offered. V.32terbo
+ * (ANS_V8_OPT_V32TERBO, issue #42): 19200 through V.8, AA and no V.8 at
+ * all, the ceiling, and either end without it (14400). */
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -63,7 +65,8 @@ static double peer(void *u, double rx)
     return v32call_tick(&C, rx);
 }
 
-static void start(unsigned modes, int with_v8, int max_down, int max_up)
+/* v8_opts: answer_cfg.v8_opts (ANS_V8_OPT_*); c_rates: the caller's */
+static void start_opts(unsigned modes, int with_v8, int max_down, int max_up, unsigned v8_opts, unsigned c_rates)
 {
     answer_cfg ac; vc_cfg cc; v32line_cfg lc; v8_menu_t cm;
     data_reset();
@@ -71,17 +74,22 @@ static void start(unsigned modes, int with_v8, int max_down, int max_up)
     lc.mulaw = 1; lc.loss_db = 6; lc.delay = 200; lc.near_db = 15; lc.far_db = 20; lc.c_near_db = 15; lc.c_far_db = 20;
     lc.noise_a_dbm0 = -300; lc.noise_c_dbm0 = -300; lc.seed = 1;
     memset(&ac, 0, sizeof ac);
-    ac.level = 3000; ac.modes = modes; ac.getbit = a_get; ac.putbit = a_put;
+    ac.level = 3000; ac.modes = modes; ac.v8_opts = (uint8_t)v8_opts; ac.getbit = a_get; ac.putbit = a_put;
     answer_init(&A, &ac);
     answer_v90_line(&A, 0, max_down, max_up);
     memset(&cc, 0, sizeof cc);
-    cc.level = 3000; cc.rates = V32_RALL; cc.trn_len = 1280; cc.getbit = c_get; cc.putbit = c_put; cc.user = NULL;
+    cc.level = 3000; cc.rates = c_rates; cc.trn_len = 1280; cc.getbit = c_get; cc.putbit = c_put; cc.user = NULL;
     v32call_init(&C, &cc);
     memset(&cm, 0, sizeof cm);
     cm.call_function = V8_CALLF_DATA; cm.modes = V8_MOD_V32 | V8_MOD_V22; cm.n_mod_octets = 3;
     v8call_init(&V8, 8000, 4243, &cm);
     v32line_init(&L, &lc);
     use_v8 = with_v8; mute = 0; c_wait = with_v8 ? 0 : 8000; a_rx = 0; now = 0;
+}
+
+static void start(unsigned modes, int with_v8, int max_down, int max_up)
+{
+    start_opts(modes, with_v8, max_down, max_up, 0, V32_RALL);
 }
 
 static void run(long samples)
@@ -98,6 +106,32 @@ static int to_data(int max_ms)
         if (A.phase == ANS_FAILED || C.state == VCS_FAILED) return 0;
     }
     return 0;
+}
+
+/* V.32terbo through answer.c: data at `want` both ways for 3 s, no errors;
+ * reported as V.32bis (no modulation of its own) at its bit rate. Returns
+ * the rates our engine was given */
+static unsigned terbo(const char *what, int with_v8, int max_down, unsigned v8_opts, unsigned c_rates, int want)
+{
+    const unsigned ALL = ANS_MODE_V90 | V8_MOD_V34 | V8_MOD_V32 | V8_MOD_V22 | V8_MOD_V21;
+    int ok;
+    start_opts(ALL, with_v8, max_down, 0, v8_opts, c_rates);
+    ok = to_data(30000);
+    CHECK_EQ_I(ok, 1);
+    if (!ok) { printf("  %s: NO DATA\n", what); return 0; }
+    run(8000L * 3);
+    printf("  %s: %d / %d bit/s (our rates %02x; the caller heard R3 %04x, E %04x); %ld / %ld bits, %ld / %ld bad\n", what, A.bitrate, A.rx_bitrate,
+           A.u.v32.cfg.rates, C.rate_word, C.e_word, c_chk.bits, a_chk.bits, c_chk.errs, a_chk.errs);
+    CHECK_EQ_I(A.phase, ANS_V32); CHECK_EQ_I(A.used_v8, with_v8);
+    CHECK_EQ_I(A.modulation, ANS_MOD_V32BIS);
+    CHECK_EQ_I(A.bitrate, want); CHECK_EQ_I(A.rx_bitrate, want);
+    CHECK(a_chk.bits > (long)want * 2); CHECK(c_chk.bits > (long)want * 2);
+    CHECK_EQ_I(a_chk.errs, 0); CHECK_EQ_I(c_chk.errs, 0);
+    /* what our R3 and E said (want: 14400, 16800 or 19200; E words from
+     * docs/v32terbo-spec.md, 14400's from V.32bis) */
+    CHECK_EQ_I(v32_word_rates((uint16_t)C.rate_word), (int)(want == 19200 ? V32_R19200 : want == 16800 ? V32_R16800 : V32_R14400));
+    CHECK_EQ_I((int)C.e_word, want == 19200 ? 0xF993 : want == 16800 ? 0xF995 : 0xF999);
+    return A.u.v32.cfg.rates;
 }
 
 int main(void)
@@ -150,5 +184,20 @@ int main(void)
     start(ALL & ~V8_MOD_V32, 0, 0, 0);
     run(8000L * 4);
     CHECK(A.phase != ANS_V32); CHECK_EQ_I(A.connected, 0);
+
+    /* V.32terbo: offered with ANS_V8_OPT_V32TERBO, to a terbo caller */
+    {
+        const unsigned TB = V32_RALL | V32_RTERBO;
+        CHECK_EQ_I(terbo("V.32terbo, V.8", 1, 0, ANS_V8_OPT_V32TERBO, TB, 19200), (int)TB);
+        terbo("V.32terbo, no V.8 from the caller (AA)", 0, 0, ANS_V8_OPT_V32TERBO, TB, 19200);
+        terbo("V.32terbo, no V.8 at all (ANS_V8_OPT_NO_V8)", 0, 0, ANS_V8_OPT_V32TERBO | ANS_V8_OPT_NO_V8, TB, 19200);
+        /* the ceiling: 16800; 14400, where terbo is not offered at all */
+        CHECK_EQ_I(terbo("V.32terbo, ceiling 16800", 1, 16800, ANS_V8_OPT_V32TERBO, TB, 16800), (int)(V32_RALL | V32_R16800));
+        CHECK_EQ_I(terbo("V.32terbo, ceiling 14400", 1, 14400, ANS_V8_OPT_V32TERBO, TB, 14400), (int)V32_RALL);
+        /* fall-back: either end without it */
+        CHECK_EQ_I(terbo("V.32terbo caller, our answerer without it", 1, 0, 0, TB, 14400), (int)V32_RALL);
+        terbo("our V.32terbo answerer, a V.32bis caller", 1, 0, ANS_V8_OPT_V32TERBO, V32_RALL, 14400);
+        CHECK_EQ_I(A.u.v32.r2_rates & V32_RTERBO, 0);
+    }
     T_REPORT("answer_v32");
 }

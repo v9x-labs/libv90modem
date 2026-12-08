@@ -237,13 +237,15 @@ typedef enum {
 #define V90M_MOD_V23      0x0800u
 /* EXPERIMENTAL, either role, not in the defaults, only with V90M_MOD_V32BIS
  * (without it: V90M_ENOTSUP, as V.92 without V.90): V.32terbo, V.32bis's
- * two further rates, 16800 and 19200 bit/s (issue #42). Not working yet:
- * the flag is accepted and carried to the V.32bis engine, which does
- * nothing with it, so a call is exactly what it is without it (14400 at
- * most, and our rate signals keep the bits V.32bis reserves at 0). When it
- * works the rates come in tx_bps and rx_bps, and v90m_state.modulation
- * stays V90M_CONN_V32BIS (terbo is V.32bis with two more rates; a
- * renegotiation from 19200 to 14400 does not change the modulation).
+ * two further rates, 16800 and 19200 bit/s (issue #42), from our own
+ * measurements of a real one (docs/v32terbo-spec.md). Answering: tested in
+ * simulation against an independent terbo caller, not yet against a real
+ * modem. Calling: offered as well, tested so far only against our own
+ * answerer. A far end without it, or a rate ceiling of 14400, gives
+ * V.32bis as before. The rates come in tx_bps and rx_bps (one rate both
+ * ways), and v90m_state.modulation stays V90M_CONN_V32BIS (terbo is V.32bis
+ * with two more rates; a renegotiation from 19200 to 14400 does not change
+ * the modulation, and is a V90M_EV_RATES).
  * (0x1000 is also V90M_V8_V21 below, by chance: a bit of V.8's menu in
  * v90m_negotiation, not a modulation flag; the two words are never
  * mixed.) */

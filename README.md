@@ -125,7 +125,7 @@ built and why; `docs/history/` keeps the development logs.
 | V.8 | ANSam, CM / JM / CJ | CI (optional), CM / JM / CJ | without V.8: answered with the V.22bis answer sequence, V.32bis AA, V.21 after 8 s; calling after a pre-V.8 answer tone in V.22bis, V.21 or V.32bis (Annex A) |
 | V.21 | yes | yes | 300 bit/s |
 | V.22, V.22bis | yes | yes | 1200 / 2400 bit/s, retrain; guard tone answering |
-| V.32, V.32bis | yes | yes | 4800 to 14400 bit/s, retrain, rate renegotiation |
+| V.32, V.32bis | yes | yes | 4800 to 14400 bit/s, retrain, rate renegotiation; V.32terbo's 16800 and 19200 off by default and experimental (`V90M_MOD_V32TERBO`: simulation only so far) |
 | V.34 | yes | yes | Phase 2 to data mode, retrains, rate renegotiation, cleardown; 2400, 3000, 3200 and (0.8.0, on by default; `V90M_OPT_V34_NO_3429` leaves it out) 3429 symbols a second, up to 33600 bit/s |
 | V.90 | digital (server) side | analogue (client) side | PCM downstream, V.34 upstream at 3000, 3200 and (0.9.0, on by default; `V90M_OPT_V34_NO_3429` leaves it out) 3429 symbols a second. Both: retrains and rate renegotiation begun by either end, cleardown. Calling: the DIL measured (pads, robbed bits, the law); its receiver asks for a renegotiation or a retrain when the line changes |
 | V.92 | digital side | analogue side | PCM upstream (24000 to 48000 bit/s) after V.90's start-up, retrains and rate renegotiation as V.90; falls back to V.90 when the other end does not take PCM upstream |

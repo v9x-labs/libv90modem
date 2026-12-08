@@ -20,6 +20,7 @@ V.92 and Bell:
 | `V90M_MOD_V92` | V.92 PCM upstream on offer, and from 0.7.4 Quick Connect for a caller that asks for it (below, "V.92 Quick Connect"); only with `V90M_MOD_V90` (alone: `V90M_ENOTSUP`) | off |
 | `V90M_MOD_V34` | V.34 | on |
 | `V90M_MOD_V32BIS` | V.32bis and V.32 | on |
+| `V90M_MOD_V32TERBO` | V.32terbo: V.32bis with 16800 and 19200 bit/s, experimental (tested in simulation, not yet against a real modem); only with `V90M_MOD_V32BIS` (alone: `V90M_ENOTSUP`). Reported as V.32bis, the rate in `tx_bps` / `rx_bps`; a caller without it, or a ceiling of 14400, gives V.32bis as before | off |
 | `V90M_MOD_V22` | V.22bis and V.22 | on |
 | `V90M_MOD_V21` | V.21 | on |
 | `V90M_MOD_V23` | V.23: by default we send the 1200 bit/s forward channel and receive the 75 bit/s backward one (a videotex service); options turn it round or make it half duplex (below, "V.23") | off |

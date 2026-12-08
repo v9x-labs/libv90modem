@@ -759,6 +759,18 @@ measured from our own USR Courier recordings; nothing else.
   answerer no longer tries a raise into terbo toward a caller whose R2
   had neither bit (a V.32bis caller): the far R5 would hold every one at
   14400.
+- Through the modem and the public API, `V90M_MOD_V32TERBO` now does what
+  it says (the plumbing of phase 0 needed no change). `test_answer_v32`:
+  19200 through V.8, through AA, and with no V.8 at all
+  (`ANS_V8_OPT_NO_V8`); the ceiling at 16800, and at 14400 where terbo is
+  not offered; either end without it, 14400; reported as V.32bis at the
+  rate, R3 and E as the caller heard them. New `test/api/test_v32terbo`,
+  our caller against our answerer through `v90m_*`: 19200 both ways, a
+  renegotiation to 14400 (`V90M_EV_RATES` at both ends,
+  `renegotiations` 1 / 1, no retrain), the answerer's ceiling at 16800 and
+  14400, either end without it; text both ways each time. Our caller
+  offers terbo too, so far tested only against our own answerer; calling,
+  `v90m_state.snr_db10` has no figure at 16800 and 19200 yet (-1).
 
 ## 0.8.2 (2026-12-03)
 

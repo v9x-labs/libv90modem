@@ -144,8 +144,10 @@ typedef enum {
  * V.92's V.34 upstream likewise (0.9.0): INFO0a without bits 14 and 19,
  * and INFO1a chooses 3000 or 3200 */
 #define ORIG_OPT_V34_NO_3429 0x10000u
-/* V.32terbo offered (V90M_MOD_V32TERBO, issue #42): the V.32bis caller's rate
- * words and rates may carry the terbo rates. No behaviour yet */
+/* V.32terbo offered (V90M_MOD_V32TERBO, issue #42): the V.32bis caller is
+ * given 16800 and 19200 under the ceiling (start_v32). Tested against our
+ * own answerer only (test/api/test_v32terbo); the SNR probe has no terbo
+ * figure yet (v32_pw) */
 #define ORIG_OPT_V32TERBO    0x20000u
 /* orig_cfg.v23_opts (a field of its own: the high bits of modes are
  * other options), the numbers of ANS_V23_OPT_*, with V8_MOD_V23 or
