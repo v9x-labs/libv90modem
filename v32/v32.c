@@ -20,17 +20,19 @@
 /* mean-square error, 4096 per signal-space unit squared, below which a rate
  * is taken (see README: decisions 2.8 standard deviations from a boundary).
  * V.32terbo's two (5, 6), which no Recommendation gives, from test_call's
- * noise rows (mu-law, echo; docs/v32terbo-spec.md, section 7): in data,
- * errors begin near 430 at 16800 (SNR 25 dB) and 250 at 19200 (27.5 dB);
- * at R3 the error is about 0.8 of data's, so 250 and 150 take 16800 down
- * to about 27 dB and 19200 to about 29.5 dB, some 2 dB short (the formula
- * above would give 214 and 107) */
-const int32_t v32_rate_mse[V32_NRATES] = { 0x7fffffff, 4177, 2088, 1044, 522, 250, 150 };
+ * noise rows and the in-call fall-back (docs/v32terbo-spec.md, section 8):
+ * errors in data begin near an error of 430 at 16800 and 210 to 250 at
+ * 19200 (SNR 25 and 27.5 dB with mu-law, 23 and 26 dB linear). At R3 the
+ * error is about 0.8 of data's, so 250 and 125 take 16800 down to about
+ * 27 dB and 19200 to about 30.5 dB (mu-law), 1.2 to 1.4 dB short of where
+ * each is given up, as at 14400 (the formula above would give 214, 107) */
+const int32_t v32_rate_mse[V32_NRATES] = { 0x7fffffff, 4177, 2088, 1044, 522, 250, 125 };
 /* ... and where a rate in use is given up: set by trial a little short of
  * where each rate's errors begin in test_call's noise runs (about 21, 18,
- * 15, 12 and 10 dB of SNR); V.32terbo's at the onset itself (16800: errors
- * from about 430, 19200: from about 250) */
-const int32_t v32_retrain_mse[V32_NRATES] = { 12000, 7500, 4200, 2400, 850, 430, 250 };
+ * 15, 12 and 10 dB of SNR); V.32terbo's at the onset of errors on a linear
+ * line (the decision-directed error of 512 points stops growing past about
+ * 350, so 19200's cannot wait for mu-law's 250) */
+const int32_t v32_retrain_mse[V32_NRATES] = { 12000, 7500, 4200, 2400, 850, 430, 210 };
 
 void v32_go(v32_t *m, v32_state s)
 {

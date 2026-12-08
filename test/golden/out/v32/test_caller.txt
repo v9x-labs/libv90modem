@@ -23,6 +23,25 @@ V.32bis calling modem against the answering modem
   caller 4800 only: one-way 215 samples; data at 3.37 s, 4800 bit/s
     segments: S(NT) 194, S 256, S-bar 16, TRN 2816, R2 1808, E 8 T; echo attenuation 16.0 dB; R2 0d91
     data: caller -> answerer 14155 bits 0 errors, answerer -> caller 14155 bits 0 errors
+  V.32terbo both ends: one-way 64 samples; data at 3.23 s, 19200 bit/s
+    turn-round: caller 63.30 T, answerer 63.00 T (64 +- 2); round trip 39.6 T: NT 102.9 T, MT 102.9 T (less the other's 64 T: 39.9, 39.6)
+    segments: S(NT) 102, S 256, S-bar 16, TRN 2816, R2 1720, E 8 T; echo attenuation 32.0 dB; R2 0fff
+    data: caller -> answerer 56999 bits 0 errors, answerer -> caller 56983 bits 0 errors
+  V.32terbo the caller only: one-way 64 samples; data at 3.23 s, 14400 bit/s
+    turn-round: caller 63.30 T, answerer 63.00 T (64 +- 2); round trip 39.6 T: NT 102.9 T, MT 102.9 T (less the other's 64 T: 39.9, 39.6)
+    segments: S(NT) 102, S 256, S-bar 16, TRN 2816, R2 1720, E 8 T; echo attenuation 32.0 dB; R2 0ff9
+    data: caller -> answerer 42733 bits 0 errors, answerer -> caller 42721 bits 0 errors
+  V.32terbo the answerer only: one-way 184 samples; data at 3.32 s, 14400 bit/s
+    turn-round: caller 63.30 T, answerer 63.00 T (64 +- 2); round trip 111.6 T: NT 174.9 T, MT 174.9 T (less the other's 64 T: 111.9, 111.6)
+    segments: S(NT) 174, S 256, S-bar 16, TRN 2816, R2 1792, E 8 T; echo attenuation 32.0 dB; R2 0ff9
+    data: caller -> answerer 42517 bits 0 errors, answerer -> caller 42511 bits 0 errors
+  V.32terbo both, 16800 the top: one-way 424 samples; data at 3.74 s, 16800 bit/s
+    turn-round: caller 63.30 T, answerer 63.00 T (64 +- 2); round trip 255.6 T: NT 318.9 T, MT 318.9 T (less the other's 64 T: 255.9, 255.6)
+    segments: S(NT) 318, S 256, S-bar 16, TRN 2816, R2 1936, E 8 T; echo attenuation 32.0 dB; R2 0ffd
+    data: caller -> answerer 49110 bits 0 errors, answerer -> caller 49103 bits 0 errors
+  V.32terbo both, the impaired line, -60 dBm0 noise: one-way 215 samples; data at 3.38 s, 12000 bit/s
+    segments: S(NT) 194, S 256, S-bar 16, TRN 2816, R2 1808, E 8 T; echo attenuation 23.0 dB; R2 0fff
+    data: caller -> answerer 35375 bits 0 errors, answerer -> caller 35370 bits 0 errors
   retrain asked for by the answerer: both ends retraining 97 ms later; data again after 3.48 s at 9600 bit/s
     after the retrain: caller -> answerer 28283 bits 0 errors, answerer -> caller 28283 bits 0 errors
   retrain asked for by the caller: both ends retraining 94 ms later; data again after 3.46 s at 9600 bit/s
@@ -194,4 +213,4 @@ V.32bis calling modem against the answering modem
   nothing in common: R2 0991; caller state 18 error 3, answerer error 3
   R3 calling for a cleardown: caller state 18 error 3
   no answerer: caller state 18 error 1
-test_caller: 1850 checks, 0 failures
+test_caller: 1970 checks, 0 failures

@@ -219,6 +219,42 @@ static void auto_retrain(void)
     CHECK_EQ_I(k.m.retrains, 1); CHECK_EQ_I(k.m.reneg_ours, 1);
 }
 
+/* V.32terbo: the same at 19200, the noise up to 26 dB (where 19200's errors
+ * begin on this linear line): our renegotiation down (to 16800) goes
+ * unanswered, and the retrain comes back below 19200: R3 by the error,
+ * which here sits near 16800's threshold (14400 in this run) */
+static void auto_retrain_terbo(void)
+{
+    v32line_cfg lc;
+    long n, t0;
+    double rx_dbm0 = 20 * log10(A_LEVEL / v32line_rms(0)) - 6;
+    printf(" V.32terbo: the line turns noisy in data mode (linear, echo; SNR 40 dB, then 26 dB); the caller has no renegotiation\n");
+    line_defaults(&lc); lc.delay = 200;
+    lc.near_db = 15; lc.far_db = 20; lc.c_near_db = 15; lc.c_far_db = 20;
+    lc.noise_a_dbm0 = lc.noise_c_dbm0 = rx_dbm0 - 40;
+    call_init(&k, &lc, V32_RALL | V32_RTERBO, V32_RALL | V32_RTERBO, A_LEVEL, A_LEVEL);
+    CHECK(call_connect(&k, 8000L * 30));
+    call_run(&k, 8000L * 2);
+    CHECK_EQ_I(k.m.bitrate, 19200); CHECK_EQ_I(k.a_chk.errs, 0); CHECK_EQ_I(k.m.retrains, 0);
+    k.line.cfg.noise_a_dbm0 = k.line.cfg.noise_c_dbm0 = rx_dbm0 - 26;
+    t0 = k.n;
+    for (n = 0; n < 8000L * 10 && !k.m.retrains; n++) call_tick(&k);
+    CHECK_EQ_I(k.m.retrains, 1);
+    CHECK_EQ_I(k.m.reneg_ours, 1); CHECK_EQ_I(k.m.rn_why, V32_WHY_RX_ERRORS);
+    CHECK(v32_word_rates(k.m.r4_word) < V32_R19200);                 /* down */
+    printf("  19200 bit/s; noise up: %ld errors in %ld bits; R4 %04x unanswered, retrain %.2f s after the noise;",
+           k.a_chk.errs, k.a_chk.bits, k.m.r4_word, (k.n - t0) / 8000.0);
+    for (n = 0; n < 8000L && !(k.m.retraining && k.c.state != VCS_DATA); n++) call_tick(&k);
+    call_reset_data(&k);
+    CHECK(call_connect(&k, 8000L * 30));
+    call_run(&k, 8000L * SECS);
+    printf(" back at %d bit/s: c->a %ld bits %ld errors, a->c %ld bits %ld errors\n", k.m.bitrate, k.a_chk.bits, k.a_chk.errs, k.c_chk.bits, k.c_chk.errs);
+    CHECK(k.m.bitrate == 14400 || k.m.bitrate == 16800);
+    CHECK_EQ_I(v32_word_rates(k.m.r4_word) & V32_RTERBO, V32_R16800);    /* (its R4: 16800 and down) */
+    CHECK(k.a_chk.bits > (long)k.m.bitrate * (SECS - 1));
+    CHECK(k.a_chk.errs <= 5); CHECK(k.c_chk.errs <= 5);
+}
+
 /* v32_renegotiate against a caller that has no 8.2: its R4 is data to the
  * caller, which goes on; 1 s and the round trip later, a retrain */
 static void unanswered(void)
@@ -459,6 +495,7 @@ int main(void)
 #ifndef TEST_SHORT
     io_delay();
     auto_retrain();
+    auto_retrain_terbo();
     unanswered();
 #endif
     carrier_loss();

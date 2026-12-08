@@ -739,11 +739,19 @@ measured from our own USR Courier recordings; nothing else.
   and at 16800 when that is the top rate in common, through the same lines
   as V.32bis's rates (clean, mu-law, echo, -30 dBm0, +-100 ppm, +2 / -7 Hz)
   with no errors either way. The R3 and retrain thresholds (16800: 250 and
-  430; 19200: 150 and 250) were set from `test_call`'s noise rows, where
+  430; 19200: 125 and 210) were set from `test_call`'s noise rows, where
   errors begin near 25 and 27.5 dB of SNR; the spec's new section 8 records
   how. The test peer's receiver had to change at the terbo rates only: its
   timing loop (a quarter of the gain, a tenth of the integral) and its
   equaliser step in data (2.5 times).
+- Fall-back. A terbo end against a V.32bis one, either way round and in
+  both roles (our caller and answerer, and the test peer), connects at
+  14400 with the terbo bits only in its own rate signal. On a line that
+  turns noisy at 19200, the policy renegotiates down (R4 16800 and below)
+  and, unanswered, retrains to a lower rate. That test found the first
+  retrain threshold for 19200 (250) too high: the decision-directed error
+  of 512 points stops growing near 350, and at 26 dB a call ran on with
+  errors; 210, with R3's 125, keeps 14400's spacing between the two.
 
 ## 0.8.2 (2026-12-03)
 

@@ -311,18 +311,22 @@ from `v32/test/test_call`'s noise rows: our answerer against the test peer,
 mu-law, near and far echo, white noise at both receivers, 8 s of data each
 way.
 
-| Rate | Errors in data begin at | Error in data there (4096 per unit²) | R3 threshold | Taken down to | Retrain at |
+| Rate | Errors in data begin at (mu-law; linear) | Error in data there (4096 per unit²) | R3 threshold | Taken down to (mu-law) | Retrain at |
 |---|---|---|---|---|---|
-| 19200 | SNR about 27.5 dB (0 at 29, 324 at 27) | about 250 | 150 | about 29.5 dB | 250 |
-| 16800 | SNR about 25 dB (0 at 26, 204 at 24) | about 430 | 250 | about 27 dB | 430 |
+| 19200 | SNR about 27.5 dB (0 at 29, 324 at 27); 26 dB linear | 210 to 250 | 125 | about 30.5 dB | 210 |
+| 16800 | SNR about 25 dB (0 at 26, 204 at 24); 23 dB linear | about 430 | 250 | about 27 dB | 430 |
 
 - The error at R3, from TRN's four points, is about 0.8 of the error in
   data at the same SNR, with some 20 % between lines (three noise seeds a
-  step, 24 to 34 dB). So the thresholds leave about 2 dB of SNR to where errors
-  begin. V.32bis's formula (decisions 2.8 standard deviations from a
-  boundary) would give 107 and 214, which leave about 3 dB.
-- The retrain thresholds sit where errors begin; V.32bis's sit a little
-  short of it.
+  step, 24 to 34 dB). So a rate is taken 1.3 to 1.4 dB short of where it
+  is given up, as 14400 is (1.2 dB), and 2 to 3 dB of SNR short of where
+  its errors begin. V.32bis's formula (decisions 2.8 standard deviations
+  from a boundary) would give 107 and 214.
+- The retrain thresholds sit where errors begin on a linear line. At 19200
+  the decision-directed error stops growing past about 350 (a 512-point
+  map folds the noise back onto a neighbour), so a threshold at mu-law's
+  250 let a call at 26 dB run on with errors: `test_call`'s in-call
+  fall-back caught it, and 210 renegotiates it down.
 - Not decided from a capture, and the live calls should confirm: whether
   the Courier picks its terbo rates as early or as late as this.
 

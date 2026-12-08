@@ -568,6 +568,15 @@ int main(void)
     startup("caller 9600 only", 160, 1, V32_R9600, V32_RALL, 2);
     startup("caller 4800 only", 160, 1, V32_R4800, V32_RALL, 0);
 #endif
+    /* V.32terbo (docs/v32terbo-spec.md): both ends, then either end alone
+     * (14400), then both on the impaired line (its rate by the error) */
+    startup("V.32terbo both ends", 40, 0, V32_RALL | V32_RTERBO, V32_RALL | V32_RTERBO, 6);
+    startup("V.32terbo the caller only", 40, 0, V32_RALL | V32_RTERBO, V32_RALL, 4);
+#ifndef TEST_SHORT
+    startup("V.32terbo the answerer only", 160, 0, V32_RALL, V32_RALL | V32_RTERBO, 4);
+    startup("V.32terbo both, 16800 the top", 400, 0, V32_RALL | V32_R16800, V32_RALL | V32_RTERBO, 5);
+    startup("V.32terbo both, the impaired line, -60 dBm0 noise", 160, 2, V32_RALL | V32_RTERBO, V32_RALL | V32_RTERBO, 3);
+#endif
     retrain(0);
     retrain(1);
     if (reneg_call("rate renegotiation, clean line", 160, 0, V32_RALL)) {

@@ -112,5 +112,11 @@ int main(void)
 #ifndef TEST_SHORT
     startup(400, V32_RALL | V32_R16800, V32_RALL | V32_RTERBO, 5);
 #endif
+    /* ... and with V.32bis at the other end, either way round: 14400, the
+     * terbo bits only in the terbo end's own rate signal */
+    startup(40, V32_RALL | V32_RTERBO, V32_RALL, 4);
+#ifndef TEST_SHORT
+    startup(40, V32_RALL, V32_RALL | V32_RTERBO, 4);
+#endif
     T_REPORT("test_startup");
 }

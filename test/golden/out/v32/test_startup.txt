@@ -34,4 +34,16 @@
   caller saw: S-bar -> R1 1852.8 T (TRN 1791), S-bar -> R3 1333.8 T (TRN 1280)
   echo attenuation after TRN: answerer 44.0 dB, caller 37.5 dB; connected at 16800 bit/s after 3.22 s
   3 s of data: caller -> answerer 49096 bits 0 errors, answerer -> caller 50335 bits 0 errors
-test_startup: 210 checks, 0 failures
+  one-way delay 64 samples (8.0 ms), rates offered 7f / 1f
+  turn-round at the line: answerer 64.50 T, caller 63.90 T (64 +- 2)
+  round trip 39.6 T: MT 103.5 T, NT 103.8 T (each less the other's turn-round: 39.6, 39.3)
+  caller saw: S-bar -> R1 1892.7 T (TRN 1831), S-bar -> R3 1334.1 T (TRN 1280)
+  echo attenuation after TRN: answerer 45.0 dB, caller 31.5 dB; connected at 14400 bit/s after 2.61 s
+  3 s of data: caller -> answerer 42721 bits 0 errors, answerer -> caller 43141 bits 0 errors
+  one-way delay 64 samples (8.0 ms), rates offered 1f / 7f
+  turn-round at the line: answerer 64.50 T, caller 63.90 T (64 +- 2)
+  round trip 39.6 T: MT 103.5 T, NT 103.8 T (each less the other's turn-round: 39.6, 39.3)
+  caller saw: S-bar -> R1 1892.7 T (TRN 1831), S-bar -> R3 1334.1 T (TRN 1280)
+  echo attenuation after TRN: answerer 45.0 dB, caller 31.5 dB; connected at 14400 bit/s after 2.61 s
+  3 s of data: caller -> answerer 42721 bits 0 errors, answerer -> caller 43141 bits 0 errors
+test_startup: 280 checks, 0 failures

@@ -118,10 +118,12 @@
                                      turn-round at the line 68.4 T
  the line turns noisy in data mode (linear, echo; SNR 40 dB, then 19 dB); the caller has no renegotiation
   14400 bit/s; noise up: 348 errors in 74149 bits; renegotiation asked after 2.15 s (R4 0fd1, 2472 T of it), unanswered: retrain begun 1057 ms later; back at 9600 bit/s: c->a 76267 bits 0 errors, a->c 76739 bits 0 errors
+ V.32terbo: the line turns noisy in data mode (linear, echo; SNR 40 dB, then 26 dB); the caller has no renegotiation
+  19200 bit/s; noise up: 678 errors in 153799 bits; R4 0ffd unanswered, retrain 6.06 s after the noise; back at 14400 bit/s: c->a 114433 bits 0 errors, a->c 115141 bits 0 errors
  our renegotiation unanswered (sim/v32call has no 8.2)
   retrain 1057 ms after the request (round trip 56.5 ms), why 1; data again at 14400 bit/s: c->a 114427 bits 0 errors, a->c 114415 bits 0 errors
  the caller disappears in data mode (near echo 15 dB down stays)
   answerer: error 4 (carrier lost) 450 ms after the caller went silent
  no rate in common (answerer 14400 only, caller 7200 only)
   answerer gave up after 5.16 s with error 3 (no rate), then silent
-test_call: 506 checks, 0 failures
+test_call: 520 checks, 0 failures
