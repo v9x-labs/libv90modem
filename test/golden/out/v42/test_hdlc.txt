@@ -1,2 +1,5 @@
   random bits after ones: 1 of 200000 taken (0 with a LAPM address)
-test_hdlc: 4389 checks, 0 failures
+  a Courier's LNA after the LT it cut, tail_id 0x00: dropped (bad FCS)
+  a Courier's LNA after the LT it cut, tail_id 0x07: taken
+  random bad frames, 07 four octets from the end: 0 of 20000 taken
+test_hdlc: 4398 checks, 0 failures

@@ -151,7 +151,10 @@ static void call(run_t *r, unsigned modes, const hstxid_cfg *xc, long max, size_
         }
         if (r->rt_at >= 0 && A.phase == ANS_HST) {
             hst_t *h = &A.u.hst;
-            if (h->ftx.tx.newsym && hst_ftx_seg(&h->ftx) == HST_SEG_S1) r->rt_s1++;
+            /* not at the retrain's own sample: its newsym is the data
+             * symbol begun there, before answer_retrain (on a symbol
+             * boundary it read as a 73rd AB) */
+            if (n > r->rt_at && h->ftx.tx.newsym && hst_ftx_seg(&h->ftx) == HST_SEG_S1) r->rt_s1++;
             if (hst_ftx_seg(&h->ftx) == HST_SEG_ACCB) r->rt_accb = 1;
             if (r->rt_moved < 0 && n > r->rt_at && moving) r->rt_moved = n;
         }

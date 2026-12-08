@@ -66,8 +66,10 @@
  *               last V.22bis sample, our first AB symbol and each change
  *               of our forward segment with its symbols, the back lane's
  *               first lock, every MNP frame taken (type, N(R) or N(SA),
- *               code) and every rate change carried out
- *   -M          in data mode transmit mark only (binary 1, the idle line)
+ *               code), every rate change carried out, and each reversal
+ *               we grant: our LNA out, then the switch and how long
+ *               after that LNA our forward carrier stopped
+ *   -M         in data mode transmit mark only (binary 1, the idle line)
  *               in place of what the V.42 endpoint sends: "our transmit
  *               differs in 0" then proves the recording modem sent nothing
  *               but mark
@@ -376,6 +378,8 @@ static struct {
     int  on;                    /* the XID state was reported (V.22bis, the option) */
     int  committed, xs, seg, nsym, lock, code;
     int  resp_done;
+    int  rev;                   /* the reversal state last seen (hst_t.rev) */
+    long grant;                 /* the sample a reversal was granted at (our LNA out) */
     v42hdlc_rx_t our;           /* our transmitted bits, for our XID response */
     int  nev, lost;
     char ev[XID_EV][220];
@@ -452,6 +456,12 @@ static void xid_watch(const answer_t *a, long i)
     if (!X.lock && X.seg >= 0 && hst_brx_locked(&h->det.rx[h->lane])) {
         X.lock = 1;
         xid_ev(i, "the back lane (%d bit/s) locked", h->lane ? 300 : 450);
+    }
+    if (h->rev != X.rev) {
+        if (h->rev == HST_REV_GRANT) { xid_ev(i, "reversal granted: our LNA out"); X.grant = i; }
+        else if (X.rev == HST_REV_GRANT)
+            xid_ev(i, "reversal: the switch, our forward carrier stops %ld ms after that LNA", (i - X.grant + 4) / 8);
+        X.rev = h->rev;
     }
     if (h->xs == HST_XS_NONE && h->code != X.code) {
         if (X.code) xid_ev(i, "rate change carried out: code %d (%d bit/s)", (int)h->code, 2400 * (int)h->code);

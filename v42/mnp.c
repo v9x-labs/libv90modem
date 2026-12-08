@@ -122,6 +122,7 @@ void mnp_init(mnp_t *m, const mnp_cfg_t *c)
     m->last_nr = -1;
     m->ln_code = -1;
     m->vsa = m->vra = 1;
+    m->rate_lna = 0;
     m->rx_layout = MNP_LAYOUT_STD;
     m->gb_nr = -1;
     mnp2_tx_init(&m->tx2);
@@ -344,6 +345,14 @@ static int cap_code(const mnp_t *m)
     return 2;
 }
 
+/* HST, holding back: the backlog over which we ask for the forward
+ * channel, what our back channel drains in MNP_HST_DRAIN_MS */
+static size_t hst_backlog(const mnp_t *m)
+{
+    size_t d = (size_t)m->tx_bps * MNP_HST_DRAIN_MS / 8000u;
+    return d > MNP_HST_BACKLOG ? d : MNP_HST_BACKLOG;
+}
+
 static void hst_hold(mnp_t *m)
 {
     m->attn_hold = 1;
@@ -354,7 +363,11 @@ static void hst_hold(mnp_t *m)
 static void hst_attn(mnp_t *m, int code)
 {
     int act = code >> 4, r = code & 15;
-    if (act < 1 || act > 3 || r < 2 || r > 7 || !((m->hst_rates >> r) & 1)) {
+    /* 0x0R is a reversal too: a Courier V.Everything sent 0x04 holding
+     * back at 9600 and, given our LNA, stopped its back channel and trained
+     * forward at 9600, as it does after 0x14 (hst-facts `Reversal`, [REC]) */
+    if (act == 0) act = 1;
+    if (act > 3 || r < 2 || r > 7 || !((m->hst_rates >> r) & 1)) {
         m->violations++;                                  /* an LNA, nothing more */
         return;
     }
@@ -424,6 +437,7 @@ static void on_lna(mnp_t *m, int nr)
         } else if (m->hst && m->hst_role == HST_ROLE_BACK && ((m->ln_code >> 4) == 2 || (m->ln_code >> 4) == 3)) {
             m->rate_order = m->ln_code;                   /* ours granted: the receiver follows */
         }
+        if (m->hst && ((m->ln_code >> 4) == 2 || (m->ln_code >> 4) == 3)) m->rate_lna = 1;
         if (m->hst) m->attn_cmp = 0;                      /* our change taken: the far end's last code is stale */
         m->vsa++;
         m->ln_code = -1;
@@ -479,11 +493,50 @@ static int parse_learn(mnp_t *m, const uint8_t *f, int len, mnp_hdr_t *h)
     return a.type != s.type ? -1 : r;
 }
 
+/* HST, connected, the caller's layout streamlined: the short frames a
+ * Courier V.Everything sent on the bench (hst-facts "MNP frames", [REC]),
+ * which no streamlined type collides with: an LT of one octet, `N(S)<<4 |
+ * 9, octet`, its N(S) the one nearest V(R) with those 4 high bits; an
+ * LA with an LT, `08 N(S) N(R) N(k) octets`; and `03 N(R) N(k)`, which it
+ * sends straight after its LA when an LT of ours is lost (N(R) the last it
+ * took): an LA, and the go-back it asks at once (the LA before it makes it
+ * a repeat), not a T401 or its next LA ~2 s on. 1 when f was one (acted on) */
+static int usr_short(mnp_t *m, const uint8_t *f, int len)
+{
+    if (len == 2 && (f[0] & 0x0F) == 0x09) {
+        int d = ((f[0] >> 4) - m->vr) & 15;
+        if (d >= 8) d -= 16;
+        m->heard = 1;
+        on_lt(m, (uint8_t)(m->vr + d), f + 1, 1);
+        return 1;
+    }
+    if (len == 3 && f[0] == 0x03) {
+        m->heard = 1;
+        m->rx_rej++;
+        on_la(m, f[1], f[2]);
+        if (m->state == MNP_S_CONNECTED && sent(m) > 0 && m->credit > 0 && m->gb_nr != f[1] && f[1] == m->ack) {
+            if (m->retries >= m->cfg.n400) { finish(m, LD_RETRY, MNP_R_N400); return 1; }
+            m->retries++;
+            m->gb_nr = f[1];
+            m->nxt = (uint8_t)(m->ack + 1);
+        }
+        return 1;
+    }
+    if (len >= 5 && f[0] == 0x08) {
+        m->heard = 1;
+        on_la(m, f[2], f[3]);
+        if (m->state == MNP_S_CONNECTED) on_lt(m, f[1], f + 4, len - 4);   /* unless the LA ended it */
+        return 1;
+    }
+    return 0;
+}
+
 void mnp_rx_frame(mnp_t *m, const uint8_t *f, int len)
 {
     mnp_hdr_t h;
     int r;
     if (m->state != MNP_S_CONFIRMING && m->state != MNP_S_CONNECTED) return;
+    if (m->hst && m->state == MNP_S_CONNECTED && m->rx_layout == MNP_LAYOUT_STREAM && usr_short(m, f, len)) return;
     /* plain MNP: Annex A's layouts only; HST: every layout (mnp.h) */
     if (m->hst && m->rx_layout == MNP_LAYOUT_ANY) r = parse_learn(m, f, len, &h);
     else r = mnp_hdr_parse(f, len, m->hst ? m->rx_layout : m->layout,
@@ -816,6 +869,7 @@ void mnp_start_xid(mnp_t *m, const mnp_cfg_t *c, const mnp_xid_t *x, const hst_l
     timers_again(m);
     seq_init(m, m->k);
     m->vsa = m->vra = 1;
+    m->rate_lna = 0;
     m->la_due = 1;
     m->stopped = 1;
 }
@@ -838,19 +892,29 @@ static void hst_attention(mnp_t *m, hst_link_t *L, size_t queued)
      * Holding back, the pump's request supersedes our 0x2R/0x3R still
      * waiting for its LNA: that LNA comes on the forward channel, whose
      * receiver is what the pump is asking about again (a failed retrain).
-     * V(SA) moves on (A.7.4.6 without the LNA) only on evidence that the
-     * far end has the LN: the pump saw the holder's training for it
-     * (ln_acted, for this LN: cleared at every LN sent), or it has gone
-     * twice (both lost: p^2). Sent once only, it goes again now, ahead of
-     * the new request, rather than at its T401 (holding back T401 is 11 s
-     * at 450/9600, more at 300); the far end takes it if it lacked it, and
-     * the new one follows in order. A wrong guess leaves our N(SA) one
-     * ahead of the far V(RA): it then acknowledges every later LN and acts
-     * on none (A.7.4.3), for the rest of the call [OURS; docs/limits.md] */
+     * Whether V(SA) moves on (A.7.4.6 without the LNA) goes by the far
+     * end's way, as it has shown it (rate_lna):
+     * - none of ours acknowledged yet: it stays. A Courier V.Everything
+     *   holding forward keeps its V(RA) on a 0x2R/0x3R (no LNA, a repeat of
+     *   the same N(SA) carried out each time; its own LNs after a 0x2R go
+     *   with the same N(SA)), and takes a 0x1R only at that V(RA): after
+     *   our 0x35 and 0x25 it ignored ten 0x15s one N(SA) ahead, 104 s
+     *   (hst-facts `Data and attention`, [REC] 2026-12-08). The new
+     *   request goes with the same N(SA);
+     * - one acknowledged (Annex A: V(RA) steps on each): it moves on only
+     *   on evidence that the far end has this one: the pump saw the
+     *   holder's training for it (ln_acted, for this LN: cleared at every
+     *   LN sent), or it has gone twice (both lost: p^2). Sent once only, it
+     *   goes again now, ahead of the new request, rather than at its T401
+     *   (holding back T401 is 11 s at 450/9600, more at 300); the far end
+     *   takes it if it lacked it, and the new one follows in order. A wrong
+     *   guess leaves our N(SA) one ahead of the far V(RA): it then
+     *   acknowledges every later LN and acts on none (A.7.4.3), for the
+     *   rest of the call [OURS; docs/limits.md] */
     if (m->ln_code >= 0 && L->ln_req && m->hst_role == HST_ROLE_BACK
         && ((m->ln_code >> 4) == 2 || (m->ln_code >> 4) == 3) && ((L->ln_req >> 4) == 2 || (L->ln_req >> 4) == 3)) {
-        if (m->ln_tries == 0 || m->ln_tries >= 2 || L->ln_acted) {
-            if (m->ln_tries > 0) m->vsa++;
+        if (!m->rate_lna || m->ln_tries == 0 || m->ln_tries >= 2 || L->ln_acted) {
+            if (m->rate_lna && m->ln_tries > 0) m->vsa++;
             m->ln_code = -1;
             m->ln_send = 0;
             m->ln_t = 0;
@@ -867,13 +931,31 @@ static void hst_attention(mnp_t *m, hst_link_t *L, size_t queued)
         m->cap_due = 0;
     } else if (m->hst_role == HST_ROLE_BACK && !m->attn_hold && m->far_ms >= MNP_HST_FAR_MS
                && L->fwd_code >= 2 && L->fwd_code <= 7
-               && queued > MNP_HST_BACKLOG) {
-        code = 0x10 | L->fwd_code;           /* the reversal policy (D14, untransmitted octets only) */
+               && queued > hst_backlog(m)) {
+        /* the reversal policy (D14, untransmitted octets only), at the
+         * forward rate in force, under our ceiling (cap_fwd_code) */
+        code = 0x10 | (L->cap_fwd_code && L->fwd_code > L->cap_fwd_code ? L->cap_fwd_code : L->fwd_code);
     }
     if (code != 0 && mnp_send_ln(m, code & 0xFF) == 0) {
         hst_hold(m);
         L->ln_acted = 0;                     /* evidence is for the LN it was seen for */
     }
+}
+
+/* at an epoch, holding back, our 0x2R/0x3R carried out (the pump saw the
+ * holder's training for it, ln_acted, and the change is done): done with;
+ * V(SA) moves on only for a far end that acknowledges them (rate_lna,
+ * hst_attention). A Courier V.Everything sends no LNA for one, and carried
+ * it out again at each T401's repeat (hst-facts `Rate changes`, [REC]
+ * 2026-12-05) */
+static void ln_carried_out(mnp_t *m, hst_link_t *L)
+{
+    if (m->hst_role != HST_ROLE_BACK || !L->ln_acted || ((m->ln_code >> 4) != 2 && (m->ln_code >> 4) != 3)) return;
+    if (m->rate_lna) m->vsa++;
+    m->ln_code = -1;
+    m->ln_send = 0;
+    m->ln_t = 0;
+    L->ln_acted = 0;
 }
 
 void mnp_hst_poll(mnp_t *m, hst_link_t *L, unsigned ms, size_t queued)
@@ -900,6 +982,7 @@ void mnp_hst_poll(mnp_t *m, hst_link_t *L, unsigned ms, size_t queued)
          * other than its R (a retrain or a rate change of another's) */
         if (m->attn_cmp && ((m->attn_rx >> 4) == 1 || (m->attn_rx & 15) != L->fwd_code)) m->attn_cmp = 0;
         m->la_due = 1;          /* the LAs in flight at the switch are lost: acknowledge anew [OURS] */
+        if (m->ln_code >= 0) ln_carried_out(m, L);
         if (L->tx_bps > 0 && L->rx_bps > 0) mnp_set_rates(m, L->tx_bps, L->rx_bps);
         if (m->cap_due == 1 && m->hst_role == HST_ROLE_BACK) m->cap_due = 2;
     }

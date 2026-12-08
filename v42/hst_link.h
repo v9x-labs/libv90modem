@@ -106,6 +106,8 @@ typedef struct {
     /* the pump writes */
     uint8_t  offer_rates;     /* 0xC0 rates: n = 2..6 with 2400n <= max_down_bps (0x7C unlimited) */
     uint8_t  cap_up_code;     /* highest rate code we may receive (max_up_bps), 6 unlimited */
+    uint8_t  cap_fwd_code;    /* highest rate code we send forward at (hst.h HST_FWD_MAX_CODE,
+                                 6 with ANS_OPT_HST_FWD_FULL), 0 = none: our 0x1R asks no higher */
     int      trained;         /* our first training has gone out */
     int      role, tx_bps, rx_bps, fwd_code;   /* the endpoint recomputes T401 (mnp_set_rates) when they change */
     int      ln_req;          /* attention the pump wants sent (0x1R/0x2R/0x3R), 0 = none; endpoint clears it */
@@ -113,6 +115,9 @@ typedef struct {
                                  asked (ln_req), outstanding: the far end has it; the endpoint clears
                                  it at every LN it sends (mnp.h, the supersede) */
     unsigned epoch;           /* bumped when a reversal or rate change has completed */
+    int      tx_break;        /* set while the pump puts ones where the endpoint's bits were (a
+                                 training's, a cut's) or switches channel; the endpoint clears it:
+                                 the flag it was in is gone, its next frame wants one of its own */
     uint8_t  pre[HST_PRE_BITS / 8]; unsigned pre_w, pre_r; unsigned long pre_lost;
     int      xid_cd;          /* HST_LINK_XID: the caller's V.22bis carrier lost while xid_offered */
     /* the endpoint writes */

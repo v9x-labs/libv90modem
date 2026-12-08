@@ -105,6 +105,10 @@ typedef struct {
     int      synced;         /* a flag has been seen; collecting */
     int      overflow;       /* frame exceeded max_len */
     uint8_t  cur;
+    uint8_t  tail_id;        /* nonzero: a frame failing its FCS whose last 4 octets are a frame
+                                of 2 with this first octet and a good FCS-16 gives those 2 (a
+                                Courier V.Everything's LNA run on, no flag, after the LT it cut,
+                                hst-facts `Reversal` [REC]); counted in good and resynced */
     int      nbits;
     int      ones;           /* run of ones on the line */
     int      fcs_mode;

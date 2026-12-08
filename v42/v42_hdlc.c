@@ -297,6 +297,13 @@ static int rx_flag(v42hdlc_rx_t *r)
         return len - 2;
     }
     if (r->fcs_mode == V42HDLC_FCS32 && len < 6) { r->runts++; return V42HDLC_RX_SHORT; }
+    if (r->tail_id && r->fcs_mode == V42HDLC_FCS16 && len >= 8 && r->buf[len - 4] == r->tail_id
+        && v42_fcs16(V42_FCS16_INIT, r->buf + len - 4, 4) == V42_FCS16_GOOD) {
+        r->buf[0] = r->buf[len - 4];
+        r->buf[1] = r->buf[len - 3];
+        r->good++; r->resynced++;
+        return 2;
+    }
     r->bad_fcs++;
     return V42HDLC_RX_BAD_FCS;
 }

@@ -15,7 +15,9 @@
  *   attention    the peer's 0x35, 0x36, 0x37 all with N(SA) 1: rate_order
  *                0x35, then 0x36, each once, after its LNA; 0x37 an LNA and
  *                a violation, no order
- *   size         sizeof(mnp_t) <= 4096
+ *   usr_short    a real Courier's one-octet LT (`N(S)<<4 | 9`) and LT with
+ *                an LA (`08`), fed directly: taken, in order
+ *   size        sizeof(mnp_t) <= 4096
  * One line per case. */
 #include <stdint.h>
 #include "mnp.h"
@@ -222,6 +224,67 @@ static void attention(void)
            "every LN acknowledged\n", norders, norders > 0 ? orders[0] : 0, norders > 1 ? orders[1] : 0, M.violations - v0);
 }
 
+/* the Courier's short frames, as a Courier V.Everything sent them on the
+ * bench (2026-12-04, test/fixtures/courier-hst-rev.raw.xz), fed to the
+ * endpoint directly (no peer): an LT of one octet `N(S)<<4 | 9, octet`
+ * (16.151 s `19 0D`, then `04 01 0D` 107 ms later; `29 7E`, `59 7E`, `89
+ * 7E`, each but the last sent again as `04 N(S) 7E`), and an LT with an LA
+ * `08 N(S) N(R) N(k) octets` (33.758 s `08 08 17 08 7E`: N(S) 8 again, our
+ * LT 0x17 acknowledged). Both taken: the octets in order, the repeat of a
+ * one-octet LT dropped as a repeat, the LA's N(R) acknowledging ours; no
+ * frame counted unknown or bad */
+static uint8_t usr_got[16];
+static size_t usr_k;
+
+/* one frame in, and what it delivered read at once (mnp.h) */
+static void usr_feed(const uint8_t *f, int n)
+{
+    mnp_rx_frame(&M, f, n);
+    for (;;) {
+        const uint8_t *p;
+        int a = mnp_rx_avail(&M, &p);
+        if (a <= 0) break;
+        if ((size_t)a > sizeof usr_got - usr_k) a = (int)(sizeof usr_got - usr_k);
+        memcpy(usr_got + usr_k, p, (size_t)a);
+        mnp_rx_consume(&M, a);
+        usr_k += (size_t)a;
+        if (usr_k == sizeof usr_got) break;
+    }
+}
+
+static void usr_short(void)
+{
+    static const uint8_t la0[] = { 0x05, 0x00, 0x08 };
+    static const uint8_t s1[] = { 0x19, 0x0D }, l1[] = { 0x04, 0x01, 0x0D }, s2[] = { 0x29, 0x7E };
+    static const uint8_t l3[] = { 0x04, 0x03, 0x41, 0x42 }, s4[] = { 0x49, 0x7E };
+    static const uint8_t lt8[] = { 0x08, 0x05, 0x01, 0x08, 0x43, 0x44 };
+    uint8_t f[MNP_MAX_BODY];
+    int n, ok;
+    rig(0);
+    usr_k = 0;
+    mnp_line_restored(&M);
+    usr_feed(la0, sizeof la0);
+    while (mnp_tx_frame(&M, f) > 0) {}
+    CHECK_EQ_I(mnp_send(&M, (const uint8_t *)"x", 1), 0);
+    n = mnp_tx_frame(&M, f);
+    CHECK(n == 3 && f[0] == 0x04 && f[1] == 0x01);
+    usr_feed(s1, sizeof s1);
+    usr_feed(l1, sizeof l1);
+    usr_feed(s2, sizeof s2);
+    usr_feed(l3, sizeof l3);
+    usr_feed(s4, sizeof s4);
+    usr_feed(lt8, sizeof lt8);
+    ok = usr_k == 7 && memcmp(usr_got, "\x0D\x7E" "AB" "\x7E" "CD", 7) == 0;
+    CHECK(ok);
+    CHECK_EQ_I(M.vr, 6);
+    CHECK_EQ_I(mnp_unacked(&M), 0);
+    CHECK_EQ_I(M.rx_unknown, 0);
+    CHECK_EQ_I(M.rx_bad, 0);
+    printf("usr_short: 19 0D, 04 01 0D, 29 7E, 04 03 AB, 49 7E, 08 05 01 08 CD: %d octets in order %s, V(R) %d; "
+           "our LT acknowledged by the 08's N(R): %s; unknown %lu, bad %lu\n", (int)usr_k, ok ? "intact" : "WRONG",
+           (int)M.vr, mnp_unacked(&M) == 0 ? "yes" : "no", M.rx_unknown, M.rx_bad);
+}
+
 static void size(void)
 {
     CHECK(sizeof(mnp_t) <= 4096);
@@ -249,6 +312,7 @@ int main(void)
     confirm();
     data();
     attention();
+    usr_short();
     size();
     k_pinned();
     T_REPORT("test_mnp_xid");

@@ -227,6 +227,8 @@ void hc_brx_init(hc_brx *r, int bps)
     r->thr_off = rms_of(-48) * rms_of(-48) / 2;
 }
 
+void hc_brx_seed(hc_brx *r, double fo) { r->seeded = 1; r->seed = fo; }
+
 /* the matched pulse at time t, in 1600 Hz samples */
 static void brx_mf(const hc_brx *r, double t, double *yr, double *yi)
 {
@@ -317,7 +319,7 @@ int hc_brx_tick(hc_brx *r, double x)
             r->ar += r->zr[m % HC_BZN] * r->zr[q] + r->zi[m % HC_BZN] * r->zi[q];
             r->ai += r->zi[m % HC_BZN] * r->zr[q] - r->zr[m % HC_BZN] * r->zi[q];
             if (++r->an >= 160) {
-                r->fo = atan2(r->ai, r->ar);
+                r->fo = r->seeded ? r->seed : atan2(r->ai, r->ar);
                 r->acq = 2;
             }
         }
@@ -1016,7 +1018,7 @@ void hstcall_init(hstcall_t *c, const hstcall_cfg *cfg)
     c->role = HC_ROLE_BACK;
     c->fwd_code = open_code(c);
     c->back_bps = c->cfg.start_bps;
-    c->conf_at = -1; c->ln_pend = -1; c->ln_rx = -1; c->lna_done = -1; c->rate_rx = -1;
+    c->conf_at = -1; c->ln_pend = -1; c->ln_rx = -1; c->lna_done = -1; c->rate_rx = -1; c->bstop_at = -1; c->want_fwd = -1;
     c->tq1 = c->tq2 = 0;
     hc_btx_init(&c->btx, c->back_bps, c->level, hc_bit, c);
     hc_ftx_init(&c->ftx, c->level, hc_bit, c);
@@ -1036,6 +1038,8 @@ void hstcall_init(hstcall_t *c, const hstcall_cfg *cfg)
     m.confirm_la_standard = 1;                /* [BM] */
     m.drop_ln = c->cfg.drop_ln;
     m.ln_nsa_fixed = c->cfg.ln_nsa_fixed;
+    m.lna_splice = c->cfg.lna_splice;
+    m.no_lna_rate = c->cfg.no_lna_rate;
     m.idle_la_ms = c->cfg.idle_la_ms;
     if (c->cfg.xid_start) {
         /* the streamlined layouts both ways from the start [REC];
@@ -1106,14 +1110,25 @@ static int best_code(int rates)
 /* our LN's LNA is in */
 static void ln_done(hstcall_t *c, int code)
 {
-    int r = code & 0x0F, kind = code & 0xF0;
+    int r = code & 0x0F, kind = code & 0xF0, took = 0;
+    if (kind == 0x30 && c->role == HC_ROLE_BACK && c->cfg.rev_on_3r_ms > 0 && c->ms >= c->cfg.rev_on_3r_ms) {
+        /* the Courier as recorded: the forward channel taken unasked */
+        kind = 0x10;
+        r = c->trained ? c->wait_code : 4;
+        took = 1;
+    }
     if (kind == 0x10 && c->role == HC_ROLE_BACK) {
-        /* the reversal: our back transmitter stops at once; 200 ms; our
-         * training. The forward equaliser is kept for when we listen again */
+        /* the reversal: our back transmitter stops at once (or, taken with
+         * rev_on_3r_ln, once our LN 0x1R has had the time to go); the gap;
+         * our training. The forward equaliser is kept for when we listen again */
         hc_frx_keep(&c->frx);
-        hc_btx_stop(&c->btx);
+        if (took && c->cfg.rev_on_3r_ln > 0) {
+            c->ln_pend = 0x10 | r;
+            mnppeer_send_ln(&c->mnp, c->ln_pend);
+            c->bstop_at = c->ms + c->cfg.rev_on_3r_ln;
+        } else hc_btx_stop(&c->btx);
         c->phase = HC_GAP;
-        c->t_wait = c->ms + 200;
+        c->t_wait = c->ms + (c->cfg.rev_gap_ms > 0 ? c->cfg.rev_gap_ms : 200);
         c->wait_code = r;
         if (c->cfg.stale_3r >= 2 && c->cfg.stale_3r <= 6) {
             /* its fallback, still holding back, asks a rate of the forward
@@ -1150,7 +1165,8 @@ static void ln_take(hstcall_t *c, int code)
         c->phase = HC_TURN;
     } else if (kind == 0x20 || kind == 0x30) {
         c->rate_rx = code;                    /* done in hc_bit, after our LNA */
-        if (c->mnp.lna_due || c->lna_going) c->lna_done = -1;
+        if (c->cfg.no_lna_rate) c->lna_done = c->ms;          /* none: from now */
+        else if (c->mnp.lna_due || c->lna_going) c->lna_done = -1;
     }
 }
 
@@ -1213,8 +1229,10 @@ static void every_ms(hstcall_t *c)
         else if (c->ln_out && m->ln_code < 0) {
             int was = c->ln_pend;
             c->ln_pend = -1; c->ln_out = 0;
-            if (c->lnas_ignored < c->cfg.ignore_lna) c->lnas_ignored++;
-            else ln_done(c, was);
+            if (c->lnas_ignored < c->cfg.ignore_lna) {
+                c->lnas_ignored++;
+                if (c->cfg.quiet_take_ms > 0 && (was & 0xF0) == 0x10) c->want_fwd = was;
+            } else ln_done(c, was);
         }
     }
     /* forced requests: request 0 (force_rate_*) and force_more[0..2], each
@@ -1233,15 +1251,30 @@ static void every_ms(hstcall_t *c)
         }
     }
     if (c->linked && c->cfg.rev_backlog > 0 && c->phase == HC_BACK && c->ln_pend < 0
-        && hstcall_backlog(c) > c->cfg.rev_backlog && c->ms - c->t_switch >= 2000) {
+        && hstcall_backlog(c) > c->cfg.rev_backlog && c->ms - c->t_switch >= (c->cfg.rev_hold_ms > 0 ? c->cfg.rev_hold_ms : 2000)) {
         c->ln_pend = 0x10 | c->fwd_code;
         mnppeer_send_ln(m, c->ln_pend);
     }
+    if (c->cfg.quiet_take_ms > 0) {
+        /* -30 dBm0 (0 dBm0 an RMS of 16111): our back channel comes at some
+         * -18, the line with its own echo at some -38 */
+        if (c->rxp < 509.0 * 509.0) c->quiet++; else c->quiet = 0;
+        if (c->want_fwd >= 0 && c->role == HC_ROLE_BACK && c->phase == HC_BACK && c->quiet >= c->cfg.quiet_take_ms) {
+            int was = c->want_fwd;
+            c->want_fwd = -1;
+            ln_done(c, was);
+        }
+    }
+    if (c->bstop_at >= 0 && c->ms >= c->bstop_at) { hc_btx_stop(&c->btx); c->bstop_at = -1; }
     if (c->phase == HC_GAP && c->ms >= c->t_wait) {
         hc_ftx_train(&c->ftx, c->wait_code, !c->trained, c->cfg.bm_training);
         c->trained = 1;
         c->fwd_code = c->wait_code;
         hc_brx_init(&c->brx, c->back_bps);
+        /* the back channel comes over the line the forward one came over, the
+         * same way: its offset is the forward receiver's (radians a symbol
+         * at 2400 baud, here a 1600 Hz sample), as a real receiver keeps it */
+        if (c->frx.stored) hc_brx_seed(&c->brx, 1.5 * c->frx.sfreq);
         c->role = HC_ROLE_FWD;
         c->phase = HC_FWD;
         c->reversals++;
@@ -1272,6 +1305,20 @@ int16_t hstcall_tick(hstcall_t *c, int16_t rx)
     } else if (c->phase != HC_DROPPED) {
         if (c->role == HC_ROLE_BACK && (c->phase == HC_BACK || c->phase == HC_XWAIT)) {
             nb = hc_frx_tick(&c->frx, x);
+            if (c->cfg.rx_hold_ms > 0) {
+                int st = hc_frx_state(&c->frx), cap = c->cfg.rx_hold_ms * 2400 * (c->fwd_code > 0 ? c->fwd_code : 4) / 1000;
+                if (cap > (int)sizeof c->hq) cap = (int)sizeof c->hq;
+                if (c->hq_st == HC_FRX_DATA && st != HC_FRX_DATA) c->hq_n = 0;     /* lost in the pipeline */
+                c->hq_st = st;
+                for (k = 0; k < nb; k++) {
+                    while (c->hq_n >= cap) {           /* the oldest out to MNP */
+                        mnppeer_rx_bit(&c->mnp, c->hq[c->hq_h]); c->rx_bits++;
+                        c->hq_h = (c->hq_h + 1) % (int)sizeof c->hq; c->hq_n--;
+                    }
+                    c->hq[(c->hq_h + c->hq_n) % (int)sizeof c->hq] = c->frx.bits[k];
+                    c->hq_n++;
+                }
+            } else
             for (k = 0; k < nb; k++) { mnppeer_rx_bit(&c->mnp, c->frx.bits[k]); c->rx_bits++; }
         } else if (c->role == HC_ROLE_FWD) {
             nb = hc_brx_tick(&c->brx, x);
@@ -1279,6 +1326,7 @@ int16_t hstcall_tick(hstcall_t *c, int16_t rx)
         }
     }
     out = hc_btx_tick(&c->btx) + hc_ftx_tick(&c->ftx);
+    if (c->cfg.quiet_take_ms > 0) c->rxp += (x * x - c->rxp) / 64.0;
     c->n++;
     if (c->n % 8 == 0) every_ms(c);
     out = floor(out + 0.5);

@@ -2,6 +2,7 @@ first_frame: nothing through 10 s held; restored, first frame 05 00 08; no retra
 confirm: heard after the peer's first frame (125 ms); la_rx 0 before, 1 at the next poll
 data: 4096 octets each way intact (78889 ms); our LTs at most 64 octets, the first N(S) 1; the peer's LTs of 200 taken (21)
 attention: 0x35, 0x36, 0x37 with N(SA) 1: orders 2 (0x35, 0x36), 0x37 refused (violations +1); every LN acknowledged
+usr_short: 19 0D, 04 01 0D, 29 7E, 04 03 AB, 49 7E, 08 05 01 08 CD: 7 octets in order intact, V(R) 6; our LT acknowledged by the 08's N(R): yes; unknown 0, bad 0
 size: mnp_t within 4096
 k_pinned: mnp.link.k 4 configured: k 8, first frame 05 00 08
-test_mnp_xid: 22 checks, 0 failures
+test_mnp_xid: 29 checks, 0 failures

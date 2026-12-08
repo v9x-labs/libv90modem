@@ -27,9 +27,10 @@ rates: code 6, back 300, start 300
 rev_caller: the caller's backlog: its 0x1R, our LNA, its training
   switches 1; the caller's training S3 64 at code 6
   one reversal: to the back channel: pass
-  to the back channel 20 ms and V.17's turn-off after our LNA drained: pass
+  to the back channel HST_REV_HOLD_MS and V.17's turn-off after our LNA drained: pass
   ones, no host bit, from the cut to the switch: pass
-  there our forward carrier stops, our back transmitter starts at the agreed speed: pass
+  there our forward carrier stops, our back transmitter silent at the agreed speed: pass
+  our back transmitter starts once the caller trains forward, within 3 s: pass
   RATES with tx and rx exchanged: pass
   the caller trains forward at the rate in force, the long training: pass
   reversals 1 (the caller's 1), retrains 1, renegotiations 0; data 2048 of 2048 to the caller, 2048 of 2048 to us, 0 wrong
@@ -54,7 +55,7 @@ up: our switch by training to 9600 as holder; then holding back, 10 s good: our 
   our 0x35 10 s after the receiver came into data, our first LN: pass
   our 0x36 10 s after the switch to 12000 was in: pass
   the receiver retrained at 12000, then 14400; RATES rx 12000, rx 14400: pass
-  retrains 4, reversals 1; LNs ours 2, last 0x36, the caller's last 0x14, violations 0; data 2048 to the caller, 24192 to us, 0 wrong
+  retrains 4, reversals 1; LNs ours 2, last 0x36, the caller's last 0x14, violations 0; data 2048 to the caller, 24448 to us, 0 wrong
   data stopped for each of the three changes (trainings), not otherwise: pass
   no more LNs (14400 is the top); the data both ways intact, ours all in: pass
   restarts: retrains ours 3 (host 0), far 1; renegotiations 0; the last ours
@@ -66,4 +67,4 @@ recovery: the caller's receiver drops out of data; 2 x T401: our short training
   a retrain: DATA_STOPPED, DATA_MOVING; retrains 2; the caller's receiver at 14400: pass
   retrains 2, reversals 0; LNs ours 0, last 0x00, the caller's last 0x00, violations 0; data 4096 to the caller, 768 to us, 0 wrong
   the data both ways intact, and moving again: pass
-test_answer_hst: 120 checks, 0 failures
+test_answer_hst: 121 checks, 0 failures

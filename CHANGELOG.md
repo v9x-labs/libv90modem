@@ -10,6 +10,232 @@ this library's own answering modem, never against a real modem or server.
 
 ## Unreleased (0.9.0)
 
+HST transmits 6 dB under the configured level by default (half its RMS):
+both channels, every HST signal; not the V.22bis start-up of the XID path
+before the switch, and no other modulation. `V90M_OPT_HST_FULL_LEVEL`
+(new, 0x0800) keeps the configured level. The bench against a Courier
+V.Everything on 685bd63, by level: -6 dBm0 failed (it took none of our
+blocks); -12 dBm0 (the port's default) 25 to 35 % resent, one call of four
+with no PPP; -18 dBm0 clean (1 to 3 % of ours again, PPP first time,
+round trip 2.8 to 3.0 s); -24 dBm0 worse again (10 %). Table in
+hst-facts `Level`. Test: test_answer_hst_xid `xid_level` (V.22bis at the
+same RMS with and without the option, HST at half of it without).
+
+The Courier on 7f5e84c (four light calls, ping every 2 to 3 s): 37 to 49
+reversals in 2 min, round trips of 3.8 to 16 s. Each 70-octet ping reply
+passed our 64-octet backlog, so we asked for the forward channel for each,
+and the Courier asked it back for its next request. Holding back, we now
+ask only for a backlog the back channel cannot drain in 2 s
+(MNP_HST_DRAIN_MS: 112 octets at 450 bit/s, 75 at 300; MNP_HST_BACKLOG
+the floor). In the sim against a Courier-like caller: 3 reversals in
+2 min instead of 37, a round trip of 2.0 s once settled (test_answer_hst
+rev_ping).
+
+The Courier on 32c9f41 (three calls). Call 2 (it held forward at 12000):
+24 of 60 pings lost. We held the back channel; after our 0x35 and 0x25,
+which it carried out with no LNA, our 0x15 (reversal) went one N(SA) past
+its V(RA) and it ignored it, ten times in 104 s; each one held our LTs up
+to 12 s, the caller's IPCP Configure-Requests went unanswered past pppd's
+3 s timer, and IPCP and CCP restarted for some 20 s, the pings with them.
+From the recordings: it keeps its V(RA) on a 0x2R/0x3R (it never
+acknowledges one, and carries out a repeat of the same N(SA)).
+- HST MNP: holding back, V(SA) stays where it is when our 0x2R/0x3R ends
+  unacknowledged (carried out, or superseded), until the far end has
+  acknowledged one of them (`mnp_t.rate_lna`, in padding: no size change);
+  then Annex A's way, as before. Test: `test_answer_hst`
+  `retrain_no_lna_rev` (sim/mnppeer `no_lna_rate` now keeps V(RA) on a
+  0x2R/0x3R and ignores an LN ahead of it): before, our 0x16 never
+  granted in 30 s; now within 0.5 s.
+
+Our forward channel at 12000 and 14400: the Courier lost some 80 % of our
+LTs (15 to 40 % at 9600), each loss costing the window behind it, while
+asking to go up; its own at 12000 and 14400 reached us with none lost.
+No fault found in our transmitter (our receiver decodes it at 30 dB; the
+echo through the far ATA shows no lost packets).
+- HST: `V90M_OPT_HST_FWD_FULL` (new, `.options`): without it our forward
+  channel goes no higher than 9600 from the first rate change on (a far
+  end's 0x3R/0x2R above it at 9600, our 0x1R asks 9600; `HST_FWD_MAX_CODE`
+  in hst.h, the ceiling in the mailbox's padding, `hst_link_t.cap_fwd_code`).
+  The far end's forward channel and the agreed rates are not held by it.
+  Test: `test_answer_hst` `courier_cap`: the Courier's 0x34, 0x35, 0x36:
+  one switch to 9600, none up; its forward channel at 14400 after its
+  reversal. The test suite's other cases set the option.
+
+The Courier on 072280f, holding forward (six calls): in five of them our
+0x2R (holding back, after an upshift it did not carry out by marks) stayed
+out for the rest of the call. It carried the 0x2R out (its training at R)
+but never sends an LNA for one, so we sent the LN again every T401 (some
+11 s), and it retrained each time (1.3 s of data stopped, v90d's "the
+caller's signal lost" entries); with our LN out no reversal request of
+ours could go either, so our data had only the 450 bit/s back channel.
+- HST: holding back, the holder's training for our 0x2R/0x3R (the pump's
+  `ln_acted`) and the change done acknowledge that LN: V(SA) moves on, it
+  is not sent again. Test: `test_answer_hst` `retrain_no_lna` (sim/hstcall
+  `no_lna_rate`): before, our LN sent again and the caller trained 4 times
+  in 40 s; now once.
+
+The Courier on a2eceec, we holding forward (call 3, 47 s, none of our
+frames reached the caller's host): at 14400, which it had asked for, it
+lost some 80 % of our LTs (9600: some 40 %, losses and the window behind
+them); then it asked 0x24 three times, in calls 3 and 4, and each time
+asked again with the same N(SA): it never had our LNA, which our training
+followed 20 ms after, and its receiver did not follow the training.
+- HST: after our LNA granting a 0x2R, `HST_REV_DRAIN_MS` (100 ms, was 20)
+  of ones before the training, as at a reversal. Test: `test_answer_hst`
+  `rc_lna_hold` (sim/hstcall `rx_hold_ms`, a decoder 40 ms long): before,
+  its LN 5 times and its receiver left at 14400; now once, at 9600.
+
+The resends on the bench (45 to 75 % of our LTs sent again, every call):
+lined up against the Courier's acknowledgements, 0 to 2 a call went again
+after it had acknowledged them. The rest it had lost: some 15 to 20 % of
+our 66-octet LTs on the forward channel, and each loss costs the rest of
+the window (MNP keeps nothing out of sequence). After each loss it sends
+its LA and `03 N(R) N(k)`; we took the `03` for an unknown frame and went
+back only at its next LA or T401, 1.5 to 3 s later.
+- HST: `03 N(R) N(k)` is an LA and a go-back at once; counted in
+  `v90m_ec_status.rx_rej` for MNP. Test: `test_ec_hst` `rej_03`
+  (sim/mnppeer `rej_03`, a Courier-like receiver; 300 bit errors per
+  million): our going back within 400 ms of each `03`, where it took some
+  2.1 s; 6592 octets in 30 s where 4032 got through before.
+
+The Courier on e388491 (call 1 of 3, we started holding forward; 9600 /
+450): holding forward itself with 246-octet LTs back to back, it got our
+0x1R at 64.6 s, cut the LT in hand and ran its LNA `07 05` on after it
+with no flag between, then stopped its carrier. Our receiver dropped the
+whole as a bad FCS, so we never had the grant and stayed on the back
+channel; it waited, silent, for our training, and 5 s on we took the
+forward channel back ("the caller's signal lost"). The caller hung up
+soon after.
+- HDLC: `v42hdlc_rx_t.tail_id` (in existing padding: no size change);
+  when set, a frame failing its FCS whose last four octets are a frame of
+  two with that first octet and a good FCS gives those two (counted in
+  good and resynced). The endpoint sets it to 0x07 (LNA) on HST. Tests:
+  `test_hdlc` `test_tail` (the recorded bits, and random bad frames);
+  `test_answer_hst` `rev_splice` (sim/mnppeer `lna_splice`): before, the
+  reversal was taken back; now it is ours at the LNA.
+
+The Courier again on 5a751bb, holding the forward channel ourselves (call 3
+of 6, 9600 / 450): at 27.13 s it asked for the forward channel (attention
+0x04) and missed our LNA: its back channel never stopped, and it asked
+again every 2.5 s to the call's end. We switched to the back channel and
+started our back channel at once, waited 3 s and took the forward channel
+back, again and again; its CHAP Response never reached us. When our LD
+left the line silent at the end it trained forward 50 ms after our
+carrier stopped.
+- HST: after we grant a reversal our back transmitter stays silent until
+  the far end's training is heard (AB), then starts its preamble; a far
+  end that missed our LNA but takes the forward channel on a quiet line
+  can now do so. Test: `test_answer_hst` `rev_quiet` (sim/hstcall
+  `quiet_take_ms`); `rev_to_back`'s checks follow (silent at the switch,
+  started once the caller trains). `fallback` back on seed 2212 (of
+  2208..2233, 12 pass now).
+
+The Courier on the build below, with us holding the forward channel (9600 /
+450, 104 s): it acknowledged none of our LTs on its back channel in two of
+the epochs we held forward, and from 65.7 s none at all; PPP stalled. Both
+times our switch to the forward channel had come while our back channel
+was between frames (in a flag), and the LA the epoch made due (`05 27 08`
+at 53.09 s, `05 39 08` at 65.82 s) went out straight after our training's
+ones with no opening flag of its own: the flag before the training no
+longer counted, so the Courier never had that LA. In the two epochs whose
+LA got through (a frame cut at the switch had put a flag before it) the
+Courier acknowledged on its back channel within a second of starting it.
+- HST: whenever the pump puts ones where the endpoint's bits were (a
+  training's, a cut's) or switches channel, it sets the mailbox's
+  `tx_break`; the endpoint clears it and sends a flag before its next
+  frame. Test: `test_answer_hst` `flag_after_ones` (sim/mnppeer `rx_la`):
+  before, 4 of the 12 epoch LAs reached the caller; now all 12.
+- HST: an LNA of ours granting a 0x1R that leaves once we hold the back
+  channel (the far end's training heard first, its LN still in hand) no
+  longer starts a reversal the next time we hold forward. The timing this
+  change moves let `courier_take_ln` meet it: 140 ms into our next time
+  holding forward we switched to the back channel for nothing, and took the
+  forward channel back 3 s after that.
+- `test_answer_hst` `fallback`: seed 2208 (2212 now fails; the 15 dB case
+  sits on the 7200 / 4800 edge: of seeds 2208..2233, 8 passed before this
+  change and 5 after).
+
+The Courier on the build below (9600 / 450, 34 s): v90d's PPP stopped
+hearing it 8 s in. At 34.7 s it sent 0x36 and, straight after, 0x14; we
+granted both, and it trained forward 23 ms after our second LNA, inside
+the 100 ms we hold the forward channel after a grant. The grant had ended
+the 0x36's watch, and our switch restarted the receiver after the
+Courier's AB, so it never reached data: its new LTs (pppd's next ConfReq)
+were never received or acknowledged, it resent them, and 3 s on we took
+the forward channel back over its own.
+- HST: the watch for the far end's training also runs from a reversal's
+  grant until our switch (at the grant's rate), and the switch keeps the
+  receiver on a training it has heard instead of starting it again. Test:
+  `test_answer_hst` `courier_take_ln` (sim/hstcall `rev_on_3r_ln`,
+  `rev_gap_ms`).
+
+The Courier once more, on the build with 0x0R taken (14400 / 450, 33 s,
+PPP up to LCP): at 35.4 s, holding the back channel, it sent attention 0x36,
+and once our LNA was in it stopped its back channel and trained forward at
+9600 with no 0x1R. We carried out the 0x36 by marks and kept the forward
+channel; both ends sent forward for 1.7 s and it gave up (LD, reason 3).
+pppd then saw its own frames come back, at the DTE's speed with nothing on
+the line: the Courier's own echo after the call, not ours (our transmit
+carries no byte of pppd's ConfReqs). Its repeated ConfAcks were v90d's
+answers to pppd's repeated ConfReqs, each in an LT of its own: our resent
+LTs keep their N(S).
+- HST, holding the forward channel: after an 0x3R we grant that we carry
+  out by marks, the forward receiver listens for 1 s (`HST_TAKE_MS`) for
+  the far end's own training (AB, then the training begun; our own
+  training ends the watch), at the rate it last sent forward at, else
+  9600. Heard, the far end has taken the forward channel: we switch to
+  the back channel as at a reversal, the receiver going on. Taken wrongly,
+  3 s without its data take the forward channel back, as a retrain. Test:
+  `test_answer_hst` `courier_take` (sim/hstcall `rev_on_3r_ms`), whose
+  0x35 before is an upshift and switches nothing. No recording fixture:
+  the replay of that call holds the back channel from 25.7 s on, so at
+  35.4 s its state is not the call's.
+
+The same Courier again, on the build with the fixes below: reversals now
+worked, but at 55.8 s it asked for the forward channel with attention 0x04
+where it had sent 0x14 before. We sent the LNA and kept the forward
+channel; it stopped its back channel and trained forward, both ends sent
+forward, and the call ended with `ANS_ERR_HST_CARRIER`.
+- HST: an attention 0x0R is a reversal, as 0x1R (granted holding forward,
+  a violation holding back). It was a violation, an LNA alone. Test:
+  `test_ec_hst` `attn_0r`. No recording fixture: from 17.5 s on, the replay
+  of that call sends what the recording's host did not, so by 55.8 s its
+  MNP state is not the call's: with this fix it still answers that LN
+  with an LNA alone (rev_lna_sent stays 0).
+
+Found on the bench with a USR Courier V.Everything forced to HST calling a
+v90d port (HST through the V.42 XID, 14400 / 450): the link died 15 s into
+data mode, and what the Courier sent upstream stuck at one frame.
+- HST, holding the forward channel: a reversal we grant now keeps our
+  forward carrier on for 100 ms of flags (`HST_REV_HOLD_MS`) after the
+  granting LNA's closing flag, then the cut, where it kept it on for 20 ms.
+  The Courier asked for the forward channel (LN 0x14) and never took our
+  LNA, whose end was still in its decoder when our carrier stopped: the same
+  LN every 2.5 s, its back channel on, no training, and our retrain after
+  3 s of listening, nine times until the call ended. A rate change by
+  training (0x2R) keeps its 20 ms.
+- HST, the caller's layout streamlined: two short frames of the Courier's
+  are taken: an LT of one octet, `N(S)<<4 | 9, octet`, and an LT with an LA,
+  `08 N(S) N(R) N(k) octets`. They were unknown frames, dropped and not
+  acknowledged; the one-octet LTs came again in the long form after a
+  timeout, but an LT the Courier sent again only as an `08` (its N(S) 8 in
+  that call) was never taken, and nothing it sent after it either. Its `03
+  N(R) N(k)` stays an unknown frame (meaning not known).
+- `v90m-replay -H -X -F`: two `hst-xid` lines per reversal we grant, "reversal
+  granted: our LNA out" and "reversal: the switch, our forward carrier stops
+  N ms after that LNA".
+- Recording: `test/fixtures/courier-hst-rev.raw.xz` (25.6 s of that call, to
+  0.4 s after the Courier's first LN 0x14), checked by
+  `test/fixtures/replay-courier-rev.sh` in `make test-fixtures`; the short
+  frames by `test_mnp_xid` `usr_short`. The simulated caller's back
+  receiver, after a reversal, now takes the line's carrier offset from its
+  forward receiver (`hc_brx_seed`): its own 100 ms estimate is pulled off by
+  the data's phase steps (10.6 Hz on a line with none, at 300 bit/s with
+  the new timing), and the call failed in `test_answer_hst` `rev_back300`.
+  Not yet against the Courier again:
+  whether 100 ms is enough for it, and what it does once it has the LNA, the
+  bench has to show.
+
 V.92 answering: recover PCM upstream on some companded A-law links with
 residual intersymbol interference. At 24 kbit/s, after the caller's extra
 lead frame, the receiver can estimate a short equaliser from B1u and use

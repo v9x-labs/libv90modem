@@ -74,8 +74,8 @@
  *    current forward rate) when our backlog, the octets not yet
  *    transmitted (queued; the patent's "untransmitted data", not the
  *    unacknowledged ones: an LA lost at a switch would count them until
- *    T401 and ask for a needless reversal), is over MNP_HST_BACKLOG
- *    octets, the far end has held the forward channel MNP_HST_FAR_MS and no attention is outstanding (D14);
+ *    T401 and ask for a needless reversal), is over what the back channel
+ *    drains in MNP_HST_DRAIN_MS (at least MNP_HST_BACKLOG octets), the far end has held the forward channel MNP_HST_FAR_MS and no attention is outstanding (D14);
  *  - a repeated N(R) sends us back once per N(R) value: the LAs a single
  *    loss draws on the slow channel come one after another, each of them
  *    a go-back under A.7.3.5 a's literal reading; a loss of the frame
@@ -112,8 +112,21 @@
 #define MNP_XID_K   8
 /* HST: the reversal policy, backlog and the far end's time on the forward
  * channel (`Reversal`, P1:416, P1:466, D14) [PUB] */
+#ifndef MNP_HST_BACKLOG
 #define MNP_HST_BACKLOG     64
+#endif
+#ifndef MNP_HST_FAR_MS
 #define MNP_HST_FAR_MS      2000
+#endif
+/* HST: a backlog the back channel drains in this long goes there, no
+ * reversal asked: 112 octets at 450 bit/s, 75 at 300 (MNP_HST_BACKLOG the
+ * floor). A ping and its reply fit the back channel; asking for each gave
+ * 37 to 49 reversals in 2 min and round trips of 4 to 16 s against a
+ * Courier V.Everything (7f5e84c calls 1 to 4; test_answer_hst rev_ping)
+ * [OURS] */
+#ifndef MNP_HST_DRAIN_MS
+#define MNP_HST_DRAIN_MS    2000
+#endif
 /* HST: an attention's hold on our LTs at most this long, the longest a
  * call goes without a far signal (spec "Retrain, watchdogs") [OURS] */
 #define MNP_HST_HOLD_MAX_MS 12000
@@ -194,6 +207,10 @@ typedef struct {
     int ln_send, ln_tries;       /* ln_tries: sends of the outstanding LN */
     int brk_wait;                /* our destructive LN is out, its LNA not in */
     uint8_t vsa, vra;
+    uint8_t rate_lna;            /* HST: the far end has acknowledged a 0x2R/0x3R of ours (Annex A's
+                                    way: V(SA) then moves on without one on evidence; a Courier's,
+                                    none: it stays; hst_attention). In vra's padding: the struct
+                                    keeps its size on every target */
     int lna_due; uint8_t lna_nr;
     uint8_t attn_cmp;            /* HST: attn_rx is what an LN with N(SA) V(RA) - 1 is compared with
                                     (the same code a repeat, another a new attention); 0 forgotten:
@@ -249,6 +266,7 @@ typedef struct {
 
     /* statistics */
     unsigned long tx_lt, tx_retx, rx_lt, rx_dropped, tx_la, rx_la;
+    unsigned long rx_rej;        /* HST: a Courier's `03 N(R) N(k)` taken (usr_short) */
     unsigned long t401_expiries, rx_bad, rx_unknown, violations;
     int rx_unknown_id;
 } mnp_t;

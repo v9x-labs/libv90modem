@@ -141,6 +141,7 @@ typedef struct {
     /* acquisition */
     int      acq;                         /* 0 none, 1 estimating, 2 deciding */
     double   ar, ai; int an;              /* lag-one correlation */
+    int      seeded; double seed;         /* hc_brx_seed: the offset known, taken in place of the estimate */
     double   fo, ph;                      /* the carrier's offset, radians a 1600 Hz sample; its phase */
     double   ts;                          /* the next strobe, in 1600 Hz samples */
     int      half;
@@ -156,6 +157,10 @@ typedef struct {
 
 void hc_brx_init(hc_brx *r, int bps);
 /* one sample; returns the bits decided (0 or 3), in r->bits[] */
+/* after hc_brx_init: the carrier's offset already known (radians a 1600 Hz
+ * sample), taken at the end of the acquisition in place of the lag-one
+ * estimate, which the data's steps pull off by up to ~10 Hz over its 100 ms */
+void hc_brx_seed(hc_brx *r, double fo);
 int  hc_brx_tick(hc_brx *r, double x);
 /* Es/N0 from the decisions, dB (0 without carrier) */
 double hc_brx_snr(const hc_brx *r);
@@ -351,6 +356,7 @@ typedef struct {
     int     ld_at_ms;      /* > 0: LD 255 then */
     int     drop_at_ms;    /* > 0: every carrier off then */
     int     rev_backlog;   /* > 0: asks for the forward channel above this backlog, octets */
+    int     rev_hold_ms;   /* the time it holds back before it asks (0: 2000) */
     int     force_rate_code, force_rate_at_ms, force_kind;   /* force_kind 0x20 or 0x30 */
     int     level_dbm0;    /* transmit level (0: -12) */
     /* for the later tasks */
@@ -360,6 +366,21 @@ typedef struct {
                               each on its own, sent at its time once no LN of ours is outstanding */
     int     ignore_lna;    /* the first N LNAs to our own LNs are not acted on (as if lost):
                               no reversal, no rate change follows (Task 21's rev_lost) */
+    int     lna_splice;    /* mnppeer's lna_splice: its LNA run on after the LT it cuts */
+    int     no_lna_rate;   /* mnppeer's no_lna_rate: our 0x2R/0x3R carried out with no LNA, each time */
+    int     rx_hold_ms;    /* > 0: its forward receiver's bits reach its MNP this much later, and those
+                              still held when the receiver leaves data mode (a training in data) are
+                              lost: a decoder pipeline longer than our trellis's (its MNP side alone: a
+                              switch by marks is not modelled with it), as a Courier
+                              V.Everything's (hst-facts `Rate changes`, [REC] 2026-12-05: our LNA to
+                              its 0x24 lost 20 ms before our training, three times of three) */
+    int     quiet_take_ms; /* > 0, with ignore_lna: an LNA to its own 0x1R so ignored leaves it wanting
+                              the forward channel; holding back, it takes it (as at that LNA: its back
+                              channel stops, the gap, its training) once the line from us has been
+                              quiet (our forward carrier and our back channel both off) this long, as
+                              a Courier V.Everything did on the bench (hst-facts `Reversal`, [REC]
+                              2026-12-05: it missed our LNA, kept asking, and trained 50 ms after our
+                              forward carrier stopped with no back channel of ours) */
     int     ignore_ln;     /* the first N LNs from the answerer are not acted on (its LNA still goes) */
     int     ld_hold_ms;    /* carrier held this long after the LD has gone (0: 1000: BinModem's ATH holds
                               the line 1000 ms for its LD to get out, hst-facts `Cleardown` [BM]) */
@@ -384,6 +405,15 @@ typedef struct {
                               ms at 150 baud (`Back channel`) */
     int     courier_train; /* its forward trainings the recorded one (hc_ftx_courier: AB 72, CD 8,
                               TRN 192, the scrambler carried on; `Training`) */
+    int     rev_on_3r_ms;  /* > 0: holding back, the LNA to an 0x3R of its own that comes from this ms
+                              on is taken as the grant of a reversal: its back transmitter stops, 200 ms,
+                              its training at the code it last sent forward at (4 before any), as a
+                              Courier V.Everything did on the bench (hst-facts `Reversal`, [REC]
+                              2026-12-04: its LN 0x36, our LNA, its training at 9600 150 ms on) */
+    int     rev_on_3r_ln;  /* > 0, with rev_on_3r_ms: at that LNA it also sends LN 0x1R (R its training's
+                              code) and keeps its back channel on this many ms, for it (the next bench
+                              call, [REC]: its 0x14 75 ms after our LNA to its 0x36, both N(SA) 5) */
+    int     rev_gap_ms;    /* its gap from the LNA to its training at a reversal (0: 200) */
     /* HST started by a V.42 XID (0.8.0; the recording report, [REC]; sim/hstxid) */
     int     xid_start;     /* no tone stage: from init (its V.22bis carrier's stop) in HC_XWAIT, its
                               forward receiver listening at code 4 (AB from 20 ms on), its back
@@ -439,7 +469,13 @@ typedef struct {
     int      lnas_ignored, lns_ignored;
     int      ld_sent;      /* LD asked; its carrier stop pending */
     long     ld_off;
+    long     bstop_at;     /* ms its back transmitter stops (rev_on_3r_ln), -1 none */
     long     rx_bits;      /* bits given to MNP */
+    int      want_fwd;     /* quiet_take_ms: the 0x1R whose LNA it ignored, -1 none */
+    uint8_t  hq[2048];     /* rx_hold_ms: the bits held, a ring */
+    int      hq_h, hq_n, hq_st;   /* ... its head, count; the receiver's state at the last sample */
+    double   rxp;          /* quiet_take_ms: the line's power from us, smoothed */
+    int      quiet;        /* ... ms it has been under -30 dBm0 */
 } hstcall_t;
 
 void    hstcall_init(hstcall_t *c, const hstcall_cfg *cfg);

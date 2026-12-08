@@ -440,6 +440,77 @@ is the type. From the firmware's receive path 8FBB:1892 and frame builders at
   item 1). [PUB]
 - An LR is always in the standard layout, even after optimisation; a decoder
   in streamlined mode recognises an LR by its second octet 0x01 (BF §5). [FW]
+- A Courier V.Everything on the bench (2026-12-04, HST through the XID,
+  `test/fixtures/courier-hst-rev.raw.xz` and the whole call) sent two more
+  short forms on the back channel, with good FCS: an LT of one octet,
+  `N(S)<<4 | 9, octet` (`19 0D` at 16.151 s, `29 7E`, `59 7E`, `89 7E`), each
+  but the last sent again 0.1 to 1.3 s later as `04 N(S) octet` with the same
+  N(S) and octet; and an LT with an LA, `08 N(S) N(R) N(k) octets` (`08 08 17
+  08 7E` ten times, 3.6 s apart: the N(S) and octet of its `89 7E`, N(R) our
+  last LT 0x17, N(k) 8). Unacknowledged, its N(S) 8 was never sent any other
+  way, so everything it sent after it was stuck. [REC]
+- It also sent `03 N(R) N(k)` (`03 00 08` at 19.958 s, `03 12 08`), each with
+  the N(R) and N(k) of an LA it sent 0.14 or 0.64 s around it; what it asks
+  is not known. [REC]
+- Ours: on HST, connected, the caller's layout streamlined (no streamlined
+  type is 8 or ends in 9): a 2-octet frame whose first octet ends in 9 is an
+  LT of one octet, its N(S) the one nearest V(R) with those 4 high bits; a
+  frame `08` of 5 octets or more is an LA (N(R), N(k)) and then an LT (N(S),
+  the rest). `03` stays an unknown frame (counted, not acted on). [OURS]
+- What `03` asks (bench, 2026-12-05, six calls on 183e45e, 5a751bb and
+  e388491, both directions; each of our LTs lined up with its LAs): it comes
+  straight after an LA with the same N(R) and N(k), and its N(R) is the
+  last LT it took before one it lost (30 of 40 named the LT before a lost
+  one; the rest fall where our decode of the call has gaps). It never
+  repeated an LA for each LT out of sequence after the lost one, and
+  acknowledged a bad frame with nothing, so without acting on the `03` we
+  went back only at its next LA with that N(R) (its idle LA, ~1.9 s on)
+  or at T401: 1.5 to 3 s a loss. Our LTs it lost first (not behind another
+  loss): 13 to 41 a call, 12 to 23 % of our LTs, mostly 66-octet ones on
+  the forward channel at 9600, each costing the rest of the window
+  (go-back, nothing kept out of sequence); of our LTs sent again, 0 to 2 a call had been acknowledged
+  before. Its LTs to us, on the same line: 1 sent again in 126. [REC]
+- Rates on the bench, our LTs to it (a2eceec call 3, we holding forward):
+  at 9600 some 40 % not taken (losses and the window behind them), at
+  12000 and 14400, which it asked for itself (0x35, 0x36), some 80 %. Its
+  LTs to us at 14400 on the same line: clean. [REC]
+- Its start-of-call run (bench, 13 calls on 685bd63, 7f5e84c and e743171
+  with ATI6; 6 of them, and 15 of 33 older captures since 12-04): right
+  after its first LT (pppd chat's CR, `19 0D`, then `04 01 0D`) and our LA
+  `05 01 08`, it sends on the back channel `04 B0 74`, `04 B1 0D`, ... to
+  `04 00 74`, the octet `0D` at every N(S) ending in 1, `74` at the rest,
+  some carrying `08 N(S) N(R) N(k)` with its LAs for our LTs (taken: they
+  advance). Always N(S) 0xB0 to 0x00, 81 frames, 9.3 to 9.5 s, then `08 01
+  ...` (its real LT 1 again) and an LN 0x14; its data starts at N(S) 2
+  after the reversal, PPP some 10 s late. Each is out of sequence to us
+  (V(R) 2): LA `05 01 08` to each within 0.06 s, on the forward channel it
+  was taking our LTs from; it went on regardless. ATI6 counts all 81 as
+  sent again: its "Blocks resent" less the 81 is 1 to 66 in those calls,
+  12 to 47 in the rest (e743171: 105 - 81 = 24, against 27 in the call
+  without it). What starts it (our splash text, the timing up to it and
+  the level all seen both ways) is not known. [REC]
+- Our LAs on the back channel while it holds forward (e743171 call 2):
+  one per 0.107 s, N(k) 8 always, none held for a reversal; an LA due
+  while our own LT is on the back channel waits for its end (a 66-octet
+  LT 1.2 s at 450), and its window of 8 (0.46 s at 12000) stands for the
+  rest, some 1.1 s each time, with nothing sent again after. [REC]
+- Its 0x24 (a2eceec calls 3 and 4, 3 of 3): our LNA, 20 ms of ones, our
+  training at 9600; it asked again with the same N(SA) (it never had the
+  LNA) and took none of our LTs after. Ours from then: HST_REV_DRAIN_MS
+  100 ms, as the reversal's hold (`test_answer_hst` `rc_lna_hold`). [REC,
+  OURS]
+- Our 0x2R/0x3R, it holding forward (every call since 5a751bb where it
+  held forward; 072280f calls 1, 2, 3, 5, 6): no LNA ever. Our 0x35 went
+  twice, then our 0x25 (the supersede); it retrained at R for it, and
+  again at each repeat of that LN, every T401 (some 11 s), to the call's
+  end (call 6: its trainings at 101.69, 113.15, 136.16, 159.10 s, each
+  some 50 ms before we decoded our repeat). [REC]
+- Ours from then: the holder's training for our 0x2R/0x3R, the change
+  done, acknowledges it (`v42/mnp.c` `mnp_hst_poll`; `test_answer_hst`
+  `retrain_no_lna`). [OURS]
+- Ours from then: `03 N(R) N(k)` is an LA and the go-back it asks, at once
+  (`v42/mnp.c` `usr_short`, counted in `rx_rej`; `test_ec_hst` `rej_03`,
+  sim/mnppeer `rej_03`). [OURS]
 - BinModem's standard layouts of LA, LN, LNA and LD follow MNP's published
   parameter form, not the Courier (BF §5). [BM]
 - We send streamlined layouts when HST is agreed and both LRs carry a non-zero
@@ -642,14 +713,29 @@ As responder (we answer), from Annex A.7.1 (PS §3.1):
   sent again every T401 until its LNA, each delivered once, up to N400 tries;
   types 1 destructive and expedited break, 2 non-destructive expedited, 3
   non-destructive non-expedited (A.6.7, A.7.4; PS §3.1). [PUB]
+- A Courier V.Everything holding forward (32c9f41 call 2, 2026-12-08):
+  our LNs `06 01 14`, `06 02 14`, `06 03 14` were granted; then `06 04 35`
+  (twice) and `06 05 25`, neither acknowledged, the 0x25 carried out (its
+  training); then `06 06 15` ten times, 11 to 12 s apart over 104 s:
+  neither acknowledged nor acted on, while its LAs took our LTs. Its own
+  LNs after a 0x24 of its go with the same N(SA) (`03 24` then `03 35`,
+  `04 24` then `04 35`; a2eceec call 3), and it carried out our 0x26 each
+  time we sent it with the same N(SA) (072280f). Read together: it keeps
+  its V(RA) on a 0x2R/0x3R, and takes a 0x1R only at that V(RA). [REC]
 - Ours, on HST holding the back channel: a new 0x2R/0x3R of the pump
-  supersedes ours still waiting for its LNA, V(SA) moving on without it,
+  supersedes ours still waiting for its LNA. V(SA) stays where it is
+  until the far end has acknowledged a 0x2R/0x3R of ours (a Courier never
+  does, above); after that, Annex A's way: it moves on without the LNA
   only when the far end has it (the holder's training for it was seen, or
   it has gone twice: sent once only, it goes again at once, ahead of the
   new request). If the far end did not have it, our N(SA) is left one
   ahead of the far V(RA): the far end acknowledges every later LN, a 0x1R
-  too, and acts on none, for the rest of the call (spec "MNP endpoint";
-  Task 22b review I1). [OURS]
+  too, and acts on none, for the rest of the call. The other way round: a
+  far end that steps V(RA) the Annex A way and loses every LNA it sends
+  (a bad forward channel) takes our next LN for a repeat, acknowledged and
+  not acted on, until one of its LNAs gets through (spec "MNP endpoint";
+  Task 22b review I1; `mnp.c` `hst_attention`, `rate_lna`; `test_answer_hst`
+  `retrain_no_lna_rev`). [OURS]
 - Outside HST, LN types 1 to 3 map to `v90m_ec_send_break` and
   `v90m_ec_get_break`; on HST the octet carries the attention codes (spec
   "Frames, data transfer"). [OURS]
@@ -789,7 +875,82 @@ As responder (we answer), from Annex A.7.1 (PS §3.1):
   stops the forward carrier and starts the back transmitter (preamble) and the
   forward receiver; the requester, on the LNA, stops the back transmitter at
   once, waits 200 ms, then sends the forward training at R, long or short
-  (spec "Channel reversal"). [OURS]
+  (spec "Channel reversal"). [OURS] Amended 2026-12-04: the holder's 20 ms
+  is now `HST_REV_HOLD_MS`, 100 ms (below).
+- A Courier V.Everything as requester, on the bench (2026-12-04, HST through
+  the XID, at 14400 / 450; `test/fixtures/courier-hst-rev.raw.xz`): its LN
+  `06 03 14` at 30.198 s; our LNA `07 03` went out, and our forward carrier
+  stopped about 30 ms after that LNA's closing flag (20 ms of flags, 20
+  symbols of ones). It never took that LNA: the same LN every 2.5 s, its back
+  channel on throughout, no forward training in our 3 s of listening; nine
+  times in 40 s, each ending in our retrain, and the link died. Its two
+  earlier LNs (0x35, 0x36), whose LNAs our carrier went on after, were taken:
+  its next LN came with the next N(SA). [REC]
+- Our own forward receiver (`hst_frx`, the same recording's transmit) gives
+  that LNA's last octet about 37 ms after it is on the line, 10 ms after our
+  carrier had stopped. A receiver that drops what its decoder holds when the
+  carrier goes loses it. [REC]
+- Ours from then: the holder sends `HST_REV_HOLD_MS` (100 ms) of the
+  endpoint's flags after the granting LNA's closing flag, then the cut and
+  `HST_REV_TAIL`. Reason: the Courier's receive delay is not known; 100 ms is
+  well over our own receiver's 37 ms, near BinModem's holder (120 ms [BM]),
+  and under our requester's 200 ms gap and BinModem's 400 [BM], so a
+  requester's training is not met by our carrier. A rate change by training
+  (0x2R) keeps its 20 ms: the carrier does not stop there. [OURS]
+- The same Courier, second bench call (2026-12-04, build e2a9140, HST
+  through the XID, `hst-e2a9140-rec-2026-12-04.cap`): with the forward
+  channel at 9600 and ours, it sent the LN `06 07 04` (attention 0x04) at
+  55.800 s. Our LNA `07 07` went out at 55.852 s and we kept the forward
+  channel. The Courier then stopped its back channel (our back receiver
+  lost it at 56.303 s) and trained forward (AB from 56.001 s, in data at
+  9600). Both ends sent forward until the call ended 5 s later. Before
+  that it had asked for the forward channel with 0x14 twice in the same
+  call (`06 03 14`, `06 06 14`). [REC]
+- Ours from then: on HST, 0x0R is a reversal, as 0x1R: granted holding
+  forward, a violation holding back (`v42/mnp.c` `hst_attn`;
+  `test_ec_hst` `attn_0r`). The patent calls the reversal LN "a type 4 LN"
+  (P1:416), which this does not settle. [OURS]
+- The same Courier, third bench call (2026-12-04, build 46f00c2, HST
+  through the XID, 14400 / 450, `hst-46f00c2-rec-2026-12-04.cap`): holding
+  the back channel, our forward channel at 12000, it sent the LN `06 05 36`
+  (attention 0x36) at 35.443 s; our LNA `07 05` went out at 35.494 s and we
+  switched to 14400 by marks. It then stopped its back channel (its last
+  frame ended 35.676 s) and trained forward: AB from 35.644 s, a TRN of 25
+  symbols, its LTs `04 0C` to `04 0E` at 9600 from 35.941 s (9600 the rate
+  of its one earlier forward run, from its 0x14 at 25.639 s). Both ends sent
+  forward until its LD (`02 03`, reason 3) at 37.311 s. Its 0x35 at 32.697
+  s and its 0x35 and 0x36 at 18.652 s and 20.526 s, granted the same way,
+  were upshifts: no training of its own followed. [REC]
+- Ours from then: holding forward, after an 0x3R we grant and carry out by
+  marks, the forward receiver listens `HST_TAKE_MS` (1 s) for the far
+  end's own training, at the code it last sent forward at, else
+  `HST_TAKE_CODE` (4, 9600); while our forward transmitter is in data only
+  (no AB of ours on the line). AB and the training begun: the far end
+  holds forward, and we switch to the back channel as at a reversal
+  (`modem/ans_hst.c` `take_rx`; `test_answer_hst` `courier_take`). At the
+  training's start, not at its data: in the simulation (our echo 15 dB
+  down) our carrier on its training kept the receiver out of data at 9600.
+  A false start costs `HST_REV_BOUND_MS` and a retrain. [OURS]
+- The same Courier, fourth bench call (2026-12-04, build a7a9368, 9600 /
+  450, `hst-a7a9368-rec-2026-12-04.cap`): holding back, our forward channel
+  at 12000, its LN `06 05 36` ended at 34.677 s and, straight after it, its
+  LN `06 05 14` (the same N(SA)) at 34.803 s. Our LNAs `07 05` went out at
+  34.728 s and 34.854 s. It trained forward from 34.877 s (AB 88 symbols,
+  TRN 43), 150 ms after the first LNA and 23 ms after the second, inside
+  our `HST_REV_HOLD_MS`; its back channel ended about 34.91 s. Our
+  forward carrier stopped and our back channel ran from about 34.8 s to
+  37.8 s with no frame on it. Its LTs `08 09`, `04 0A` to `04 10` (pppd's
+  ConfReq id 2, new N(S)) came at 9600 from 35.858 s, its LA `05 24 08` at
+  37.646 s, then `04 09` and `08 0A` again from 39.52 s. We took the forward
+  channel back with a training at 37.95 s, both ends forward to the
+  recording's end (39.7 s); no LD in it. [REC]
+- Ours from then: the watch also runs from a reversal's grant until our
+  switch, at the grant's R, and the switch keeps a training it has heard
+  (AB or on) instead of starting the receiver again after it (`test_answer_hst`
+  `courier_take_ln`). Before, the grant ended the 0x36's watch and the
+  switch, 100 ms on, restarted the receiver after the Courier's AB: it
+  never reached data, and `HST_REV_BOUND_MS` (3 s) took the forward
+  channel back. [OURS]
 - BinModem's: the holder waits until its encoder and queue are empty plus 120
   ms; the requester waits 400 ms (BF §4). [BM]
 - Our endpoint sends an LA as its first frame on its new channel once the
@@ -799,6 +960,46 @@ As responder (we answer), from Annex A.7.1 (PS §3.1):
   unacknowledged octets would ask for a needless reversal before its T401
   (Task 21). sim/hstcall does the same only with `la_after_rev` set (off by
   default: nothing says a Courier does). [OURS]
+- That LA needs an opening flag of its own. On the bench (2026-12-04, build
+  183e45e, `hst-183e45e-fwdfail-2026-12-04.cap`, we held forward at 9600)
+  our switch to the forward channel came twice while our back channel sent
+  flags; our training's ones ended that flag, and the epoch's LA went out
+  straight after them (`05 27 08` at 53.09 s, `05 39 08` at 65.82 s: ones,
+  then `0`, then the LA and its closing flag). The Courier never had it,
+  and in those two epochs it sent no LA for our LTs on its back channel
+  (in the two whose LA it had, it did within 1 s of starting that
+  channel); from 65.7 s it acknowledged nothing and asked for the forward
+  channel (`06 07 04`) every 2.5 s, our LNAs (`07 07`) not acted on, to
+  the call's end. [REC]
+- Ours from then: the pump sets the mailbox's `tx_break` while it puts
+  ones in place of the endpoint's bits or switches channel, and the
+  endpoint, clearing it, sends a flag before its next frame (`test_answer_hst`
+  `flag_after_ones`). [OURS]
+- A missed LNA (bench, 2026-12-05, build 5a751bb,
+  `hst-5a751bb-call3-fwd-2026-12-05.cap`, we held forward at 9600): the
+  Courier's LN `06 04 04` at 27.13 s, our LNA `07 04` at 27.18 s, framed
+  like the ones it took (and as fast, 51 ms after its LN); its back channel
+  did not stop (in the reversals it took, it stopped within 80 ms of our
+  LNA, with our carrier). It asked again every 2.5 s to the end, took none
+  of our later LNAs nor delivered our later LTs. Our LD then left the line
+  silent (our carrier off, no back channel) and it trained forward 50 ms
+  after our carrier stopped, and held it 13 s. The same happened on
+  183e45e from 67.99 s (`06 07 04`). [REC]
+- Ours from then: after a grant our back transmitter waits for the far
+  end's training before its preamble (`test_answer_hst` `rev_quiet`).
+  [OURS]
+- An LNA run on after a cut LT (bench, 2026-12-05, build e388491,
+  `hst-e388491-call1-fwd-2026-12-05.cap`): the Courier holding forward,
+  its LTs 246 octets (the XID's N401) back to back, our LN `06 05 14` at
+  64.6 s. It cut its LT 7F after 182 octets and sent `07 05` and that
+  LNA's own FCS (`E2 15`) straight after, no flag or abort between, then
+  the closing flag, and stopped its carrier 8 ms later, as after every
+  LNA of its. [REC]
+- Ours from then: on HST our HDLC receiver takes such a tail (a bad-FCS
+  frame ending in `07 N` with a good FCS over those 4 octets) as the LNA
+  (`v42hdlc_rx_t.tail_id`; `test_hdlc` on the recorded bits). [OURS]
+- Its 0x0R requests on e388491: 16 of 16 across three calls were followed
+  by its forward training within 1 s of our LNA. [REC]
 - At the holder's switch our back receivers' held bits are given, and a back
   receiver losing a lock gives its held bits but for the faded symbols', so
   a frame sent just before a far carrier stop arrives whole (Task 21). [OURS]
@@ -872,6 +1073,27 @@ As responder (we answer), from Annex A.7.1 (PS §3.1):
   [PUB]
 - 3 failed retrains within 10 s at the lowest agreed rate end the call
   `V90M_END_RETRAIN_FAILED` (spec "end codes"). [OURS]
+
+## Level
+
+- A USR Courier V.Everything on the bench (685bd63, our answerer on the
+  HT802, light load: a ping every 2 to 3 s), by our transmit level (v90d
+  `tx_level`: rms 15770 x 10^(dBm0/20)) [REC] 2026-12-08:
+
+  | Our level | Result |
+  |---|---|
+  | -6 dBm0 | failed: the Courier took none of our blocks, 47 retrains |
+  | -12 dBm0 (the port's default then) | 25 to 35 % of its blocks resent; our LTs lost mostly while it sent on its back channel (50 to 90 % of those, 0 to 5 % of the rest); one call of four never got PPP up |
+  | -18 dBm0 | clean: our I frames 137 (5 again) and 147 (1 again), its BLER 5, round trip 2.8 to 3.0 s, PPP up first time |
+  | -24 dBm0 | worse again: 17 of 163 of ours again, 143 of its 411 resent |
+
+  Recordings `hst-685bd63-{tx6-call1,tx18-call1,tx18-call2,tx24-call1}`.
+- Ours from 0.9.0: every HST signal (both channels: trainings, marks,
+  data, cleardown) 6 dB under the configured level, half its RMS
+  (`ans_hst.c` `hst_level`); `V90M_OPT_HST_FULL_LEVEL` keeps it at the
+  configured level. The V.22bis start-up of the XID path, before the
+  switch, and every other modulation are unchanged (`test_answer_hst_xid`
+  `xid_level`). [OURS]
 
 ## Cleardown
 

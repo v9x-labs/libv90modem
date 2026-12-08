@@ -428,6 +428,34 @@ typedef enum {
  * heard in the usual 650 ms ends V90M_END_NO_COMMON as before.
  * Calling: ignored. */
 #define V90M_OPT_NO_V8          0x8000u
+/* Not a modulation (EXPERIMENTAL, added in 0.9.0): an option bit, in
+ * .options only. Answering HST: our forward channel (what we send when we
+ * hold it) up to 14400 bit/s, as before 0.9.0. Without it, from 0.9.0, at
+ * most 9600 from the first rate change on: one a far end asks above it
+ * (0x3R by marks) is acknowledged and left at 9600 (from above, a switch by
+ * marks to 9600), a retrain (0x2R) above it is at 9600, and our reversal
+ * request asks for 9600. The retrain after MNP's LRs is still at the best
+ * rate agreed, which the far end's receiver expects (the XID start opens
+ * at 9600 and has none). What the far end sends forward is not held by it
+ * (max_up_bps holds that), nor are the rates agreed in the LRs
+ * (max_down_bps, which holds both). Why: a USR Courier V.Everything lost some 80 % of our LTs at
+ * 12000 and 14400 on the bench (15 to 40 % at 9600) while asking to go up,
+ * where its own forward channel at 12000 and 14400 reached us with none
+ * lost (docs/history/hst-facts.md, [REC] 2026-12-05..08). max_down_bps
+ * still holds it lower. Calling: ignored. */
+#define V90M_OPT_HST_FWD_FULL   0x4000u
+/* Not a modulation (added in 0.9.0): an option bit, in .options only.
+ * Answering HST: every HST signal of ours (both channels: trainings,
+ * marks, data, cleardown) at tx_level, as before 0.9.0. Without it, from
+ * 0.9.0, at half that RMS (6 dB under); the V.22bis start-up of an HST
+ * reached through the V.42 XID (V90M_OPT_HST_XID) stays at tx_level, as do
+ * the answer tone and every other modulation. Why: a USR Courier
+ * V.Everything on the bench lost 25 to 35 % of our frames at -12 dBm0
+ * (tx_level 3961) and took none at -6 dBm0; at -18 dBm0 it lost 1 to 3 %
+ * and PPP came up first time; at -24 dBm0 10 % again
+ * (docs/history/hst-facts.md `Level`, [REC] 2026-12-08). Calling:
+ * ignored. */
+#define V90M_OPT_HST_FULL_LEVEL 0x0800u
 
 /* the modulation of a connection (v90m_state.modulation) */
 typedef enum {

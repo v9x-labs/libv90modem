@@ -434,6 +434,65 @@ static void test_resync(void)
     CHECK_EQ_I(r.bad_fcs + r.runts + r.aborts + r.too_long + r.misaligned, 0);
 }
 
+/* A Courier V.Everything's LNA spliced onto the LT it cut (hst-facts
+ * `Reversal`, [REC] 2026-12-05, hst-e388491-call1 at 64.5 s, our forward
+ * receiver's bits): its LT 7F, 182 octets of it, then at once, no flag or
+ * abort between, the LNA 07 05 with its FCS, then the closing flag */
+static const char usr_lna_cut_hex[] =
+    "7e04dfc2c8c8e408c2e4e0c20000be0304002701040004000000e001102800010d005b01"
+    "300004000000e001080027013300840004000000e001200000000018d002270133004000"
+    "040000445002208da491f5d0dcd4c0d488858de5e4d8c8d0d8ccdce084c98c998d8dcdd4"
+    "8489e5c8cc98e52cb885b595f5989591bdc98531d0e5c195f59095cdadd1bdc129c0c9bd"
+    "d1bd8dbdb1f5e05452fa0a29020818c0290702f81e6161ac000434000e00b08f229d221d"
+    "e0bdc7eea040bcc20f";
+#define USR_LNA_CUT_BITS 1509
+
+/* with tail_id 0x07 the receiver takes that LNA (counted among the frames
+ * taken resynced); with tail_id 0 the whole is a bad FCS, as before; and
+ * random bad frames with 07 in place give a false tail about 2^-16 of the time */
+static void test_tail(void)
+{
+    v42hdlc_rx_t r;
+    int k, i, ev, got;
+    for (k = 0; k < 2; k++) {
+        v42hdlc_rx_init(&r);
+        r.tail_id = k ? 0x07 : 0;
+        got = 0;
+        for (i = 0; i < USR_LNA_CUT_BITS; i++) {
+            unsigned o = 0; int d;
+            for (d = 0; d < 2; d++) {
+                char c = usr_lna_cut_hex[2 * (i / 8) + d];
+                o = o * 16 + (unsigned)(c <= '9' ? c - '0' : c - 'a' + 10);
+            }
+            ev = v42hdlc_rx_bit(&r, (int)(o >> (i % 8)) & 1);
+            if (ev > 0) { got = ev; CHECK(k == 1 && ev == 2 && r.buf[0] == 0x07 && r.buf[1] == 0x05); }
+            if (ev < 0) CHECK(k == 0 && ev == V42HDLC_RX_BAD_FCS);
+        }
+        printf("  a Courier's LNA after the LT it cut, tail_id 0x%02X: %s\n", k ? 0x07 : 0, got ? "taken" : "dropped (bad FCS)");
+        CHECK_EQ_I(got, k ? 2 : 0);
+        CHECK_EQ_I(r.bad_fcs, k ? 0 : 1);
+        CHECK_EQ_I((int)r.resynced, k);
+    }
+    {
+        long trials, taken = 0;
+        uint8_t f[64];
+        v42hdlc_tx_t t;
+        for (trials = 0; trials < 20000; trials++) {
+            int len = 8 + (int)(rnd() % 50);
+            for (i = 0; i < len; i++) f[i] = (uint8_t)(rnd() >> 5);
+            f[len - 2] = 0x07;                          /* the worst case: the id 4 from the end with the FCS */
+            v42hdlc_tx_init(&t);
+            v42hdlc_tx_frame(&t, f, len, 0);
+            t.buf[len] ^= 0x5A;                         /* its FCS broken */
+            v42hdlc_rx_init(&r);
+            r.tail_id = 0x07;
+            while (v42hdlc_tx_busy(&t)) if (v42hdlc_rx_bit(&r, v42hdlc_tx_bit(&t)) > 0) taken++;
+        }
+        printf("  random bad frames, 07 four octets from the end: %ld of %ld taken\n", taken, trials);
+        CHECK(taken * 65536 <= 4 * trials + 65536);
+    }
+}
+
 /* random bit noise must never produce a crash or an oversized frame */
 static void test_noise(void)
 {
@@ -459,6 +518,7 @@ int main(void)
     test_loopback();
     test_errors();
     test_resync();
+    test_tail();
     test_noise();
     T_REPORT("test_hdlc");
 }

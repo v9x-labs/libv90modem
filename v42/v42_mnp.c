@@ -237,6 +237,7 @@ static void xid_commit(v42ec_t *e, hst_link_t *L, int by)
     e->hdlc_tx_on = 1;
     v42hdlc_rx_init(&e->hrx);
     v42hdlc_rx_set_fcs(&e->hrx, V42HDLC_FCS16);
+    e->hrx.tail_id = 0x07;                  /* the Courier's LNA run on after an LT it cut */
 }
 
 static void xid_decline(v42ec_t *e, hst_link_t *L)

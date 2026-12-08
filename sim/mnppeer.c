@@ -421,9 +421,18 @@ static void next_frame(mnppeer_t *p)
         int ready = lt_ready(p), half = p->k / 2 > 0 ? p->k / 2 : 1;
         int la = !p->brk_wait
               && (p->la_now
-                  || (p->unacked > 0 && (!ready || p->unacked >= half))      /* A.7.3.3 e, f */
+                  || (p->unacked > 0 && ((!ready && !p->cfg.rej_03) || p->unacked >= half))   /* A.7.3.3 e, f;
+                                                                                               rej_03: k/2 only */
                   || (p->adv_credit == 0 && credit_now(p) > 0));            /* credit back */
-        if (la) { send_la(p, p->framing); return; }
+        if (p->rej_due == 2 && p->layout == MNPP_LAYOUT_STREAM) {
+            /* `03 N(R) N(k)`, straight after its LA (rej_03) */
+            p->rej_due = 0;
+            p->tx_rej++;
+            b[0] = 3; b[1] = (uint8_t)(p->vr - 1); b[2] = (uint8_t)credit_now(p);
+            put_frame(p, b, 3, p->framing);
+            return;
+        }
+        if (la) { send_la(p, p->framing); if (p->rej_due == 1) p->rej_due = 2; return; }
         if (ready) send_lt(p);
     }
 }
@@ -451,6 +460,19 @@ int mnppeer_tx_bit(mnppeer_t *p)
             return bit;
         case 2:                                     /* body and FCS */
             if (p->tx_ones == 5) { p->tx_ones = 0; return 0; }
+            if (p->cfg.lna_splice && p->lna_due && p->layout == MNPP_LAYOUT_STREAM && p->line_bit == 0
+                && p->line_i >= 2 && p->line_i + 4 < p->line_n && (p->line[0] == T_LT || p->line[0] == 0x08)) {
+                /* the LT cut here, the LNA run on after it */
+                uint8_t a[2];
+                uint16_t c;
+                a[0] = T_LNA; a[1] = p->lna_nr;
+                c = (uint16_t)(crc_x25(0xFFFFu, a, 2) ^ 0xFFFFu);
+                p->line[p->line_i] = a[0]; p->line[p->line_i + 1] = a[1];
+                p->line[p->line_i + 2] = (uint8_t)(c & 0xFFu); p->line[p->line_i + 3] = (uint8_t)(c >> 8);
+                p->line_n = p->line_i + 4;
+                p->lna_due = 0;
+                p->lna_spliced++;
+            }
             bit = (p->line[p->line_i] >> p->line_bit) & 1;
             p->tx_ones = bit ? p->tx_ones + 1 : 0;
             if (++p->line_bit == 8) {
@@ -557,7 +579,8 @@ static void bad_frame(mnppeer_t *p, int framing)
     if (!our_framing(p, framing)) return;
     p->rx_bad++;
     if (p->state != MNPP_CONNECTED && p->state != MNPP_IDLE) return;
-    if (p->phase == PH_DATA) p->la_now = 1;                 /* A.7.3.3 a */
+    if (p->phase == PH_DATA && !p->cfg.rej_03) p->la_now = 1;   /* A.7.3.3 a; rej_03: its LA
+                                                               waits for the next good LT */
     else if (p->phase == PH_O_LR) {                          /* A.7.1.2 b */
         if (p->est_tries < p->n400) p->est_t = -1;
     } else if (p->phase == PH_R_LR) {                        /* A.7.1.3 */
@@ -718,6 +741,13 @@ static void on_lt(mnppeer_t *p, uint8_t ns, const uint8_t *info, int len)
         if (p->k == 1) p->la_now = 1;
     } else if (ns == (uint8_t)(p->vr - 1) && !p->dup_seen) {
         p->dup_seen = 1;                                         /* A.7.3.2.2 */
+    } else if (p->cfg.rej_03 && p->hst && (uint8_t)(ns - p->vr) < 128) {
+        /* a gap: one LA and its 03 for this V(R), the rest dropped unanswered */
+        if (p->rej_vr != p->vr + 1) {
+            p->la_now = 1;
+            p->rej_due = 1;
+            p->rej_vr = p->vr + 1;
+        }
     } else {
         p->la_now = 1;
     }
@@ -850,6 +880,7 @@ static void on_frame_annex(mnppeer_t *p, const uint8_t *b, int n, int framing)
         if (type == T_LA) {
             nr = form == MNPP_LAYOUT_STD ? b[4] : b[2];
             nk = form == MNPP_LAYOUT_STD ? b[7] : b[3];
+            p->rx_la++;
             if (p->phase == PH_R_LR) { link_up(p, nk); p->last_nr = nr; return; }
             on_la(p, nr, nk);
         } else {
@@ -863,7 +894,19 @@ static void on_frame_annex(mnppeer_t *p, const uint8_t *b, int n, int framing)
         if (li != 7 || n != 8 || b[2] != 1 || b[3] != 1 || b[5] != 2 || b[6] != 1) { bad_frame(p, framing); return; }
         if (p->phase != PH_DATA) return;
         if (p->ln_dropped < p->cfg.drop_ln) { p->ln_dropped++; return; }   /* lost (drop_ln) */
-        if (b[4] == p->vra) {                            /* A.7.4.3 */
+        if (p->cfg.no_lna_rate && p->hst && ((b[7] >> 4) == 2 || (b[7] >> 4) == 3)) {
+            if (p->lnr_n < MNPP_LNQ) p->lnr[p->lnr_n++] = b[7];
+            return;                                      /* no LNA, V(RA) as it is */
+        }
+        if (p->cfg.no_lna_rate && p->hst && b[4] != p->vra && b[4] != (uint8_t)(p->vra - 1))
+            return;                                      /* ahead of V(RA): nothing at all */
+        if (p->hst && b[4] == (uint8_t)(p->vra - 1) && b[7] != p->ln_last && p->lnr_n < MNPP_LNQ
+            && ((b[7] >> 4) == 2 || (b[7] >> 4) == 3)) {
+            /* HST: the last N(SA) with another rate change is a new one
+             * (a sender that keeps V(SA) without our LNA); V(RA) stays */
+            p->lnr[p->lnr_n++] = b[7];
+            p->ln_last = b[7];
+        } else if (b[4] == p->vra) {                     /* A.7.4.3 */
             if (p->lnr_n == MNPP_LNQ) {
                 /* no room: neither taken nor acknowledged; the sender's
                  * T401 brings it again (A.7.4.7) */
@@ -871,6 +914,7 @@ static void on_frame_annex(mnppeer_t *p, const uint8_t *b, int n, int framing)
                 return;
             }
             p->lnr[p->lnr_n++] = b[7];
+            p->ln_last = b[7];
             p->vra++;
             /* Table 5, destructive; but during our own destructive break
              * (Table 4: data held and discarded "until receive
@@ -1090,6 +1134,7 @@ void mnppeer_init(mnppeer_t *p, const mnp_peer_cfg *c)
     }
     p->ln_code = -1;
     p->vsa = p->vra = 1;
+    p->ln_last = -1;
     p->last_layout_rx = -1;
     p->last_nr = -1;
     p->rng = p->cfg.seed ? p->cfg.seed : 0x2545F491u;

@@ -826,7 +826,16 @@ enum { HST_XS_NONE = 0, HST_XS_CUT, HST_XS_GAP, HST_XS_WAIT };
                                          (48 symbols, V.17's segment 4) before the first data
                                          bit: the far receiver enters data on them [OURS] */
 
-#define HST_REV_DRAIN_MS   20         /* holder: our granting LNA drained, then this, then the switch [OURS] */
+#define HST_REV_DRAIN_MS  100         /* a rate change by training (0x2R): our granting LNA
+                                         drained, then this of ones, then the training. A Courier
+                                         took none of three at 20 (bench 2026-12-05, a2eceec calls 3
+                                         and 4, hst-facts "Rate changes"): the training reached its
+                                         decoder before the LNA's end; the reversal's hold [OURS] */
+#define HST_REV_HOLD_MS   100         /* a reversal we grant: our LNA out, then this of the
+                                         endpoint's flags before the cut, so that the far decoder
+                                         gives the LNA before our carrier stops. A Courier took none
+                                         at 20 (bench 2026-12-04, hst-facts "Reversal") [OURS;
+                                         BinModem 120, BM] */
 #define HST_REV_TAIL       20         /* ... and from the cut this many symbols of ones (8.3 ms; V.17's
                                          turn-off under the BinModem profile): the far decoder gives the
                                          last frame's end (the Task 21 review's M3) [OURS] */
@@ -834,6 +843,21 @@ enum { HST_XS_NONE = 0, HST_XS_CUT, HST_XS_GAP, HST_XS_WAIT };
                                          [OURS; BinModem 400, BM] */
 #define HST_REV_BOUND_MS 3000         /* holder switched: no forward signal this long, the forward
                                          channel taken back [OURS] */
+#define HST_TAKE_MS      1000         /* holding forward, an 0x3R we granted carried out by marks
+                                         (or a reversal we granted, until our switch):
+                                         the forward receiver listens this long from our LNA for
+                                         the far end's own training, which, once under way, is a
+                                         reversal it took unasked (a Courier V.Everything trained
+                                         150 ms after the LNA to its 0x36; hst-facts `Reversal`,
+                                         [REC] 2026-12-04) [OURS] */
+#define HST_TAKE_CODE       4         /* ... the code listened at when the far end has never
+                                         held forward: 9600, the XID's opening rate and the
+                                         Courier's in that recording [OURS] */
+#ifndef HST_FWD_MAX_CODE
+#define HST_FWD_MAX_CODE    4         /* our forward channel at most 9600 without
+                                         ANS_OPT_HST_FWD_FULL (include/v90modem.h
+                                         V90M_OPT_HST_FWD_FULL, [REC] 2026-12-05..08) */
+#endif
 
 /* rate changes (spec "Rate changes", decision 15; Task 22b). The policy,
  * holding the back channel (we receive the forward one) [PUB, US
@@ -892,7 +916,7 @@ enum {
 /* a channel reversal in progress (spec "Channel reversal"; Task 21) */
 enum {
     HST_REV_NONE,
-    HST_REV_GRANT,                    /* holding forward: our LNA granting a 0x1R has drained; 20 ms */
+    HST_REV_GRANT,                    /* holding forward: our LNA granting a 0x1R has drained; HST_REV_HOLD_MS */
     HST_REV_LISTEN,                   /* switched to the back channel: the far end's training awaited */
     HST_REV_GAP,                      /* holding back: our 0x1R's LNA came, our back transmitter
                                          stopped; 200 ms */
@@ -951,6 +975,9 @@ typedef struct {
      * caller without V.8. (Placed in the tail: hst_t is not the union's largest
      * member, answer_t keeps its size) */
     int32_t       v8_nocommon;
+    /* the far end's reversal taken unasked (HST_TAKE_MS) */
+    int32_t       tw;                 /* holding forward: samples left of the watch, 0 none */
+    int32_t       far_code;           /* the code the far end last sent forward at, 0 never */
 } hst_t;
 
 #endif

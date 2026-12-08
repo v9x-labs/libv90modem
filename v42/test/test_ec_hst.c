@@ -5,12 +5,14 @@
  * through a delay (the back receiver's hold-back), 1 ms ticks. What is
  * checked: our 0xC0 offer and the merge; the streamlined send rule and the
  * tolerant receiver; the mailbox (agreement, the caller's LA, LD);
- * attention codes as forward holder and as requester (an LN of ours lost:
+ * attention codes as forward holder (a Courier's 0x0R: attn_0r) and as
+ * requester (an LN of ours lost:
  * attn_lost); LTs held while an
  * attention is pending; frames of an unknown id; the reversal policy; the
  * max_up cap; T401 with the back channel's latency; throughput at
  * 14400/450 and 9600/300 (figures under HST_VERBOSE). One line per case. */
 #include <stdint.h>
+#include <stdio.h>
 #include "v42.h"
 #include "hst_link.h"
 #include "../../sim/mnppeer.h"
@@ -381,6 +383,32 @@ static void attn_in(void)
            early, S.L.rev_code, held, r23, r35, E.l.mnp.violations - viol);
 }
 
+/* a Courier's 0x04 (hst-facts.md `Reversal`, [REC]): after our LNA it
+ * stopped its back channel and trained forward at 9600, as after 0x14.
+ * Holding forward, 0x0R is granted as 0x1R: the LNA, rev_lna_sent, rev_code
+ * R, no violation */
+static void attn_0r(void)
+{
+    unsigned long viol;
+    int acked;
+    hst_setup(peer_bm(0x01), 14400, 450, 127, 0x7C, 6);
+    CHECK(connect(5000) > 0);
+    data_reset();
+    run(100);
+    viol = E.l.mnp.violations;
+    watch_rev = 1;
+    acked = peer_ln(0x04, 3000);
+    CHECK(acked);
+    CHECK(rev_seen);
+    CHECK_EQ_I(rev_early, 0);
+    CHECK_EQ_I(S.L.rev_lna_sent, 1);
+    CHECK_EQ_I(S.L.rev_code, 4);
+    CHECK_EQ_I(st().attn_rx, 0x04);
+    CHECK_EQ_I(E.l.mnp.violations, viol);
+    printf("attn_0r: LN 04 holding forward: LNA %d, rev_lna_sent %d, rev_code %d, violations +%lu\n",
+           acked, S.L.rev_lna_sent, S.L.rev_code, E.l.mnp.violations - viol);
+}
+
 /* a Courier's attentions (hst-facts.md `Rate changes`, [REC]): 0x35,
  * 0x36 and 0x37 each with N(SA) 1, each carried out. Holding forward, an
  * LN with the last N(SA) but a new code is a new attention: the order and
@@ -692,7 +720,8 @@ static void unknown(void)
 }
 
 /* holding the back channel: ask for the forward one when the backlog is
- * over 64 octets and the far end has held it 2000 ms */
+ * over what the back channel drains in MNP_HST_DRAIN_MS (112 octets at
+ * 450 bit/s) and the far end has held it 2000 ms */
 static int policy_run(int octets, int ms)
 {
     uint8_t b[128];
@@ -705,6 +734,7 @@ static int policy_run(int octets, int ms)
     CHECK_EQ_I(v42ec_write(&E, b, (size_t)octets), octets);
     S.L.role = HST_ROLE_BACK;            /* the caller has taken the forward channel */
     S.L.fwd_code = 5;
+    S.L.tx_bps = 450; S.L.rx_bps = 12000; /* ours the back channel's rate now */
     S.L.epoch++;
     run(1);                              /* the tick that sees it */
     run(ms);
@@ -713,17 +743,17 @@ static int policy_run(int octets, int ms)
 
 static void reversal_policy(void)
 {
-    int a = policy_run(65, 2000), b, c, code = -1, t;
+    int a = policy_run(113, 2000), b, c, code = -1, t;
     CHECK_EQ_I(a, 0x15);
     clock_on = 1;
     for (t = 0; t < 3000 && code < 0; t++) { step(); code = mnppeer_get_ln(&P); }
     CHECK_EQ_I(code, 0x15);
-    b = policy_run(64, 3000);
+    b = policy_run(112, 3000);
     CHECK_EQ_I(b, -1);
-    c = policy_run(65, 1999);
+    c = policy_run(113, 1999);
     CHECK_EQ_I(c, -1);
-    printf("reversal_policy: 65 octets after 2000 ms: LN %02X (the peer got %02X); 64 octets after 3000 ms: %d; "
-           "65 after 1999 ms: %d\n", a, code, b, c);
+    printf("reversal_policy: 113 octets after 2000 ms: LN %02X (the peer got %02X); 112 octets after 3000 ms: %d; "
+           "113 after 1999 ms: %d\n", a, code, b, c);
 }
 
 /* max_up_bps: a reversal above cap_up_code is granted, then our 0x2R at
@@ -765,9 +795,13 @@ static void max_up(void)
  * it goes again at once, ahead of the new request: the far end gets it,
  * then the new one, in order, V(SA) and its V(RA) in step, well within
  * HST_RC_BOUND_MS (4 s) at any rate, where our T401 holding back (our
- * transmit at the back channel's rate) is 11 s and more. fb, bb: our
- * transmit rate and the far end's */
-static void lost_one(int fb, int bb, int *ok_order, long *ms, int *t401)
+ * transmit at the back channel's rate) is 11 s and more. That is for a far
+ * end that has acknowledged a 0x2R/0x3R of ours before (rate_lna, Annex
+ * A's way: annex_a 1). With none acknowledged yet (a Courier's way, which
+ * keeps V(RA) on them; annex_a 0) the lost one is dropped and the new one
+ * goes with the same N(SA): the far end gets it alone, in step. fb, bb:
+ * our transmit rate and the far end's */
+static void lost_one(int fb, int bb, int annex_a, int *ok_order, long *ms, int *t401)
 {
     int got[4], n = 0, t, c;
     long t0;
@@ -777,6 +811,7 @@ static void lost_one(int fb, int bb, int *ok_order, long *ms, int *t401)
     S.L.role = HST_ROLE_BACK;
     S.L.epoch++;
     run(100);
+    E.l.mnp.rate_lna = (uint8_t)annex_a; /* one acknowledged before, or none */
     fwd_err_ppm = 200000;                /* our LN lost */
     S.L.ln_req = 0x25;
     for (t = 0; t < 2000 && !(E.l.mnp.ln_code == 0x25 && E.l.mnp.ln_tries >= 1); t++) step();
@@ -787,14 +822,16 @@ static void lost_one(int fb, int bb, int *ok_order, long *ms, int *t401)
     CHECK_EQ_I(mnppeer_get_ln(&P), -1);  /* the far end has not got it */
     S.L.ln_req = 0x24;                   /* the pump asks again, no training seen */
     t0 = now;
-    for (t = 0; t < 12000 && n < 2; t++) {
+    for (t = 0; t < 12000 && n < (annex_a ? 2 : 1); t++) {
         step();
         while (n < 4 && (c = mnppeer_get_ln(&P)) >= 0) got[n++] = c;
     }
     *ms = now - t0;
     *t401 = E.l.mnp.t401_ms;
     run(1000);
-    *ok_order = n == 2 && got[0] == 0x25 && got[1] == 0x24 && E.l.mnp.vsa == P.vra && E.l.mnp.ln_code == -1;
+    while (n < 4 && (c = mnppeer_get_ln(&P)) >= 0) got[n++] = c;
+    *ok_order = (annex_a ? n == 2 && got[0] == 0x25 && got[1] == 0x24 : n == 1 && got[0] == 0x24)
+                && E.l.mnp.vsa == P.vra && E.l.mnp.ln_code == -1;
     CHECK(*ok_order);
     CHECK(*ms < 4000);
 }
@@ -802,9 +839,12 @@ static void lost_one(int fb, int bb, int *ok_order, long *ms, int *t401)
 static void attn_lost(void)
 {
     static const int fb[3] = { 14400, 450, 300 }, bb[3] = { 450, 9600, 9600 };
-    int ok[3], t401[3], k, t, c, n2 = 0, got2 = -1;
-    long ms[3];
-    for (k = 0; k < 3; k++) lost_one(fb[k], bb[k], &ok[k], &ms[k], &t401[k]);
+    int ok[3], t401[3], k, t, c, n2 = 0, got2 = -1, okc[3], t401c[3];
+    long ms[3], msc[3];
+    for (k = 0; k < 3; k++) lost_one(fb[k], bb[k], 0, &okc[k], &msc[k], &t401c[k]);
+    printf("attn_lost: none of ours acknowledged before: our LN 25 lost, then the pump's 24 alone, V(SA) in step: "
+           "%d %d %d\n", okc[0], okc[1], okc[2]);
+    for (k = 0; k < 3; k++) lost_one(fb[k], bb[k], 1, &ok[k], &ms[k], &t401[k]);
     /* the training seen (ln_acted): the next request supersedes at once */
     S.L.epoch++;
     S.L.ln_req = 0x23;
@@ -842,6 +882,7 @@ static void attn_stale(void)
     S.L.role = HST_ROLE_BACK;
     S.L.epoch++;
     run(100);
+    E.l.mnp.rate_lna = 1;                /* Annex A's way: one of ours acknowledged before */
     S.L.ln_acted = 1;                    /* stale, from an earlier change */
     mnppeer_send_ln(&P, 0x36);           /* above the cap: our 0x24 */
     for (t = 0; t < 3000 && E.l.mnp.ln_code != 0x24; t++) step();
@@ -907,6 +948,46 @@ static void t401(void)
     printf("t401: 14400/450 %d ms, 9600/450 %d ms, 450/9600 %d ms, 9600/300 %d ms\n", a, b, c, d);
 }
 
+/* rej_03 (the bench, 2026-12-05: hst-facts `MNP frames`, [REC]): a
+ * Courier that loses one of our LTs follows its LA with `03 N(R) N(k)`,
+ * N(R) the last LT it took. Taken as the go-back it asks, our LTs go again
+ * from N(R) + 1 at once, not a T401 or a repeated LA later; the peer
+ * (mnppeer rej_03) at 9600/450 with forward bit errors at 300 per million
+ * (a Courier lost some 18 % of our 66-octet LTs on the bench). Checked:
+ * every 03 met by our going back within 400 ms of its first bit (its
+ * 3 octets at 450 bit/s, the back channel's hold, our LT in hand), the
+ * data intact; the octets delivered and LTs sent again over the 30 s
+ * printed (before: some 2.1 s a loss, 4032 octets, 80 sent again) */
+static void rej_03(void)
+{
+    mnp_peer_cfg pc = peer_bm(0x01);
+    long t0, gaps = 0, sum = 0, worst = 0, last_rej = -1;
+    int rej = 0, waiting = 0;
+    unsigned long retx = 0, g0;
+    pc.rej_03 = 1; pc.idle_la_ms = 1850;
+    hst_setup(pc, 9600, 450, 127, 0x7C, 6);
+    CHECK(connect(8000) > 0);
+    data_reset();
+    fwd_err_ppm = 300;
+    t0 = now;
+    g0 = up_got;
+    while (now - t0 < 30000) {
+        step(); data_step(up_made + 512, 0);
+        if (P.tx_rej != rej) { rej = P.tx_rej; last_rej = now; waiting = 1; retx = E.l.mnp.tx_retx; }
+        if (waiting && E.l.mnp.tx_retx != retx) {
+            long g = now - last_rej;
+            waiting = 0; gaps++; sum += g; if (g > worst) worst = g;
+        }
+    }
+    CHECK_EQ_I(up_bad, 0);
+    CHECK(rej >= 5);
+    CHECK(gaps >= rej - 1);
+    CHECK(worst <= 400);
+    printf("rej_03: the peer's 03 frames %d; our going back after them %ld, %ld ms on average, %ld at worst; "
+           "%lu octets in 30 s, LTs sent again %lu\n", rej, gaps, gaps ? sum / gaps : -1L, worst,
+           up_got - g0, E.l.mnp.tx_retx);
+}
+
 /* throughput, our LTs at the forward rate, the caller's LAs on the back
  * channel with its hold-back: the share of the line's rate delivered, and
  * LTs sent again per LT lost */
@@ -970,6 +1051,7 @@ int main(void)
     streamlined_rule();
     mailbox();
     attn_in();
+    attn_0r();
     attn_same_nsa();
     attn_same_code();
     attn_out();
@@ -980,6 +1062,7 @@ int main(void)
     max_up();
     attn_lost();
     attn_stale();
+    rej_03();
     far_ld();
     t401();
     throughput();
