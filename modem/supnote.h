@@ -76,8 +76,10 @@ enum {
     SUPR_V92_FRAMES,        /* the decoder's frames flagged two seconds running: a step down */
     /* (0.9.0, #61) V.90's and V.92's analogue receiver's slip watch (v90arx_slip_watch), when it runs */
     SUPR_V90A_SLIP,         /* a sample dropped or repeated: the symbols numbered again (repair) */
-    /* (0.9.0, #51) HST's forward ceiling (V90M_OPT_HST_ADAPT; suphst.c suphst_fwd) */
+    /* (0.9.0, #51) HST's forward ceiling and level (V90M_OPT_HST_ADAPT; suphst.c suphst_fwd, suphst_lvl) */
     SUPR_HST_CAP,           /* holding forward: the ceiling lifted to 14400 or put back at 9600 */
+    SUPR_HST_QUIETER,       /* our level a step quieter (V90M_OPT_HST_ADAPT; suphst.c suphst_lvl) */
+    SUPR_HST_LOUDER,        /* ... a step louder */
     SUPR_COUNT
 };
 

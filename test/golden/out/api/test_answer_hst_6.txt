@@ -180,12 +180,5 @@ courier_cap: as courier, our forward channel at most 9600
   its 0x34 our one switch by marks, 14400 to 9600; at 9600 after it, its three LNs taken: pass
   its reversal: our receiver in data on it at 14400 (RATES rx 14400): pass
   the data both ways intact: pass
-courier_lift: as courier_cap with V90M_OPT_HST_ADAPT, no reversal; its 0x36 again at 52 s
-  our switches by marks 2: 6 to 4, 4 to 6; the lift's decision at 45000..52000 ms (of 1); our highest code in data after the first 6
-  retrains 1, reversals 0; LNs ours 0, last 0x00, the caller's last 0x36, violations 0; data 36000 to the caller, 2048 to us, 0 wrong
-  its 0x34 to 9600; its first 0x36 leaves us there: pass
-  30 s on, none sent again: the ceiling lifted, one decision (hst_cap, rate_up, 14400): pass
-  its second 0x36: by marks to 14400 (RATES tx 14400): pass
-  the data both ways intact: pass
-v90m_get_status against the getters: 2341 moments, 0 off
-test_answer_hst: 826 checks, 0 failures
+v90m_get_status against the getters: 2256 moments, 0 off
+test_answer_hst: 814 checks, 0 failures

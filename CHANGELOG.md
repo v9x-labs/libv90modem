@@ -540,7 +540,7 @@ docs/api.md, "The training watch".
 - API: rule `noisy_training` (appended). `build/bearer-trial -o 64`
   turns it on at both ends. `v90m_mem_size()` unchanged (narrowed ints).
 
-### Added, answering: HST's forward ceiling (the link supervisor's stage 6)
+### Added, answering: HST's forward ceiling and level (the link supervisor's stage 6)
 
 `V90M_OPT_HST_ADAPT` (new, 0x0080 in `v90m_cfg.options`; off by
 default; #51). Holding HST's forward channel, our ceiling follows how
@@ -553,11 +553,26 @@ minutes. Each is a decision record: new rule `V90M_RULE_HST_CAP`
 (`hst_cap`), new cause `V90M_CAUSE_TX_AGAIN` (`tx_again`) for the fall,
 `rx_bps_to` the ceiling. `V90M_OPT_HST_FWD_FULL` still wins. The counts
 reach the modem through the HST mailbox (`hst_link_t.tx_lt`, `tx_retx`,
-new), no host report needed. Off, every call is as before; see api.md
-"HST's forward ceiling". Simulation and own answerer only: `test_suphst`
-`ceiling` (the windows, the thresholds, the hold), `test_answer_hst`
+new), no host report needed. Our level follows the same share while we
+hold forward, unless `V90M_OPT_HST_FULL_LEVEL`: from 6 dB under the
+configured one, 3 to 9 dB under in 3 dB steps, a window of 20 s (and 20
+LTs sent) with 2 % or more resends trying a step (back when the step
+made it worse, the other way at a bound; one that did not help doubles
+the next window, up to 320 s), carried by our short training
+at the rate in force; new rules `V90M_RULE_HST_QUIETER` (`hst_quieter`)
+and `V90M_RULE_HST_LOUDER` (`hst_louder`), action repair, cause
+`tx_again`. Off, every call is as before; see api.md
+"HST's forward ceiling and level". Simulation and own answerer only:
+`test_suphst` `ceiling` (the windows, the thresholds, the hold) and
+`level` (the steps, back when worse, the bounds, the longer windows),
+`test_answer_hst`
 `courier_lift` (case 59: a Courier-like caller's 0x36 left at 9600, the
-lift 30 s on, its next 0x36 by marks to 14400, the data intact).
+lift 30 s on, its next 0x36 by marks to 14400, the data intact), and
+`courier_level` (case 60: a caller that loses every 10th of our LTs, sim
+`hstcall_cfg.lose_all` and `mnppeer_cfg.rx_lose_every`, new: a step
+quieter to 9 dB under, then back at the bound, each by our short
+training; the data intact). Whether a Courier V.Everything takes our
+level steps well is not yet known.
 
 ### Changed, answering: HST under the supervisor (the link supervisor's stage 6)
 

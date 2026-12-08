@@ -330,7 +330,7 @@ static void api_call(unsigned mods, v90m_conn conn, const char *name, int db)
 
 /* the rules' names through the API, once: the supervisor's last, then
  * (stage 3, #26) the echo search's, then (#58) V.32's slip watch's, then
- * (#61) V.90's; (#51) HST's forward ceiling's, the last of them; its
+ * (#61) V.90's; (#51) HST's forward ceiling's and level's, the last of them; their
  * cause's name */
 static void api_rule_names(void)
 {
@@ -346,7 +346,9 @@ static void api_rule_names(void)
     CHECK(strcmp(v90m_rule_name(V90M_RULE_V92_FRAMES), "v92_frames") == 0);
     CHECK(strcmp(v90m_rule_name(V90M_RULE_V90A_SLIP), "v90a_slip") == 0);
     CHECK(strcmp(v90m_rule_name(V90M_RULE_HST_CAP), "hst_cap") == 0);
-    CHECK(strcmp(v90m_rule_name((v90m_rule)(V90M_RULE_HST_CAP + 1)), "?") == 0);
+    CHECK(strcmp(v90m_rule_name(V90M_RULE_HST_QUIETER), "hst_quieter") == 0);
+    CHECK(strcmp(v90m_rule_name(V90M_RULE_HST_LOUDER), "hst_louder") == 0);
+    CHECK(strcmp(v90m_rule_name((v90m_rule)(V90M_RULE_HST_LOUDER + 1)), "?") == 0);
     CHECK(strcmp(v90m_cause_name(V90M_CAUSE_TX_AGAIN), "tx_again") == 0);
 }
 

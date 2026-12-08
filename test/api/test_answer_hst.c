@@ -226,6 +226,7 @@
 #include "v90modem_priv.h"
 #include "test.h"
 #include "hst.h"
+#include "suphst.h"
 #include "pcmenc.h"
 #include "statuscheck.h"
 #include "v90_pcm.h"
@@ -3020,6 +3021,63 @@ static void courier_lift(void)
     bound("the data both ways intact", C.bad == 0 && O.bad == 0 && C.r == O.to_send && O.r == C.to_send && O.end_ms < 0);
 }
 
+/* courier_level (#51): V90M_OPT_HST_ADAPT at 9600 at most (max_down_bps:
+ * the ceiling has nothing to do), the caller losing every 10th of our LTs
+ * (lose_all). A bad window (9 % of those sent were resends): our level a
+ * step quieter, 9 dB under the configured one (a decision, hst_quieter,
+ * repair, cause tx_again), carried by our short training at the rate in
+ * force (counted ours); the forward transmitter's gain 91/128 of what it
+ * was. The next bad window, no better, at the bound: back to 6 dB under
+ * (hst_louder). The data both ways intact */
+#define G9_OK (g6 > 0 && g9 > 0 && (long)g9 * 1000 / g6 >= 700 && (long)g9 * 1000 / g6 <= 720)   /* 91/128 */
+static void courier_level(void)
+{
+    hstcall_cfg hc;
+    our_cfg oc = hst_ours();
+    v90m_decision d;
+    v90m_restarts rs;
+    long q_ms = -1, l_ms = -1;
+    int nrec = 0, other = 0;
+    int32_t g6 = 0, g9 = 0;
+    hc_defaults(&hc);
+    hc.bpre_syms = 17; hc.courier_train = !HST_LONG_V17;
+    hc.lose_all = 10;
+    oc.opts = V90M_OPT_HST_ADAPT;
+    oc.max_down = 9600;                                  /* the level alone: no rate above the ceiling */
+    printf("courier_level: V90M_OPT_HST_ADAPT at 9600 at most; the caller loses every 10th of our LTs\n");
+    our_init(&O, &oc);
+    line_init(0, 3917u);
+    cal_init_hst(&hc, 1024, 4000, 3917u);
+    rv_init();
+    run_start();
+    while (now_ms < 120000L && (!data_done() || l_ms < 0)) {
+        const hst_t *h;
+        run_ms(now_ms + 1, NULL);
+        while (v90m_get_decision(O.m, &d, sizeof d) > 0) {
+            nrec++;
+            if (d.rule == V90M_RULE_HST_QUIETER && d.action == V90M_ACT_REPAIR && d.cause == V90M_CAUSE_TX_AGAIN && q_ms < 0)
+                q_ms = now_ms;
+            else if (d.rule == V90M_RULE_HST_LOUDER && d.action == V90M_ACT_REPAIR && q_ms >= 0 && l_ms < 0) l_ms = now_ms;
+            else other++;
+        }
+        h = &ans()->u.hst;
+        if (q_ms < 0) g6 = h->ftx.tx.gain;
+        else if (l_ms < 0 && h->lv_db == 9 && h->lvl == suphst_level_db(ans()->cfg.level, 9)) g9 = h->ftx.tx.gain;
+    }
+    v90m_get_restarts(O.m, &rs);
+    printf("  a step quieter %s, then louder %s (of %d decisions, %d else); the gain at 9 dB under %s; retrains ours %u,"
+           " the far end's %u\n", q_ms >= 20000 ? "at 20 s or later" : "?", l_ms > q_ms ? "after it" : "?", nrec, other,
+           G9_OK ? "right" : "wrong",
+           rs.retrain_ours, rs.retrain_far);
+    rc_data_line();
+    if (verbose) printf("  (quieter at %ld ms, louder at %ld ms)\n", q_ms, l_ms);
+    bound("a bad window: a step quieter (hst_quieter, repair, tx_again), our gain that of 9 dB under", q_ms >= 20000 && G9_OK);
+    bound("as bad again, at the bound: a step louder (hst_louder)", l_ms > q_ms);
+    bound("each carried by our short training (retrains ours, the far end's none)", rs.retrain_ours >= 3 && rs.retrain_far == 0);
+    bound("the data both ways intact", C.bad == 0 && O.bad == 0 && C.r == O.to_send && O.r == C.to_send && O.end_ms < 0);
+}
+#undef G9_OK
+
 /* courier_take (the bench, 2026-12-04, hst-facts `Reversal`, [REC]): the
  * Courier as in `courier`, holding back, our forward channel at 14400. Its
  * 0x35 is a plain upshift's LN: carried out by marks, nothing else (no
@@ -3189,7 +3247,7 @@ static void courier_take_ln(void)
     courier_take_run(450, 480, 3911u);
 }
 
-#define NCASES 59
+#define NCASES 60
 /* The program is built as several (make: api_test_answer_hst_<k>, from
  * this file with -DHST_PART=k), so that none runs much over 30 s on
  * x86-64 (the whole set took 187 s; the final review's m7). With no case
@@ -3224,8 +3282,8 @@ static int in_part(int c)
     case 2: return c == RATES_45;
     case 3: return c == RATES_6;
     case 4: return (c >= 2 && c <= 11) || c == 41 || c == 42;
-    case 5: return (c >= 12 && c <= 24) || c == 40 || c == 58;
-    case 6: return (c >= 25 && c <= 39) || c == 43 || c == 44 || c == 45 || c == 46 || c == 47 || c == 48 || c == 49 || c == 56 || c == 57 || c == 59;
+    case 5: return (c >= 12 && c <= 24) || c == 40 || c == 58 || c == 59 || c == 60;
+    case 6: return (c >= 25 && c <= 39) || c == 43 || c == 44 || c == 45 || c == 46 || c == 47 || c == 48 || c == 49 || c == 56 || c == 57;
     default: return 1;
     }
 }
@@ -3396,6 +3454,7 @@ static void run_case(int c)
     case 57: courier_cap(); break;
     case 58: rev_ping(); break;
     case 59: courier_lift(); break;
+    case 60: courier_level(); break;
     default: break;
     }
 }
@@ -3404,7 +3463,7 @@ int main(int argc, char **argv)
 {
     /* the whole set's order; the BinModem profile's (its own, below) */
     static const int order[] = { RATES_23, RATES_45, RATES_6, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
-                                 18, 40, 58, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 33, 35, 38, 36, 37, 39, 43, 44, 45, 46, 47, 48, 49, 56, 57, 59, 41, 42 };
+                                 18, 40, 58, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 33, 35, 38, 36, 37, 39, 43, 44, 45, 46, 47, 48, 49, 56, 57, 59, 60, 41, 42 };
     static const int order_bm[] = { RATES_23, RATES_45, RATES_6, 12, 33, 34, 19, 23 };
     int only;
     size_t i;

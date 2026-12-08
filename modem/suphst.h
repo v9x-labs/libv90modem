@@ -49,4 +49,15 @@ int     suphst_back(hst_t *h, int st, int d);
 #define SUPHST_FALL 2
 int     suphst_fwd(hst_t *h);
 
+/* (#51, V90M_OPT_HST_ADAPT) our level db dB under the configured level
+ * (3, 6 or 9; 6 is suphst_level's) */
+int     suphst_level_db(int level, int db);
+/* ... holding forward (ans_hst.c level_watch), each sample of a
+ * connected call with no change under way, when hst_t.lv: our level
+ * from the share of our LTs sent again (hst.h HST_LV_*). 0 nothing;
+ * SUPHST_QUIETER or SUPHST_LOUDER hst_t.lv_db moved a step */
+#define SUPHST_QUIETER 1
+#define SUPHST_LOUDER  2
+int     suphst_lvl(hst_t *h);
+
 #endif

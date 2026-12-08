@@ -1182,6 +1182,8 @@ static void every_ms(hstcall_t *c)
         return;
     }
     if (c->phase == HC_TONE) return;
+    if (c->cfg.lose_all > 0)              /* (#51) our LTs lost */
+        m->cfg.rx_lose_every = c->role == HC_ROLE_BACK ? c->cfg.lose_all : 0;
     if (c->phase == HC_XWAIT) {
         /* its back channel: on its timer, or on hearing our AB */
         if ((c->cfg.xid_gap_ms >= 0 && c->ms >= c->cfg.xid_gap_ms)

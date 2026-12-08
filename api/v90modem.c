@@ -1652,8 +1652,8 @@ typedef char dec_check_rules[(int)V90M_RULE_RESYNC == SUPR_RESYNC && (int)V90M_R
                               && (int)V90M_RULE_NOISY_TRAINING == SUPR_NOISY_TRAINING
                               && (int)V90M_RULE_V92_OFF == SUPR_V92_OFF && (int)V90M_RULE_V92_FRAMES == SUPR_V92_FRAMES
                               && (int)V90M_RULE_V90A_SLIP == SUPR_V90A_SLIP
-                              && (int)V90M_RULE_HST_CAP == SUPR_HST_CAP
-                              && SUPR_HST_CAP + 1 == SUPR_COUNT ? 1 : -1];
+                              && (int)V90M_RULE_HST_CAP == SUPR_HST_CAP && (int)V90M_RULE_HST_LOUDER == SUPR_HST_LOUDER
+                              && SUPR_HST_LOUDER + 1 == SUPR_COUNT ? 1 : -1];
 
 const char *v90m_rule_name(v90m_rule rule)
 {
@@ -1668,7 +1668,8 @@ const char *v90m_rule_name(v90m_rule rule)
         "hst_ask",
         "sup_dead", "sup_lost", "sup_slip", "sup_hole", "sup_step", "sup_long", "sup_unknown", "sup_noise", "sup_room",
         "echo_wait", "echo_b1_wait", "echo_moved", "echo_b1_resume", "echo_tx_slip", "echo_reneg",
-        "v32_slip", "noisy_training", "v92_off", "v92_mild", "v92_frames", "v90a_slip", "hst_cap" };
+        "v32_slip", "noisy_training", "v92_off", "v92_mild", "v92_frames", "v90a_slip", "hst_cap", "hst_quieter",
+        "hst_louder" };
     typedef char rows[sizeof names / sizeof names[0] == SUPR_COUNT ? 1 : -1];
     (void)sizeof(rows);
     return (unsigned)rule < sizeof names / sizeof names[0] ? names[rule] : "?";

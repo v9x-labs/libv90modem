@@ -139,5 +139,19 @@ fallback: holding back at 12000, the line at 15 dB SNR: down to 7200, and stayin
   no loop: at most HST_RC_FAILS retrains a rate (a Courier carries out each), none and no LN in the last 15 s: pass
   retrains 10, reversals 1; LNs ours 3, last 0x23, the caller's last 0x15, violations 0; data 2048 to the caller, 11648 to us, 0 wrong
   the data intact: pass
-v90m_get_status against the getters: 596 moments, 0 off
-test_answer_hst: 274 checks, 0 failures
+courier_lift: as courier_cap with V90M_OPT_HST_ADAPT, no reversal; its 0x36 again at 52 s
+  our switches by marks 2: 6 to 4, 4 to 6; the lift's decision at 45000..52000 ms (of 1); our highest code in data after the first 6
+  retrains 1, reversals 0; LNs ours 0, last 0x00, the caller's last 0x36, violations 0; data 36000 to the caller, 2048 to us, 0 wrong
+  its 0x34 to 9600; its first 0x36 leaves us there: pass
+  30 s on, none sent again: the ceiling lifted, one decision (hst_cap, rate_up, 14400): pass
+  its second 0x36: by marks to 14400 (RATES tx 14400): pass
+  the data both ways intact: pass
+courier_level: V90M_OPT_HST_ADAPT at 9600 at most; the caller loses every 10th of our LTs
+  a step quieter at 20 s or later, then louder after it (of 2 decisions, 0 else); the gain at 9 dB under right; retrains ours 3, the far end's 0
+  retrains 3, reversals 0; LNs ours 0, last 0x00, the caller's last 0x00, violations 0; data 4000 to the caller, 1024 to us, 0 wrong
+  a bad window: a step quieter (hst_quieter, repair, tx_again), our gain that of 9 dB under: pass
+  as bad again, at the bound: a step louder (hst_louder): pass
+  each carried by our short training (retrains ours, the far end's none): pass
+  the data both ways intact: pass
+v90m_get_status against the getters: 738 moments, 0 off
+test_answer_hst: 295 checks, 0 failures

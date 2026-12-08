@@ -32,4 +32,11 @@ ceiling: above 9600, 11 % again over 10 s puts it back
 ceiling: 8.3 % does not; 20 sent at the least
 ceiling: after a fall, no lift for the hold
 ceiling: the hold doubles to 16 min, halves on a good window above
-suphst: 97 checks, 0 failures
+level: 3, 6, 9 dB under
+level: from 6 dB under; clean windows leave it
+level: 4.8 % again, a step quieter at 20 s
+level: worse after it, back; better, on the same way; clean, kept
+level: at a bound, the other way
+level: no better each time, the window doubles to 320 s; clean, 20 s again
+level: under 20 LTs the window goes on; a change begins it again
+suphst: 132 checks, 0 failures

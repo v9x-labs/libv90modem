@@ -284,6 +284,8 @@ typedef struct {
  * a negative level is taken as 0).
  * Silent until hst_btx_preamble. */
 void    hst_btx_init(hst_btx_t *t, int bps, int level, v32_getbit_fn getbit, void *user);
+/* (0.9.0, #51) both lanes' level from the next sample, as hst_btx_init's */
+void    hst_btx_set_level(hst_btx_t *t, int level);
 /* HST_BTX_PRE_MS of scrambled ones, phase and scrambler from 0, then the
  * bits of getbit; the first symbol comes with the next tick */
 void    hst_btx_preamble(hst_btx_t *t);
@@ -432,6 +434,8 @@ typedef struct {
 /* level = RMS of the line signal (16-bit sample units); getbit gives the
  * data. Silent until hst_ftx_train. */
 void    hst_ftx_init(hst_ftx_t *t, int level, v32_getbit_fn getbit, void *user);
+/* (0.9.0, #51) the level from the next sample, as hst_ftx_init's */
+void    hst_ftx_set_level(hst_ftx_t *t, int level);
 /* from the next symbol: the Courier's training (HST_CR_*) at `code`: AB
  * (A B A B ... from A), CD (C D ... from C), A C C B, TRN, then data. The
  * GPC scrambler is not reset: each AB, CD and A C C B symbol's dibit (A 00,
@@ -915,6 +919,29 @@ enum { HST_XS_NONE = 0, HST_XS_CUT, HST_XS_GAP, HST_XS_WAIT };
 #define HST_AD_FALL_PCT        10
 #define HST_AD_HOLD_MS      60000
 #define HST_AD_HOLD_MAX_MS 960000
+/* (0.9.0, #51) with ANS_OPT_HST_ADAPT and not ANS_OPT_HST_FULL_LEVEL
+ * (suphst.c suphst_lvl): our level, holding forward, between
+ * HST_LV_MIN_DB and HST_LV_MAX_DB under the configured one in
+ * HST_LV_STEP_DB steps, from HST_LV_START_DB (the level without the
+ * option). Each window of
+ * HST_LV_MS and HST_LV_LTS LTs sent (a rate change or a reversal begins a
+ * new one) with HST_LV_BAD_PM per mille or more of ours sent again tries
+ * a step: the way the last went, back the other way when that step left
+ * more sent again than before it, or at a bound. A step that did not
+ * help doubles the next window, up to HST_LV_MAX_MS, so that a line no
+ * level cures is not trained again every 20 s; one that helped, or a
+ * clean window, puts it back at HST_LV_MS. On the bench a Courier
+ * V.Everything took none at -6 dBm0, 25 to 35 % again at -12, 1 to 3 % at
+ * -18 and 10 % at -24 (hst-facts `Level`, [REC] 2026-12-08): no level
+ * suits every line, and the best is found, not known [OURS] */
+#define HST_LV_MS           20000
+#define HST_LV_MAX_MS      320000
+#define HST_LV_LTS             20
+#define HST_LV_BAD_PM          20
+#define HST_LV_STEP_DB          3
+#define HST_LV_MIN_DB           3
+#define HST_LV_MAX_DB           9
+#define HST_LV_START_DB         6
 /* the final review's m2: holding back, the policy's request waits for the
  * endpoint to take it (link.ln_req) while another LN of ours is out (our
  * 0x1R, which no request of the pump's supersedes, mnp_hst_poll), and
@@ -948,9 +975,9 @@ enum {
 
 typedef struct {
     hst_link_t    link;               /* the mailbox: zeroed at ANS_HST_WAIT, never again in the call */
-    int32_t       ad;                 /* (#51) the forward ceiling's rule on (ANS_OPT_HST_ADAPT, not
-                                         _FWD_FULL): near the top, where each sample's test of it is
-                                         cheap (cost) */
+    int32_t       ad, lv;             /* (#51) the forward ceiling's rule on (ANS_OPT_HST_ADAPT, not
+                                         _FWD_FULL), the level's (not _FULL_LEVEL): near the top,
+                                         where each sample's test of them is cheap (cost) */
     hst_det_t     det;                /* ANS_HST_WAIT's detector; its receivers are the back channel's */
     hst_btx_t     btx;                /* holding the back channel (a reversal, Task 21) */
     hst_ftx_t     ftx;                /* the forward transmitter */
@@ -1012,6 +1039,16 @@ typedef struct {
     uint32_t      ad_epoch;           /* link.epoch then: a change begins a new one */
     int32_t       ad_hold;            /* samples before a lift may come */
     int32_t       ad_hold_len;        /* the next fall's hold, samples */
+    /* (0.9.0, #51) our level (ANS_OPT_HST_ADAPT; suphst.c suphst_lvl; lv, on: at the top) */
+    int32_t       lv_db;              /* dB under the configured level now */
+    int32_t       lv_dir;             /* +1 the last step quieter, -1 louder */
+    int32_t       lv_moved;           /* the window now judged follows a step */
+    int32_t       lv_prev;            /* per mille sent again in the last window judged, -1 none */
+    int32_t       lv_t;               /* samples in the window, -1 none begun */
+    int32_t       lv_len;             /* the window's samples: HST_LV_MS, doubled after each step
+                                         that did not help, to HST_LV_MAX_MS */
+    uint32_t      lv_lt, lv_retx, lv_epoch;   /* its start, as ad_* */
+    int32_t       lvl;                /* our level now (hst_ftx, hst_btx), 0: suphst_level's */
 } hst_t;
 
 #endif

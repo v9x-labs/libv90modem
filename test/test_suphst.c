@@ -25,7 +25,13 @@
  *                  again; above 9600, 10 s and 20 sent at 10 % or more
  *                  put it back, 8.3 % does not; no lift for the hold,
  *                  which doubles to 16 min and halves on a good window
- *                  above */
+ *                  above
+ *   level          (V90M_OPT_HST_ADAPT) from 6 dB under, a
+ *                  bad window (2 % or more resends of 20 s and 20 sent)
+ *                  steps 3 dB, back when worse than before the step, the
+ *                  other way at 3 or 9 dB; a clean one keeps it; a step
+ *                  that did not help doubles the next window to 320 s,
+ *                  a clean one puts it back at 20 s */
 #include <stdio.h>
 #include <string.h>
 #include "test.h"
@@ -214,7 +220,7 @@ static void fbegin(const char *name, int code, int cap)
     h.link.cap_fwd_code = (uint8_t)cap;
 }
 
-/* n samples of a rule (the ceiling's), a new LT every lt_every samples and
+/* n samples of a rule (the ceiling's, the level's), a new LT every lt_every samples and
  * every again-th of them sent again too (0 none: 1 in again + 1 of those
  * sent is a resend); the first decision, its
  * sample in *at */
@@ -234,6 +240,7 @@ static int xrun(int (*rule)(hst_t *), long n, long lt_every, int again, long *at
     return dec;
 }
 static int frun(long n, long lt_every, int again, long *at) { return xrun(suphst_fwd, n, lt_every, again, at); }
+static int lrun(long n, long lt_every, int again, long *at) { return xrun(suphst_lvl, n, lt_every, again, at); }
 
 static void ceiling(void)
 {
@@ -297,6 +304,63 @@ static void ceiling(void)
     }
 }
 
+/* ---- holding forward: our level (V90M_OPT_HST_ADAPT, suphst_lvl) ---- */
+static void level(void)
+{
+    long at;
+    printf("level: 3, 6, 9 dB under\n");
+    CHECK_EQ_I(suphst_level_db(2000, 6), suphst_level(2000, 0));
+    CHECK_EQ_I(suphst_level_db(2000, 3), 1414);
+    CHECK_EQ_I(suphst_level_db(2000, 9), 710);
+
+    begin("level: from 6 dB under; clean windows leave it", 4, ALL_RATES, 6, 0);
+    h.lv = 1;
+    CHECK_EQ_I(h.lv_db, 6);
+    CHECK_EQ_I(lrun(MS(70000), 80, 0, NULL), 0);
+    CHECK_EQ_I(h.lv_db, 6);
+
+    begin("level: 4.8 % again, a step quieter at 20 s", 4, ALL_RATES, 6, 0);
+    h.lv = 1;
+    CHECK_EQ_I(lrun(MS(25000), 80, 20, &at), SUPHST_QUIETER);
+    CHECK_EQ_I(at, MS(HST_LV_MS) + 1);
+    CHECK_EQ_I(h.lv_db, 9);
+    printf("level: worse after it, back; better, on the same way; clean, kept\n");
+    CHECK_EQ_I(lrun(MS(25000), 80, 10, NULL), SUPHST_LOUDER);     /* 9.1 %: worse */
+    CHECK_EQ_I(h.lv_db, 6);
+    CHECK_EQ_I(lrun(MS(40000) + 1, 80, 33, &at), SUPHST_LOUDER); /* 2.9 %: better, still bad (40 s: the step back */
+    CHECK_EQ_I(at, MS(40000) + 1);                                  /* did not help) */
+    CHECK_EQ_I(h.lv_db, 3);
+    CHECK_EQ_I(lrun(MS(20000) + 1, 80, 0, NULL), 0);
+    CHECK_EQ_I(h.lv_db, 3);
+    printf("level: at a bound, the other way\n");
+    CHECK_EQ_I(lrun(MS(25000), 80, 20, NULL), SUPHST_QUIETER);
+    CHECK_EQ_I(h.lv_db, 6);
+    CHECK_EQ_I(lrun(MS(25000), 80, 20, NULL), SUPHST_QUIETER);    /* as bad: on, and the next window 40 s */
+    CHECK_EQ_I(h.lv_db, 9);
+    CHECK_EQ_I(lrun(MS(40000) + 1, 80, 20, NULL), SUPHST_LOUDER);   /* the bound, 40 s on; the next window 80 s */
+    CHECK_EQ_I(h.lv_db, 6);
+    CHECK_EQ_I(h.lv_len, MS(80000));
+    printf("level: no better each time, the window doubles to 320 s; clean, 20 s again\n");
+    CHECK_EQ_I(lrun(MS(80000) + 1, 80, 20, NULL), SUPHST_LOUDER);
+    CHECK_EQ_I(lrun(MS(160000) + 1, 80, 20, NULL), SUPHST_QUIETER);
+    CHECK_EQ_I(lrun(MS(320000) + 1, 80, 20, NULL), SUPHST_QUIETER);
+    CHECK_EQ_I(h.lv_len, MS(HST_LV_MAX_MS));
+    CHECK_EQ_I(lrun(MS(320000) + 1, 80, 0, NULL), 0);
+    CHECK_EQ_I(h.lv_len, MS(HST_LV_MS));
+
+    begin("level: under 20 LTs the window goes on; a change begins it again", 4, ALL_RATES, 6, 0);
+    h.lv = 1;
+    CHECK_EQ_I(lrun(MS(20000) + 1, 17000, 1, NULL), 0);            /* 20 s, 9 LTs each again: 18 sent ... */
+    CHECK_EQ_I(lrun(MS(5000), 17000, 1, &at), SUPHST_QUIETER);     /* ... judged at 20 */
+    CHECK_EQ_I(at, 17000);
+    h.link.epoch++;
+    CHECK_EQ_I(lrun(MS(15000), 80, 1, NULL), 0);
+    h.link.epoch++;
+    CHECK_EQ_I(lrun(MS(15000), 80, 1, NULL), 0);
+    suphst_role(&h);
+    CHECK_EQ_I(h.lv_t, -1);
+}
+
 int main(void)
 {
     level_cap();
@@ -307,5 +371,6 @@ int main(void)
     failed();
     role();
     ceiling();
+    level();
     T_REPORT("suphst");
 }

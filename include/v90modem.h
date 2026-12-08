@@ -599,12 +599,20 @@ typedef enum {
  * a new one. At 9600 or lower, 30 s and 50 LTs sent (new and again) with
  * under 2 % of them resends: the ceiling lifted to 14400 (a decision
  * with rule V90M_RULE_HST_CAP, action V90M_ACT_RATE_UP), so that the far
- * end's next 0x3R takes us up. Above
- * 9600, 10 s and 20 LTs sent at 10 % or more: the ceiling back at 9600
- * (action V90M_ACT_RATE_DOWN, cause V90M_CAUSE_TX_AGAIN) for the far
- * end's next request, not lifted again for 1 min, doubled at each such
- * fall up to 16 min, halved at each window above 9600 under 2 %. Off by
- * default (docs/api.md "HST's forward ceiling") */
+ * end's next 0x3R takes us up. Above 9600, 10 s and 20 LTs sent at 10 %
+ * or more: the ceiling back at 9600 (action V90M_ACT_RATE_DOWN, cause
+ * V90M_CAUSE_TX_AGAIN) for the far end's next request; not lifted again
+ * for 1 min, doubled at each such fall up to 16 min, halved at each
+ * window above 9600 under 2 %.
+ * Our level too, holding forward, unless V90M_OPT_HST_FULL_LEVEL: from 6
+ * dB under the configured one, 3 to 9 dB under in 3 dB steps; a window of
+ * 20 s and 20 LTs sent with 2 % or more of them resends tries a step (the
+ * way the last went, back when that step left more resent, the other way
+ * at a bound; a step that did not help doubles the next window, to 320
+ * s), carried by our short training at the rate in force (rule
+ * V90M_RULE_HST_QUIETER or _LOUDER, action V90M_ACT_REPAIR, cause
+ * V90M_CAUSE_TX_AGAIN). Off by default (docs/api.md "HST's forward
+ * ceiling and level") */
 #define V90M_OPT_HST_ADAPT      0x0080u
 
 /* the modulation of a connection (v90m_state.modulation) */
@@ -1101,7 +1109,7 @@ typedef enum {
                                as "ours" too) */
     V90M_CAUSE_TX_AGAIN     /* (appended, 0.9.0, #51, V90M_OPT_HST_ADAPT; decision records
                                only) the far end took too many of our frames badly: they
-                               were sent again (HST's forward ceiling) */
+                               were sent again (HST's forward ceiling and level) */
 } v90m_cause;
 typedef struct {
     unsigned   reneg_ours, reneg_far;       /* renegotiations, counted as
@@ -1551,9 +1559,11 @@ typedef enum {
     /* (appended, 0.9.0, #61) V.90's and V.92's downstream slip watch (V90M_OPT_V90_SLIP_REPAIR) */
     V90M_RULE_V90A_SLIP,        /* a sample dropped or repeated on the way: the downstream's
                                    symbols numbered again (repair) */
-    /* (appended, 0.9.0, #51) HST's forward ceiling (V90M_OPT_HST_ADAPT) */
-    V90M_RULE_HST_CAP           /* holding forward: our ceiling lifted to 14400 (rate_up) or put
+    /* (appended, 0.9.0, #51) HST's forward ceiling and level (V90M_OPT_HST_ADAPT) */
+    V90M_RULE_HST_CAP,          /* holding forward: our ceiling lifted to 14400 (rate_up) or put
                                    back at 9600 (rate_down) */
+    V90M_RULE_HST_QUIETER,      /* our HST level a step (3 dB) quieter (repair; cause tx_again) */
+    V90M_RULE_HST_LOUDER        /* ... a step louder */
 } v90m_rule;
 
 /* what the decision did (v90m_decision.action), cheapest first */

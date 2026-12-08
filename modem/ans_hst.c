@@ -172,6 +172,7 @@ static int best_code(unsigned rates)
  * (V90M_OPT_HST_FULL_LEVEL) and ANS_OPT_HST_FWD_FULL (V90M_OPT_HST_FWD_FULL) */
 static int hst_level(const answer_t *a)
 {
+    if (a->u.hst.lvl) return a->u.hst.lvl;           /* the level rule's (V90M_OPT_HST_ADAPT) */
     return suphst_level(a->cfg.level, (a->cfg.v8_opts & ANS_OPT_HST_FULL_LEVEL) != 0);
 }
 
@@ -234,6 +235,7 @@ void ans_start_hst_xid(answer_t *a)
     h->code = h->next = HST_XID_OPEN_CODE;
     h->lane = h->link.back300 ? 1 : 0;
     h->ad = (a->cfg.v8_opts & (ANS_OPT_HST_ADAPT | ANS_OPT_HST_FWD_FULL)) == ANS_OPT_HST_ADAPT;
+    h->lv = (a->cfg.v8_opts & (ANS_OPT_HST_ADAPT | ANS_OPT_HST_FULL_LEVEL)) == ANS_OPT_HST_ADAPT;
     suphst_start(h);                      /* the rules' state (suphst.c) */
     h->la_seen = 1;                       /* no post-LA retrain: the XID agreed the rates */
     h->cut = 0;
@@ -250,6 +252,7 @@ void ans_start_hst(answer_t *a, int det)
     h->code = h->next = HST_OPEN_CODE;
     h->lane = det == HST_DET_300 ? 1 : 0;
     h->ad = (a->cfg.v8_opts & (ANS_OPT_HST_ADAPT | ANS_OPT_HST_FWD_FULL)) == ANS_OPT_HST_ADAPT;
+    h->lv = (a->cfg.v8_opts & (ANS_OPT_HST_ADAPT | ANS_OPT_HST_FULL_LEVEL)) == ANS_OPT_HST_ADAPT;
     suphst_start(h);                      /* the rules' state (suphst.c) */
     h->link.offer_rates = rates_under(a->max_down);       /* decision 20 */
     cap = best_code(rates_under(a->max_up));
@@ -507,6 +510,28 @@ static void fwd_ceiling(answer_t *a)
     int d = suphst_fwd(h);
     if (d == SUPHST_LIFT) supnote(&h->note, SUPR_HST_CAP, SUPA_RATE_UP, CEV_RATE_UP, 2400 * 6);
     else if (d == SUPHST_FALL) supnote(&h->note, SUPR_HST_CAP, SUPA_RATE_DOWN, CEV_TX_AGAIN, 2400 * HST_FWD_MAX_CODE);
+}
+
+/* holding forward, connected, no reversal in progress, with
+ * V90M_OPT_HST_ADAPT: our level the supervisor's (suphst_lvl), noted (both
+ * transmitters, the back one for after a reversal). Our short training at
+ * the rate in force carries it, as a receiver that set its gain on our
+ * training would take a step in data for noise (one in simulation stopped
+ * taking our frames at all): the rule waits while a change of ours or the
+ * far end's is under way. Holding back, the rule does not run and the
+ * level stays as it is (untried there) */
+static void level_watch(answer_t *a)
+{
+    hst_t *h = &a->u.hst;
+    int d;
+    if (h->link.role != HST_ROLE_FWD || h->rc != HST_RC_NONE || a->retraining || h->link.rate_order) return;
+    d = suphst_lvl(h);
+    if (!d) return;
+    h->lvl = suphst_level_db(a->cfg.level, h->lv_db);
+    hst_ftx_set_level(&h->ftx, h->lvl);
+    hst_btx_set_level(&h->btx, h->lvl);
+    supnote(&h->note, d == SUPHST_QUIETER ? SUPR_HST_QUIETER : SUPR_HST_LOUDER, SUPA_REPAIR, CEV_TX_AGAIN, 0);
+    fwd_retrain(a, WHY_OURS);
 }
 
 /* holding forward, connected, no reversal in progress: the far end's
@@ -961,6 +986,7 @@ static int16_t tick_hst(answer_t *a, int16_t rx)
              * back channel at all (the Task 13 review), and never locks one */
             if (hst_brx_locked(&h->det.rx[0]) || hst_brx_locked(&h->det.rx[1])) h->quiet = 0;
             else if (++h->quiet > MS(HST_LOST_MS)) { ans_fail(a, ANS_END_LOST); return 0; }
+            if (h->lv && h->rev == HST_REV_NONE && h->link.agreed_rates) level_watch(a);
         } else if (h->rev == HST_REV_NONE) {
             back_watch(a);
             if (h->link.role == HST_ROLE_BACK && h->link.agreed_rates) rate_back(a);
