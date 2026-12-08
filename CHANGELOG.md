@@ -432,7 +432,10 @@ upstream (the shared V.34 receiver, with F20's mean as the one average,
 in place of voip-fixes' 1.3 s one), V.32bis either role (its policy's
 mean, and the margin from that mean, where the policy's own is from the
 error now), and the V.90 / V.92 caller's PCM downstream (its watch's
-margin). Each pump's mean is its own: V.34's covers 1024 symbols and
+margin). HST is not measured until its own stage (#51): for its SNR
+alone the measurements cost 0.37 % of its data mode (cost-hst's
+hst.fwdhold, +1.05 % over `costs.txt` with them, +0.66 % without), and
+its decision records carry none. Each pump's mean is its own: V.34's covers 1024 symbols and
 V.32bis's some 160 ms, so the step test reads a little differently by
 pump. Nothing reads it yet: the decision records (next) carry a copy,
 and stage 2's shadow supervisor will judge on it. Nothing the modem sends

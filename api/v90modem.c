@@ -465,6 +465,11 @@ static void keep_measures(v90m_t *m, int orig)
  * engine has (none for K56flex, which follows its client). Once a block,
  * not once a sample: a host's block of 80 is every 10 ms */
 #define RUNGS_V34 (SUP_RUNG_RENEG_SAME | SUP_RUNG_RATE_DOWN | SUP_RUNG_RETRAIN | SUP_RUNG_RATE_UP | SUP_RUNG_GIVE_UP)
+/* HST is not measured until its own stage (#51): its receiver gives the
+ * supervisor no more than its SNR, and the second of means over it cost
+ * 0.37 % of HST's data mode (cost-hst's hst.fwdhold). Its decision records
+ * carry the measurements as none (SUP_NA) */
+static int sup_measured(const v90m_t *m) { return ORIGINATING(m) || m->u.a.phase != ANS_HST; }
 static void sup_measure(v90m_t *m, int orig, int moving, uint32_t n)
 {
     sup_meas_t r;
@@ -656,7 +661,7 @@ static void dec_check(v90m_t *m)
 static int block_end(v90m_t *m, size_t i, size_t n, uint8_t *tx8, int16_t *tx16)
 {
     if (!m->dead) {
-        if (m->was_connected && !m->was_ended && (m->sup.due += (uint32_t)i) >= SUP_TICK) {
+        if (m->was_connected && !m->was_ended && sup_measured(m) && (m->sup.due += (uint32_t)i) >= SUP_TICK) {
             sup_measure(m, ORIGINATING(m), m->was_moving, m->sup.due);
             m->sup.due = 0;
         }
