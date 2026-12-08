@@ -55,11 +55,9 @@
 #define T_JP_MS      3000           /* Jp after our Su, Jp' after our second Su-bar */
 #define T_P4_92_MS   20000          /* 9.6.2.2.1: B1d within 20 s (+ 6 round trips) of INFO1a */
 #define T_RENEG92_MS 12000          /* the digital modem designs CPd again: several seconds */
-/* retrains, and the receiver's watch on itself in data mode (data frames: 1333 a second) */
+/* retrains, and the receiver's watch on itself in data mode (data frames: 1333 a second;
+ * its thresholds are the supervisor's rules, sup90a.c) */
 #define RT_FORGET_FRAMES 80000      /* a minute of data mode forgets a retrain */
-#define DEG_FRAMES   1333           /* 1 s with the error 3 dB over the design noise: act */
-#define COL_FRAMES   333            /* 250 ms with it 12 dB over (the receiver lost): retrain */
-#define UP_FRAMES    6667           /* 5 s 6 dB under it, after a renegotiation down: back up */
 #define AUTO_GRACE   6667           /* still degraded within 5 s of a renegotiation for the line: retrain */
 #define T_SCR_MS     2000           /* 9.6.2.1.2: SCR for no more than 2000 ms */
 

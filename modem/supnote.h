@@ -12,7 +12,8 @@
  * change in any version, the names do not */
 enum {
     SUPR_NONE = 0,
-    /* V.34's receiver, either role, and V.90's V.34 upstream (v34dx, p34d) */
+    /* V.34's receiver, either role, and V.90's V.34 upstream (the supervisor's rules for
+     * v34dx and p34d: sup34.c, sup90d.c) */
     SUPR_B1_OURS_STEP,      /* our renegotiation's B1 undecodable: a step under it */
     SUPR_B1_FAR_RETRAIN,    /* the far end's renegotiation's (or our up-step's) B1: retrain */
     SUPR_B1_FAIL,           /* a start-up's B1 undecodable: the call ends (v34dx), or the start-up again (p34d) */
@@ -30,7 +31,7 @@ enum {
     SUPR_UP_STEP,           /* the line good again: a higher rate */
     SUPR_FAR_RESTORE,       /* the far end's renegotiation after a drop of ours: the old ceiling */
     SUPR_UP_REFUSED,        /* an up-step our own measure turned down: the grace doubles */
-    /* the V.90 / V.92 caller's downstream watch (v90a) */
+    /* the V.90 / V.92 caller's downstream watch (v90a; its rules the supervisor's, sup90a.c) */
     SUPR_V90A_LEVEL,        /* degraded, the level moved 3 dB: retrain */
     SUPR_V90A_COLLAPSE,     /* collapsed: retrain */
     SUPR_V90A_REGRACE,      /* degraded again soon after an automatic change: retrain */
