@@ -286,7 +286,7 @@ static void sup_policy(sup_t *s, uint32_t n)
 
 static uint32_t age_on(uint32_t age, uint32_t n) { return age >= SUP_AGE_NONE - 1 - n ? SUP_AGE_NONE - 1 : age + n; }
 
-void sup_tick(sup_t *s, const sup_meas_t *raw, uint32_t n, unsigned gaps, unsigned slips)
+void sup_tick(sup_t *s, const sup_meas_t *raw, uint32_t n, unsigned gaps, unsigned slips, int policy)
 {
     sup_meas_t *m = &s->m;
     int16_t best = m->best_db10;
@@ -334,5 +334,11 @@ void sup_tick(sup_t *s, const sup_meas_t *raw, uint32_t n, unsigned gaps, unsign
     if (s->slip_age < 8000) m->evid |= SUP_EV_HOST_SLIP;
     m->below_best_s = (uint16_t)(s->below_n / 8000 > 0xFFFF ? 0xFFFF : s->below_n / 8000);
     m->ms = s->data_n / 8;
-    sup_policy(s, n);
+    if (policy) sup_policy(s, n);
+    else {
+        sup_pol_t *p = &s->pol;
+        sup_clock(p, n);
+        p->ep = p->ep_dec = p->ep_stop = 0;
+        p->ok_n = p->in_n = p->room_ms = 0;
+    }
 }

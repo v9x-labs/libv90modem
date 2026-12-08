@@ -990,7 +990,9 @@ before; a record of each still comes. Its purpose is to compare the two
 on real traffic and on the bearer harness before a supervisor that acts
 replaces the pumps' own rules (stages 3 to 7). It runs where the
 measurements do: not HST (stage 6, #51), and not where the modulation has
-no action it could pick (K56flex, V.22bis).
+no action it could pick (K56flex, V.22bis). Nor, from stage 3 (#26), V.34:
+its rules are the supervisor's own there (`modem/sup34.c`), their records
+`shadow` 0, and nothing is shadowed.
 
 The causes (`rule`), in the order it names them when more than one shows,
 and the action each starts at; trouble is the margin under 0 (or a
@@ -1036,7 +1038,8 @@ Not in stage 2 (deferred to its port with stage 3, #26): the echo search
 `v90m-replay` prints them as "decision N (shadow)" lines.
 `test/api/test_sup_shadow.c` drives the policy with scripted measurements
 (the ladder, the judge, the repeat, the back-offs and hold-offs, every
-cause) and checks the records through a V.34 call whose noise rises 20 dB.
+cause) and checks the records through a V.32bis call whose noise rises 30
+dB, and that a V.34 call has none.
 
 ## Control calls
 

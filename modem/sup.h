@@ -177,8 +177,10 @@ void sup_init(sup_t *s);
 /* raw: the pump's own figures now (phase, rungs, rates and what a
  * sup_from_* filled; the rest SUP_NA); n: the samples since the last tick;
  * gaps, slips: the host's report counts (v90m_line_events). Measures, then
- * runs the policy (stage 2): s->note.seq moves on when it decides */
-void sup_tick(sup_t *s, const sup_meas_t *raw, uint32_t n, unsigned gaps, unsigned slips);
+ * runs the policy (stage 2), with policy 1: s->note.seq moves on when it
+ * decides. policy 0 where the pump's rules are the supervisor's own (V.34,
+ * stage 3: sup34.c), whose decisions are not shadowed */
+void sup_tick(sup_t *s, const sup_meas_t *raw, uint32_t n, unsigned gaps, unsigned slips, int policy);
 /* raw with no figures (every one SUP_NA, none of the evidence) */
 void sup_raw_clear(sup_meas_t *m);
 /* the fillers: V.34's receiver (v34dx, p34d, x2d, k56d), V.32bis's, the
