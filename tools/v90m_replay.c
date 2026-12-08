@@ -355,7 +355,7 @@ static void hst_watch(const answer_t *a, const v90m_state *st, long i)
 }
 /* modem/answer.h's phases, each named */
 static const char *const ph[] = { "V8", "V22", "V21", "FAILED", "P2", "P3", "V90", "RETRAIN", "V34", "V32", "V32_SIL", "P3X",
-                                  "V92", "X2", "V8BIS", "K56", "K56RT", "HST_WAIT", "HST", "QC", "V23" };
+                                  "V92", "X2", "V8BIS", "K56", "K56RT", "HST_WAIT", "HST", "QC", "V23", "VFC" };
 typedef char ph_names_every_phase[sizeof ph / sizeof ph[0] == ANS_NPHASES ? 1 : -1];
 static void hst_report(const v90m_state *st)
 {

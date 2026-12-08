@@ -250,6 +250,20 @@ typedef enum {
  * v90m_negotiation, not a modulation flag; the two words are never
  * mixed.) */
 #define V90M_MOD_V32TERBO 0x1000u
+/* EXPERIMENTAL, answering only (calling: V90M_ENOTSUP), not in the
+ * defaults: V.FC, Rockwell's V.Fast Class, at 14400 bit/s (issue #43),
+ * from our own measurements of a USR Courier (vfc/README.md). A caller's
+ * 800 Hz heard under our answer tone, before any CM, starts it; any other
+ * call goes as without the flag. NOT YET USABLE with a real modem: the
+ * PN and "ROCK" ID under the answer tone, which make a V.FC caller send
+ * its 800 Hz, and the 800-baud start-up after it are not built yet (they
+ * send nothing). The 3429-baud training, sequence 2 and data mode both
+ * ways are built and tested, the receiver on recorded Courier calls too.
+ * In data mode v90m_state.modulation is V90M_CONN_VFC, tx_bps and rx_bps
+ * 14400. (0x4000 is also V90M_OPT_HST_FWD_FULL, by chance: an option of
+ * .options, not of .modulations; the two words are never mixed. 0x2000
+ * stays invalid in .modulations: V90M_OPT_DECISION_EVENTS's.) */
+#define V90M_MOD_VFC      0x4000u
 /* Bits 0-15 of .modulations are modulations (V90M_MOD_*); bits 16 and up
  * are options (V90M_OPT_*), never modulations. Since 0.8.0 the options
  * have a field of their own, v90m_cfg.options, where they are meant to go
@@ -535,8 +549,9 @@ typedef enum {
     V90M_CONN_K56FLEX,          /* (appended) K56flex: PCM downstream, V.34 upstream */
     V90M_CONN_HST,              /* (appended) HST: tx_bps the channel we send on, rx_bps the
                                    one we receive (they swap at a channel reversal) */
-    V90M_CONN_V23               /* (appended) V.23: by default tx_bps 1200 answering, rx_bps 1200
+    V90M_CONN_V23,              /* (appended) V.23: by default tx_bps 1200 answering, rx_bps 1200
                                    calling, 75 bit/s the other way (the modulation flag above) */
+    V90M_CONN_VFC               /* (appended) V.FC (V90M_MOD_VFC): 14400 bit/s both ways */
 } v90m_conn;
 
 typedef int  (*v90m_getbit_fn)(void *user);             /* next bit to send, 0 or 1 */
@@ -921,7 +936,7 @@ const char *v90m_err_name(int code);
  * not change within 0.7.x. Phases: "none", "tone", "v8", "phase2",
  * "phase3", "phase4", "train", "data". Modulations: "none", "V.21",
  * "V.22", "V.22bis", "V.90", "V.34", "V.32bis", "V.92", "Bell 103",
- * "Bell 212A", "x2", "K56flex", "HST". */
+ * "Bell 212A", "x2", "K56flex", "HST", "V.23", "V.FC". */
 const char *v90m_phase_name(v90m_phase p);
 const char *v90m_conn_name(v90m_conn c);
 

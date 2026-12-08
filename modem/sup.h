@@ -11,6 +11,7 @@
 #include "v90a.h"
 #include "../v32/v32.h"
 #include "supnote.h"
+#include "../vfc/vfc.h"
 
 #define SUP_NA         (-32768)     /* a figure the pump in force does not measure */
 #define SUP_NONE_MS    0xFFFFu      /* since_hole_ms, hole_ms: none */
@@ -190,5 +191,9 @@ void sup_raw_clear(sup_meas_t *m);
 void sup_from_v34up(sup_meas_t *m, const v34up_t *u, int sym_rate);
 void sup_from_v32(sup_meas_t *m, const v32_t *v);
 void sup_from_v90a(sup_meas_t *m, const v90a_t *a);
+/* V.FC's receiver (vfc/vfc_rx, answering), once in data mode (data):
+ * the decoded path's SNR now; V.FC has no rate change nor retrain yet, so
+ * no margin, fit or average (vfc_impl_spec.md 12) */
+void sup_from_vfc(sup_meas_t *m, const vfc_rx_t *r, int data);
 
 #endif

@@ -69,6 +69,16 @@ void vfc_rx_data_begin(vfc_rx_t *r)
     r->wh = 0; r->wn = 0; r->viol = 0;
     r->err_avg = 0; r->sig_avg = 0;
     r->frames = 0; r->shell_bad = 0; r->bits = 0;
+    r->mute = 2 + 23;
+}
+
+/* one line bit through the descrambler to the user: ones, the idle line,
+ * until the descrambler's output can be trusted */
+static void out(vfc_rx_t *r, unsigned bit)
+{
+    int b = v34_descramble(&r->scr, (int)bit);
+    if (r->mute) { r->mute--; b = 1; }
+    r->put(r->user, b);
 }
 
 /* the nearest of the 40 points to (X, Y) (Q8 lattice units): its label
@@ -115,10 +125,9 @@ static void decided(vfc_rx_t *r, unsigned lab)
         uint32_t r0 = v34_shell_unmap(r->shell, r->ring);
         if (r0 >> k) r->shell_bad++;
         for (i = 0; i < VFC_FRAME; i++) {
-            r->put(r->user, v34_descramble(&r->scr, r->lohi[i] & 1u));
-            r->put(r->user, v34_descramble(&r->scr, r->lohi[i] >> 1));
-            for (j = vfc_shell_bits(i, k); j > 0; j--, sh++)
-                r->put(r->user, v34_descramble(&r->scr, (int)((r0 >> sh) & 1u)));
+            out(r, r->lohi[i] & 1u);
+            out(r, r->lohi[i] >> 1u);
+            for (j = vfc_shell_bits(i, k); j > 0; j--, sh++) out(r, (r0 >> sh) & 1u);
         }
         r->bits += 16u + k;
         r->frames++;

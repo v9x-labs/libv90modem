@@ -1,0 +1,329 @@
+/* v90d/vfc - V.FC's answerer at 14400 bit/s (vfc_ans.h; spec 1-7). */
+#include "vfc_ans.h"
+#include "../modem/sintab.h"
+
+/* ---- STUB: the 800-baud start-up (spec 2, 3, 4) ---------------------- */
+
+void    vfc_s800_id_init(vfc_s800_t *s) { s->n = 0; }
+int16_t vfc_s800_id_tx(vfc_s800_t *s) { s->n++; return 0; }
+void    vfc_s800_start(vfc_s800_t *s) { s->n = 0; }
+void    vfc_s800_frames(vfc_s800_t *s) { (void)s; }
+int16_t vfc_s800_tx(vfc_s800_t *s) { s->n++; return 0; }
+void    vfc_s800_rx(vfc_s800_t *s, int16_t rx) { (void)s; (void)rx; }
+
+/* ---- timings (samples at 8 kHz; symbols at 3429 baud) ---------------- */
+
+#define MS8(ms) ((int32_t)(ms) * 8)
+#define ANS_TAIL        928     /* the answer tone ends 116 ms after the 800 Hz (3.1) */
+#define ONSET_MAX       MS8(3470)   /* no caller frames: the Courier restarts (9) */
+#define A0_AFTER_ONSET  2386    /* A0's first symbol 298.25 ms after the 1025 Hz onset (4.3) */
+#define T1_AFTER_A0     5628    /* our training 1 703.5 ms after A0 (1, phase E) */
+#define T1_SWITCH       8628    /* training 1's ones -> zeros switch, symbol (5.2) */
+#define ZEROS_CUT       271     /* our zeros cut after this many symbols at the latest (5.3) */
+#define ZEROS_MAX       (VFC_T1_ZEROS_MAX / 2)  /* no caller S by then: none (9) */
+#define S_CUT           126     /* zeros cut 20.7 ms after the caller's S, 5 ms after we see it */
+#define E_BLOCK         40      /* 5 ms: the caller's S over our echo (5.3) */
+#define E_SETTLE        800     /* our echo's level from 100 ms into training 1 */
+#define E_FLOOR         (78000LL * E_BLOCK)     /* a block's energy at -35 dBm0 */
+#define SBAR_MAX        MS8(400)    /* the caller's S-bar within this of its S */
+/* the receiver's symbols: 0 is the caller's first 2-point symbol */
+#define RX_PRE          (VFC_S1_LEN + VFC_SBAR_LEN)     /* 437 */
+#define RX_SWITCH       (T1_SWITCH - RX_PRE)            /* 8191 */
+#define RX_SEQ2         (RX_SWITCH + 71)    /* our sequence 2: the switch heard + 24.3 ms (6.1);
+                                               a symbol is out 12 symbols after its centre */
+#define RX_KNOWN_END    (RX_SWITCH + 100)   /* known symbols up to here: the caller's zeros run
+                                               until our sequence 2 reaches it */
+#define RX_E_MAX        (RX_KNOWN_END + 2600)   /* its sequence 2 (1991 symbols) and E by then */
+#define TX_E_WAIT       600     /* our data symbols without the caller's E: none */
+#define TX_SEQ2_LEN     2267    /* our sequence 2 through E (6.2) */
+
+/* ---- the block tone detector ---- */
+
+static void tone_init(vfc_tone_t *t, uint32_t hz, unsigned len, unsigned need, unsigned share4)
+{
+    t->ph = 0; t->dph = (uint32_t)(((uint64_t)hz << 32) / VFC_FS);
+    t->re = t->im = 0; t->pw = 0; t->n = 0; t->len = (uint16_t)len;
+    t->run = 0; t->need = (uint8_t)need; t->share4 = (uint8_t)share4; t->on = 0;
+}
+
+/* 1 at the end of a block; t->on: the tone on for t->need blocks in a row */
+static int tone_tick(vfc_tone_t *t, int16_t x)
+{
+    int32_t c = sintab[((t->ph >> 22) + SIN_N / 4) & SIN_MASK], s = sintab[(t->ph >> 22) & SIN_MASK];
+    t->re += (x * c) >> 15; t->im += (x * s) >> 15;
+    t->pw += (int32_t)x * x;
+    t->ph += t->dph;
+    if (++t->n < t->len) return 0;
+    {
+        /* a tone of power P: |sum|^2 = N^2 P / 2, so its share of the
+         * block is 2 |sum|^2 / (N sum x^2) */
+        int64_t m2 = (int64_t)t->re * t->re + (int64_t)t->im * t->im;
+        int on = t->pw > (int64_t)t->len * 10000 && 8 * m2 >= (int64_t)t->share4 * t->len * t->pw;
+        t->run = on ? (uint8_t)(t->run < 255 ? t->run + 1 : 255) : 0;
+        t->on = t->run >= t->need;
+    }
+    t->re = t->im = 0; t->pw = 0; t->n = 0;
+    return 1;
+}
+
+/* ---- the engine ---- */
+
+static void enter(vfc_ans_t *v, int state) { v->state = (uint8_t)state; v->t = 0; v->t_end = -1; }
+static void fail(vfc_ans_t *v, int err) { enter(v, VFCA_FAILED); v->err = (uint8_t)err; }
+
+void vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn put, void *user)
+{
+    v->state = VFCA_ANS; v->err = VFCA_OK;
+    v->heard800 = v->onset = v->s_heard = v->synced = 0;
+    v->t = 0; v->t_end = -1;
+    v->gain = (int16_t)(gain_q12 < 0 ? 0 : gain_q12 > 32767 ? 32767 : gain_q12);
+    v->get = get; v->put = put; v->user = user;
+    v->sym = v->zeros = 0;
+    v->e_acc = v->e_base = 0; v->e_n = v->e_blocks = 0; v->e_run = 0;
+    ec_init(&v->ec); v->last_tx = 0;
+    v->win = 0; v->nbits = 0; v->r_far = v->e_far = 0;
+    v->rx_data_at = -1; v->known_bad = 0;
+    /* our sequence 2 (6.2): 506 ones, the message, 36 ones, 01010101,
+     * RATE_14400 x 36, E_14400 x 4 */
+    v->seq2.ones1 = 506; v->seq2.ones2 = 36; v->seq2.r = VFC_RATE_14400; v->seq2.e = VFC_E_14400;
+    v->seq2.r_reps = 36; v->seq2.e_reps = 4;
+    vfc_shell_init(&v->shell);
+    vfc_rx_init(&v->rx, &v->shell, V34_GPC, put, user);
+    vfc_ans_watch_init(v);
+}
+
+/* the caller's 800 Hz: 10 ms blocks, more than half of each, 4 in a row (3.1) */
+void vfc_ans_watch_init(vfc_ans_t *v) { tone_init(&v->t800, 800, 80, 4, 2); }
+
+int vfc_ans_watch(vfc_ans_t *v, int16_t rx)
+{
+    tone_tick(&v->t800, rx);
+    return v->t800.on;
+}
+
+void vfc_ans_start(vfc_ans_t *v, const ansam_t *ans)
+{
+    v->ans = *ans;
+    vfc_s800_id_init(&v->s800);
+    v->heard800 = 1;
+    enter(v, VFCA_ANS);
+}
+
+/* our training 1, or sequence 2 (n_s), from its first symbol */
+static void tx_begin(vfc_ans_t *v, unsigned n_s)
+{
+    vfc_mod_init(&v->mod, v->gain);
+    vfc_trn_init(&v->trn, V34_GPA, n_s);
+    v->sym = 0;
+}
+
+/* the receiver's symbol k (spec 7.7) */
+static void rx_symbol(vfc_ans_t *v)
+{
+    int32_t k = v->rx.q.nsym - 1;
+    if (k < RX_KNOWN_END) {
+        /* the caller's training 1, known: its ones, then its zeros */
+        unsigned q = vfc_trn_next(&v->known, (unsigned)(k + RX_PRE) < T1_SWITCH ? 3u : 0u);
+        if (k >= 600) {
+            unsigned d = v->rx.q.zr >= 0 ? (v->rx.q.zi >= 0 ? 0u : 3u) : (v->rx.q.zi >= 0 ? 1u : 2u);
+            v->known_bad += d != q;
+        }
+        vfc_rx_known(&v->rx, q, QRX_EQ | QRX_CARRIER | (k > 300 ? QRX_TIMING : 0), k < 600 ? 10 : 11);
+        if (k == RX_SEQ2 && v->state == VFCA_WAIT) { tx_begin(v, VFC_S2_LEN); enter(v, VFCA_SEQ2); }
+        if (k == RX_KNOWN_END - 1) vfc_tdem_init(&v->tdem, V34_GPC, q);
+        return;
+    }
+    if (v->rx_data_at < 0) {
+        /* its sequence 2 on 4-point decisions: R and E (6.3, 7.7) */
+        unsigned q = vfc_rx_dec4(&v->rx, QRX_EQ | QRX_CARRIER | QRX_TIMING, 11), b = vfc_tdem_put(&v->tdem, q), i;
+        for (i = 0; i < 2; i++) v->win = (v->win >> 1) | ((uint64_t)((b >> i) & 1u) << 63);
+        v->nbits += 2;
+        if (v->nbits >= 32) {
+            unsigned a = (unsigned)(v->win >> 32) & 0xFFFFu, c = (unsigned)(v->win >> 48);
+            if (a == c && vfc_rate_ok(c)) v->r_far = (uint16_t)c;
+        }
+        if (v->nbits >= 64) {
+            unsigned e = (unsigned)v->win & 0xFFFFu;
+            if (((unsigned)(v->win >> 16) & 0xFFFFu) == e && ((unsigned)(v->win >> 32) & 0xFFFFu) == e
+                && (unsigned)(v->win >> 48) == e && vfc_rate_e_bps(e)) {
+                v->e_far = (uint16_t)e;
+                if (vfc_rate_e_bps(e) != 14400) { fail(v, VFCA_ERR_BAD_E); return; }
+                /* frame 0 is the symbol after its E's last (7.7) */
+                v->rx_data_at = k + 1;
+                v->e_acc = 0; v->e_n = 0; v->e_blocks = 0;     /* now lost_watch's */
+                vfc_rx_data_begin(&v->rx);
+                return;
+            }
+        }
+        if (k > RX_E_MAX) fail(v, VFCA_ERR_NO_E);
+        return;
+    }
+    vfc_rx_data(&v->rx, QRX_EQ | QRX_CARRIER | QRX_TIMING, 12);
+}
+
+/* the receiver, from the caller's S on */
+static void rx_sample(vfc_ans_t *v, int16_t rx)
+{
+    if (!v->synced) {
+        if (vfc_rx_sdet(&v->rx, rx)) {
+            int i;
+            vfc_rx_sync(&v->rx, 2 * VFC_SBAR_LEN + 1);      /* the first symbol after S-bar */
+            vfc_trn_init(&v->known, V34_GPC, VFC_S1_LEN);
+            for (i = 0; i < RX_PRE; i++) (void)vfc_trn_next(&v->known, 3);
+            v->synced = 1;
+        }
+        (void)vfc_rx_tick(&v->rx, rx);      /* the input's power for the AGC */
+        return;
+    }
+    if (vfc_rx_tick(&v->rx, rx)) rx_symbol(v);
+}
+
+/* the caller's S over our echo (5.3): 5 ms blocks, two in a row 6 dB over
+ * the echo of our ones and over -35 dBm0 (an echo 10 dB under the
+ * caller's signal still lets it through; each block's energy varies far
+ * less than 6 dB). Heard at the second block's end: the cut is timed
+ * from the first's */
+static void s_watch(vfc_ans_t *v, int16_t rx)
+{
+    v->e_acc += (int32_t)rx * rx;
+    if (++v->e_n < E_BLOCK) return;
+    if (v->t >= E_SETTLE && v->sym < T1_SWITCH) {
+        v->e_base += v->e_acc; v->e_blocks++;
+    } else if (v->sym >= T1_SWITCH && v->e_blocks > 0) {
+        int64_t base = v->e_base / v->e_blocks;
+        v->e_run = (v->e_acc > E_FLOOR && v->e_acc > 4 * base) ? (uint8_t)(v->e_run + 1) : 0;
+        if (v->e_run >= 2) {
+            v->s_heard = 1;
+            v->t_end = v->t + S_CUT - E_BLOCK;
+        }
+    }
+    v->e_acc = 0; v->e_n = 0;
+}
+
+/* the caller's carrier gone in data mode: 20 ms blocks under -43 dBm0
+ * (our echo cancelled) for LOST_MS. The spec gives no cleardown of its
+ * own (12); a modem that hangs up just stops */
+#define LOST_BLOCK  160
+#define LOST_FLOOR  (12400LL * LOST_BLOCK)
+#define LOST_MS     1000
+static void lost_watch(vfc_ans_t *v, int16_t rx)
+{
+    v->e_acc += (int32_t)rx * rx;
+    if (++v->e_n < LOST_BLOCK) return;
+    if (v->e_acc >= LOST_FLOOR) v->e_blocks = 0;
+    else if (++v->e_blocks >= LOST_MS / 20) fail(v, VFCA_ERR_LOST);
+    v->e_acc = 0; v->e_n = 0;
+}
+
+/* the echo canceller's step (spec 5.2: the caller is silent through our
+ * training 1's ones): 1/4 for its first 0.5 s, 1/32 for the rest (a
+ * quarter of the residue's misadjustment the slower step would leave
+ * costs the data mode 3 dB; 1/32's, 0.1), then frozen before the caller's
+ * S can arrive */
+#define EC_FAST_N  4000
+static int16_t tick_state(vfc_ans_t *v, int16_t rx);
+static int ec_mu(const vfc_ans_t *v)
+{
+    if (v->state != VFCA_T1 || v->sym >= T1_SWITCH) return -1;
+    return v->t < EC_FAST_N ? 2 : 5;
+}
+
+int16_t vfc_ans_tick(vfc_ans_t *v, int16_t rx)
+{
+    int16_t y;
+    if (v->state == VFCA_FAILED) return 0;
+    if (v->t < INT32_MAX) v->t++;
+    /* our echo out: the sample we sent last tick is the newest it can hold */
+    rx = ec_tick(&v->ec, v->last_tx, rx, ec_mu(v));
+    y = tick_state(v, rx);
+    v->last_tx = y;
+    return y;
+}
+
+static int16_t tick_state(vfc_ans_t *v, int16_t rx)
+{
+    int16_t y = 0;
+    if (v->s_heard) rx_sample(v, rx);
+    switch (v->state) {
+    case VFCA_ANS:
+        ansam_run(&v->ans, &y, 1);
+        y = (int16_t)(y + vfc_s800_id_tx(&v->s800));
+        tone_tick(&v->t800, rx);
+        if (v->t800.on) v->t_end = -1;
+        else if (v->t_end < 0) v->t_end = v->t + ANS_TAIL;
+        if (v->t_end >= 0 && v->t >= v->t_end) { vfc_s800_start(&v->s800); enter(v, VFCA_S800); tone_init(&v->t1425, 1425, 160, 2, 1); }
+        else if (v->t > MS8(VFCA_800_MAX_MS) && v->t800.on) fail(v, VFCA_ERR_800);
+        break;
+    case VFCA_S800:
+        y = vfc_s800_tx(&v->s800);
+        vfc_s800_rx(&v->s800, rx);
+        if (!v->onset) {
+            /* the caller's 1025 Hz channel: its alternation's line at 1425
+             * Hz, 20 ms blocks, a quarter of each, 2 in a row (4.3) */
+            if (tone_tick(&v->t1425, rx) && v->t1425.on) {
+                v->onset = 1;
+                v->t_end = v->t - 2 * 160 + A0_AFTER_ONSET;        /* A0 */
+            } else if (v->t > ONSET_MAX) fail(v, VFCA_ERR_ONSET);
+        } else if (v->onset == 1 && v->t >= v->t_end) {
+            vfc_s800_frames(&v->s800);
+            v->onset = 2;
+            v->t_end += T1_AFTER_A0;
+        } else if (v->onset == 2 && v->t >= v->t_end) {
+            tx_begin(v, VFC_S1_LEN);
+            v->zeros = 0;
+            enter(v, VFCA_T1);
+        }
+        break;
+    case VFCA_T1:
+        while (vfc_mod_want(&v->mod)) {
+            vfc_mod_push_q(&v->mod, vfc_trn_next(&v->trn, v->sym < T1_SWITCH ? 3u : 0u));
+            if (v->sym >= T1_SWITCH) v->zeros++;
+            v->sym++;
+        }
+        y = vfc_mod_out(&v->mod);
+        if (!v->s_heard) s_watch(v, rx);
+        if ((v->s_heard && v->t >= v->t_end) || v->zeros >= ZEROS_CUT) enter(v, VFCA_WAIT);
+        break;
+    case VFCA_WAIT:
+        /* our training's last symbols ring out; the caller trains */
+        y = vfc_mod_out(&v->mod);
+        if (!v->s_heard) {
+            s_watch(v, rx);
+            if (v->t > (ZEROS_MAX - ZEROS_CUT) * 7 / 3) fail(v, VFCA_ERR_NO_S);
+        } else if (!v->synced && v->t > SBAR_MAX) fail(v, VFCA_ERR_NO_SBAR);
+        break;
+    case VFCA_SEQ2:
+        while (vfc_mod_want(&v->mod)) {
+            uint32_t i = 2u * (v->sym >= vfc_trn_pre(VFC_S2_LEN) ? v->sym - vfc_trn_pre(VFC_S2_LEN) : 0u);
+            int b1 = vfc_seq2_bit(&v->seq2, i), b2 = vfc_seq2_bit(&v->seq2, i + 1);
+            if (v->sym >= TX_SEQ2_LEN || b1 < 0 || b2 < 0) {
+                /* data from our symbol 2267, at j^m, m = qE - 2 (7.6) */
+                vfc_enc_init(&v->enc, &v->shell, V34_GPA, v->get, v->user);
+                v->sym = 0;
+                enter(v, VFCA_DATA);
+                break;
+            }
+            vfc_mod_push_q(&v->mod, vfc_trn_next(&v->trn, (unsigned)b1 | (unsigned)b2 << 1));
+            v->sym++;
+        }
+        if (v->state == VFCA_DATA) {
+            while (vfc_mod_want(&v->mod)) { vfc_mod_push_pt(&v->mod, vfc_enc_symbol(&v->enc), (v->trn.q + 2u) & 3u); v->sym++; }
+        }
+        y = vfc_mod_out(&v->mod);
+        break;
+    case VFCA_DATA:
+        while (vfc_mod_want(&v->mod)) { vfc_mod_push_pt(&v->mod, vfc_enc_symbol(&v->enc), (v->trn.q + 2u) & 3u); v->sym++; }
+        y = vfc_mod_out(&v->mod);
+        if (v->rx_data_at < 0 && v->sym > TX_E_WAIT) fail(v, VFCA_ERR_NO_E);
+        else if (v->rx_data_at >= 0) lost_watch(v, rx);
+        break;
+    default:
+        break;
+    }
+    return y;
+}
+
+int vfc_ans_snr_db10(const vfc_ans_t *v)
+{
+    return v->rx_data_at >= 0 ? vfc_rx_data_snr_db10(&v->rx) : vfc_rx_snr_db10(&v->rx);
+}

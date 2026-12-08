@@ -1,0 +1,49 @@
+/* ans_vfc: ANS_VFC, V.FC (Rockwell V.Fast Class) at 14400 bit/s (issue #43):
+ * the engine of vfc/vfc_ans, from the caller's 800 Hz heard under our
+ * answer tone (answer.c tick_v8, ANS_V8_OPT_VFC) to data mode. Connected
+ * once both directions are in data mode; any failure of the start-up ends
+ * the call (ANS_END_FAILED), a lost connection ANS_END_LOST. No retrain
+ * and no rate change: the spec has none yet (vfc_impl_spec.md 12). */
+#include "ans_scheme.h"
+
+/* the engine's level at gain 4096 (the spec's -17.3 dBm0), RMS */
+#define VFC_RMS 2153
+
+void ans_start_vfc(answer_t *a)
+{
+    vfc_ans_t *v = &a->u.vfc;
+    int64_t g = (int64_t)a->cfg.level * 4096 / VFC_RMS;
+    /* the watch's state carries over: the engine goes on timing the tone */
+    vfc_tone_t keep = v->t800;
+    vfc_ans_init(v, (int)(g > 32767 ? 32767 : g), a->cfg.getbit, a->cfg.putbit, a->cfg.user);
+    v->t800 = keep;
+    vfc_ans_start(v, &a->v8.ansam);
+    ans_enter(a, ANS_VFC); a->t = 0;
+}
+
+static int16_t tick(answer_t *a, int16_t rx)
+{
+    vfc_ans_t *v = &a->u.vfc;
+    int16_t tx = vfc_ans_tick(v, rx);
+    if (v->state == VFCA_FAILED) { ans_fail(a, ans_lost_or(a, ANS_END_FAILED)); return 0; }
+    if (!a->connected && vfc_ans_data(v)) {
+        a->connected = 1; a->modulation = ANS_MOD_VFC; a->bitrate = 14400;
+    }
+    return tx;
+}
+
+/* the receiver's error: data mode's from the decoded path, the training's
+ * from the equaliser before */
+static int snr_den(const answer_t *a, int64_t *num, int64_t *den)
+{
+    const vfc_ans_t *v = &a->u.vfc;
+    if (!v->synced) return -1;
+    if (v->rx_data_at >= 0) {
+        *num = v->rx.sig_avg > 0 ? v->rx.sig_avg : 1; *den = v->rx.err_avg > 0 ? v->rx.err_avg : 1;
+    } else {
+        *num = 65536; *den = v->rx.q.mse > 0 ? v->rx.q.mse : 1;
+    }
+    return 0;
+}
+
+const ans_scheme_t ans_vfc = { tick, NULL, NULL, NULL, snr_den, NULL, NULL, 0 };

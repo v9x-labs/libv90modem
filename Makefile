@@ -164,7 +164,7 @@ DEV      := $(BUILD)/$(NAME)-dev.a
 # ---- the simulator and the test suite ----
 SIM_SRC  := sim/g711.c sim/noise.c sim/filt.c sim/resamp.c sim/channel.c sim/v8call.c sim/callpeer.c sim/p2a.c sim/qammod.c \
             sim/p34a.c v90/test/v90_dec.c sim/p2c.c sim/v34peer.c sim/v32call.c sim/v32line.c sim/v92chan.c sim/v92a.c sim/v92call.c sim/qca.c sim/v8bisc.c sim/dschan.c sim/x2call.c sim/k56call.c sim/mnppeer.c sim/hstcall.c sim/x2rtc.c \
-            sim/v42xid.c sim/hstxid.c sim/bert.c sim/impair.c
+            sim/v42xid.c sim/hstxid.c sim/bert.c sim/impair.c sim/vfccall.c
 SIM_OBJ  := $(patsubst %.c,$(BUILD)/obj/%.o,$(SIM_SRC))
 # every modem source, and the modulations' directories
 MODEM_SRC := $(wildcard modem/*.c) \
@@ -179,7 +179,7 @@ TESTS    := test_g711 test_noise test_filt test_resamp test_channel test_v21 tes
             test_v34mp test_p2ans test_v34mod test_v34dx test_v34call test_answer_v34 test_answer_v32 test_answer_v90_v34 test_echo_search test_echo_union \
             test_p2_v92 test_v92call test_answer_v92 test_v92real test_answer_lin \
             test_anstone test_v8orig test_orig test_orig_v32 test_p2call test_orig_v34 test_v90arx test_v90arx_robust test_v90adec test_v90dil test_p2v90 test_v90a test_orig_v90 test_v90_ata test_orig_v90_te test_orig_seeds test_orig_retrain test_pcmtx test_v92aseq test_p2v92a test_v92a test_orig_v92 test_belltone test_orig_bell test_realcheck test_x2_pad test_answer_x2 test_x2rec test_x2map test_x2tx test_x2rt test_k56tab test_k56enc test_k56tx test_v8bismsg test_v8bis test_answer_k56 test_clock test_shared test_fixmath test_v34up test_ans_table test_exact test_interp_bound test_v90arx_paths test_small_exact test_v92_hostile test_hst_back test_hst_det test_hst_fwd test_hstcall test_qca test_qcsig test_qc1a test_answer_qc test_p2_qc test_dsp_exact test_dsp_exact_nb \
-            test_hstxid test_ans_hstxid test_impair test_orig_x2 test_x2demap test_orig_k56 test_k56dec test_v34_3429 test_v90_3429
+            test_hstxid test_ans_hstxid test_impair test_orig_x2 test_x2demap test_orig_k56 test_k56dec test_v34_3429 test_v90_3429 test_answer_vfc
 # the slowest programs, split by case: `prog --cases` prints the count, `prog N`
 # runs case N alone, no argument all of them (tools/split-check.sh); the ARM
 # runner (check-arm) runs each case as its own job
@@ -190,7 +190,7 @@ SPLIT_TESTS := test_p34 test_orig_v92 test_orig_seeds test_orig_bell test_hstcal
 HST_PARTS := 1 2 3 4 5 6
 # test_answer_hst_xid likewise, three parts (-DHSTX_PART=k)
 HSTX_PARTS := 1 2 3
-API_TESTS := test_api test_ec_fields test_getters_compat test_sup test_sup_shadow test_decision test_reneg test_v32terbo test_v32_slip test_restarts test_data_end test_v34align test_slips test_line_events test_rideout test_bearer test_diag test_neg test_qc test_mnp_call test_ec_hstlink test_x2 test_v23_api test_call_pcm test_phase2 $(addprefix test_answer_hst_,$(HST_PARTS)) $(addprefix test_answer_hst_xid_,$(HSTX_PARTS))
+API_TESTS := test_api test_ec_fields test_getters_compat test_sup test_sup_shadow test_decision test_reneg test_v32terbo test_v32_slip test_restarts test_data_end test_v34align test_slips test_line_events test_rideout test_bearer test_diag test_neg test_qc test_mnp_call test_ec_hstlink test_x2 test_v23_api test_call_pcm test_phase2 test_vfc_api $(addprefix test_answer_hst_,$(HST_PARTS)) $(addprefix test_answer_hst_xid_,$(HSTX_PARTS))
 SUBS     := v34 v90 v92 v42 v32 vfc
 
 .PHONY: test-x2-courier test-k56-sm56 test-fixtures replay-extra test-examples all lib dev install uninstall clean check check-arm check-ubsan test test-arm test-all test-times test-api test-interop examples bench-v90 bench-v34 bench-v90a bench-v90c bench-v92c replay
@@ -387,7 +387,7 @@ API_INC := -Iinclude -Itest -Isim -Imodem -Iv90 -Iv92 -Iv34
 # sim/bert, test/callpair.h); test_slips: repeated slips and the rate
 # after them (the same harness); test_line_events: the host's gaps, slips and
 # hints (v90m_line_*; the same harness, and the fill watch's test switch)
-API_DEV_TESTS := test_getters_compat test_sup test_sup_shadow test_decision test_reneg test_v32terbo test_v32_slip test_restarts test_data_end test_v34align test_slips test_line_events test_qc test_mnp_call test_ec_hstlink test_rideout test_bearer test_call_pcm test_phase2
+API_DEV_TESTS := test_getters_compat test_sup test_sup_shadow test_decision test_reneg test_v32terbo test_v32_slip test_restarts test_data_end test_v34align test_slips test_line_events test_qc test_mnp_call test_ec_hstlink test_rideout test_bearer test_call_pcm test_phase2 test_vfc_api
 $(addprefix $(BUILD)/api_,$(API_DEV_TESTS)): $(BUILD)/api_%: test/api/%.c $(DEV) $(LIB_HDR) $(HDRS)
 	$(CC) $(CFLAGS) -D_POSIX_C_SOURCE=200809L $(API_INC) -Iapi -o $@ $< $(DEV) $(LDLIBS)
 # the HST answering branch against sim/hstcall and the legacy callers,

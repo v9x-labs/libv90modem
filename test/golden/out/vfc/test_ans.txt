@@ -1,0 +1,10 @@
+call clean: echo 300 / 300 dB, noise -70 dBm0, 0.0 Hz, 0 ppm, linear, delay 40
+  answerer: state 5 err 0, caller's R 88C5 E 004A, data at 8.04 s, 37.7 dB; 0 shell errors, 0 trellis violations
+  caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
+call a line: echo 25 / 25 dB, noise -50 dBm0, 2.0 Hz, -20 ppm, mu-law, delay 120
+  answerer: state 5 err 0, caller's R 88C5 E 004A, data at 8.09 s, 21.3 dB; 0 shell errors, 0 trellis violations
+  caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
+call echo: echo 12 / 25 dB, noise -50 dBm0, 0.0 Hz, 0 ppm, mu-law, delay 120
+  answerer: state 5 err 0, caller's R 88C5 E 004A, data at 8.08 s, 21.3 dB; 0 shell errors, 0 trellis violations
+  caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
+vfc test_ans: 21 checks, 0 failures

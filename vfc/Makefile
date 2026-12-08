@@ -12,16 +12,16 @@ QEMU    ?= qemu-arm-static
 INC     := -I. -I../test -I../sim -I../modem -I../v34
 # the library's sources here, and what they use of the tree: V.34's shell
 # mapper (v34_shell.c), and for the receiver the QAM core and the sine table
-LIB_SRC := vfc_tabs.c vfc_code.c vfc_mod.c vfc_trn.c vfc_rx.c ../v34/v34_shell.c \
-           ../v34/v34_train.c ../v34/v34_core.c ../v34/v34_constel.c ../modem/qamrx.c ../modem/v34train.c ../modem/sintab.c ../modem/v34_tabs.c ../modem/probe.c
-LIB_HDR := vfc.h vfc_priv.h ../v34/v34.h ../v34/v34_priv.h ../modem/qamrx.h ../modem/v34train.h ../modem/probe.h
+LIB_SRC := vfc_tabs.c vfc_code.c vfc_mod.c vfc_trn.c vfc_rx.c vfc_ans.c ../v34/v34_shell.c ../modem/ansam.c \
+           ../v34/v34_train.c ../v34/v34_core.c ../v34/v34_constel.c ../modem/qamrx.c ../modem/v34train.c ../modem/sintab.c ../modem/v34_tabs.c ../modem/probe.c ../modem/ec.c
+LIB_HDR := vfc.h vfc_priv.h vfc_ans.h ../modem/ec.h ../modem/ansam.h ../v34/v34.h ../v34/v34_priv.h ../modem/qamrx.h ../modem/v34train.h ../modem/probe.h
 # test side (double allowed): the line (sim/v32line) and what it needs
-SIM_SRC := ../sim/v32line.c ../sim/g711.c ../sim/noise.c ../sim/filt.c ../sim/resamp.c ../sim/channel.c
+SIM_SRC := ../sim/v32line.c ../sim/g711.c ../sim/noise.c ../sim/filt.c ../sim/resamp.c ../sim/channel.c ../sim/vfccall.c
 TST_HDR := test/tv.h ../test/test.h
 DATA    := -DVFC_DATA_DIR="\"$(CURDIR)/test/data\""
-TESTS   := test_code test_mod test_trn test_rx
+TESTS   := test_code test_mod test_trn test_rx test_ans
 
-.PHONY: all test test-arm tables clean build-tests build-tests-arm print-tests print-tests-arm
+.PHONY: all test test-arm tables clean build-tests build-tests-arm print-tests print-tests-arm replay cost
 all: test
 
 $(BUILD):
@@ -78,3 +78,27 @@ print-tests-arm:
 
 clean:
 	rm -rf $(BUILD)
+
+# the answerer's receiver on recorded calls (test/test_replay.c), kept out
+# of the tree: VFC_CAPS=<dir> (default ../test/fixtures/extra); not in test
+VFC_CAPS ?= $(CURDIR)/../test/fixtures/extra
+replay: $(BUILD)/test_replay
+	VFC_CAPS=$(VFC_CAPS) $(abspath $(BUILD))/test_replay
+
+# the answerer's ARM instructions a second in data mode (test/bench_vfc.c):
+# a call recorded on the host, the answerer replayed on it under qemu, the
+# host's and the target's hashes compared, then counted from 1 s to 3 s
+# into data mode (../tools/armcount.sh -m; COUNTER=qemu, the official
+# count, by default)
+COUNTER ?= qemu
+cost: $(BUILD)/test_bench_vfc $(BUILD)/arm_test_bench_vfc
+	@r=$(abspath $(BUILD))/bench_vfc.rec; $(abspath $(BUILD))/test_bench_vfc -r $$r || exit 1; \
+	 h=$$($(abspath $(BUILD))/test_bench_vfc -p $$r); a=$$($(QEMU) $(abspath $(BUILD))/arm_test_bench_vfc -p $$r); \
+	 [ "$$h" = "$$a" ] || { echo "bench_vfc -p: host '$$h', target '$$a'"; exit 1; }; echo "$$h"; \
+	 pc=$$(nm $(abspath $(BUILD))/arm_test_bench_vfc | sed -n 's/^\([0-9a-f]*\) T bench_vfc_mark$$/\1/p'); \
+	 c=$$(QEMU='$(QEMU)' COUNTER='$(COUNTER)' sh $(CURDIR)/../tools/armcount.sh -m $$pc $(abspath $(BUILD))/arm_test_bench_vfc -p $$r | awk '{ print $$2 + 0 }'); \
+	 echo "V.FC answerer, data mode both ways: $$((c / 2)) ARM instructions a second"
+$(BUILD)/test_bench_vfc: test/bench_vfc.c $(BUILD)/libtest.a $(LIB_HDR) | $(BUILD)
+	$(CC) $(T_FLAGS) -o $@ $< $(BUILD)/libtest.a -lm
+$(BUILD)/arm_test_bench_vfc: test/bench_vfc.c $(BUILD)/arm/libtest.a $(LIB_HDR) | $(BUILD)
+	$(ARM_CC) $(T_FLAGS) -static -o $@ $< $(BUILD)/arm/libtest.a -lm

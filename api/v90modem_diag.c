@@ -72,6 +72,10 @@ static const char *const k56c_names[] = {
     N(K56C_ERR_TRAIN), N(K56C_ERR_R2), N(K56C_ERR_MARK), N(K56C_ERR_MP), N(K56C_ERR_E), N(K56C_ERR_B1),
     N(K56C_ERR_CARRIER)
 };
+static const char *const vfc_names[] = {
+    N(VFCA_ERR_800), N(VFCA_ERR_ONSET), N(VFCA_ERR_NO_S), N(VFCA_ERR_NO_SBAR), N(VFCA_ERR_NO_E),
+    N(VFCA_ERR_BAD_E), N(VFCA_ERR_LOST)
+};
 #undef N
 
 #define FAM(t) { t, sizeof t / sizeof t[0] }
@@ -85,7 +89,7 @@ static const struct { const char *const *name; unsigned n; } fam[DG_NFAM] = {
     [DG_P2L] = FAM(p2l_names),    [DG_V34O] = FAM(v34o_names),
     [DG_V90A] = FAM(v90a_names), [DG_ANS] = FAM(ans_names),
     [DG_ORIG] = FAM(orig_names),   [DG_X2C] = FAM(x2c_names),
-    [DG_K56C] = FAM(k56c_names)
+    [DG_K56C] = FAM(k56c_names),   [DG_VFC] = FAM(vfc_names)
 };
 #undef FAM
 /* each table runs from 1 to its family's count (index 0 unused): one
@@ -97,14 +101,14 @@ ROWS(v92d_names, DG_COUNT_V92D) ROWS(p2n_names, DG_COUNT_P2N) ROWS(dx_names, DG_
 ROWS(v34a_names, DG_COUNT_V34A) ROWS(x2d_names, DG_COUNT_X2D) ROWS(k56d_names, DG_COUNT_K56D)
 ROWS(p2l_names, DG_COUNT_P2L) ROWS(v34o_names, DG_COUNT_V34O) ROWS(v90a_names, DG_COUNT_V90A)
 ROWS(ans_names, DG_COUNT_ANS) ROWS(orig_names, DG_COUNT_ORIG) ROWS(x2c_names, DG_COUNT_X2C)
-ROWS(k56c_names, DG_COUNT_K56C)
+ROWS(k56c_names, DG_COUNT_K56C) ROWS(vfc_names, DG_COUNT_VFC)
 #undef ROWS
 /* a family's numbers stay below the next family's base */
 typedef char dg_fits[DG_COUNT_V8 < 100 && DG_COUNT_V21 < 100 && DG_COUNT_V22 < 100 && DG_COUNT_V32 < 100
                      && DG_COUNT_P2D < 100 && DG_COUNT_P34 < 100 && DG_COUNT_V92D < 100 && DG_COUNT_P2N < 100
                      && DG_COUNT_DX < 100 && DG_COUNT_V34A < 100 && DG_COUNT_X2D < 100 && DG_COUNT_K56D < 100
                      && DG_COUNT_P2L < 100 && DG_COUNT_V34O < 100 && DG_COUNT_V90A < 100 && DG_COUNT_ANS < 100
-                     && DG_COUNT_ORIG < 100 ? 1 : -1];
+                     && DG_COUNT_ORIG < 100 && DG_COUNT_VFC < 100 ? 1 : -1];
 
 const char *v90m_err_name(int code)
 {
@@ -118,7 +122,7 @@ const char *v90m_err_name(int code)
 
 static const char *const phase_names[] = { "none", "tone", "v8", "phase2", "phase3", "phase4", "train", "data" };
 static const char *const conn_names[] = { "none", "V.21", "V.22", "V.22bis", "V.90", "V.34", "V.32bis", "V.92",
-                                          "Bell 103", "Bell 212A", "x2", "K56flex", "HST", "V.23" };
+                                          "Bell 103", "Bell 212A", "x2", "K56flex", "HST", "V.23", "V.FC" };
 /* one name per value of each enum: a table's size is its enum's last value + 1 */
 typedef char dg_phase_rows[sizeof phase_names / sizeof phase_names[0] == (unsigned)DG_LAST_PHASE + 1 ? 1 : -1];
 typedef char dg_conn_rows[sizeof conn_names / sizeof conn_names[0] == (unsigned)DG_LAST_CONN + 1 ? 1 : -1];
@@ -237,6 +241,9 @@ void neg_track_answer(neg_track_t *t, const answer_t *a, uint8_t sel)
     case ANS_HST_WAIT:
         on = V90M_CONN_HST; why = V90M_BASIS_TRYING;
         break;
+    case ANS_VFC:           /* its 800 Hz heard */
+        on = V90M_CONN_VFC; why = got;
+        break;
     case ANS_FAILED:
         break;
     default:
@@ -351,6 +358,10 @@ void diag_track_answer(diag_track_t *t, const answer_t *a)
         break;
     case ANS_QC:            /* V.92 short Phase 1: V.8's place, V.92 (V.90's PCM) chosen */
         ph = V90M_PHASE_V8; sel = v8_choice(V8_SEL_V90, a->cfg.modes);
+        break;
+    case ANS_VFC:           /* V.FC: our answer tone while the caller's 800 Hz lasts, then its start-up */
+        ph = a->connected ? V90M_PHASE_DATA : a->u.vfc.state == VFCA_ANS ? V90M_PHASE_TONE : V90M_PHASE_TRAIN;
+        sel = V90M_CONN_VFC;
         break;
     default:
         break;
@@ -494,6 +505,11 @@ int diag_err_answer(const answer_t *a, const diag_track_t *t)
         if (a->end == ANS_END_HST_FAILED) return C(DG_ANS, ANS_ERR_HST_LINK);
         if (a->end == ANS_END_LOST) return C(DG_ANS, ANS_ERR_HST_CARRIER);
         if (a->end == ANS_END_RETRAIN_FAILED) return C(DG_ANS, ANS_ERR_RETRAINS);
+        break;
+    case ANS_VFC:
+        /* V.FC (vfc/vfc_ans.h): the engine's own cause, the lost carrier
+         * included */
+        if (a->u.vfc.err) return C(DG_VFC, a->u.vfc.err);
         break;
     case ANS_K56RT:
         if (a->v34.p2.state == P2N_K56) return k56_start_err(a);

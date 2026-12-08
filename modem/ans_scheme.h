@@ -13,6 +13,7 @@
  *   ans_v8bis   ANS_V8BIS; ans_k56 ANS_K56; ans_k56rt ANS_K56RT (modem/ans_k56.c)
  *   ans_hst     ANS_HST_WAIT, ANS_HST (modem/ans_hst.c)
  *   ans_qc      ANS_QC: V.92 short Phase 1 (modem/ans_qc.c)
+ *   ans_vfc     ANS_VFC: V.FC (modem/ans_vfc.c, vfc/vfc_ans)
  *   ans_v8      ANS_V8; ans_ended ANS_FAILED (modem/answer.c)
  * The signal to noise, round trip and (between engines) echo delay are the
  * modulation's, not the phase's: answer.c finds those through the scheme of
@@ -35,7 +36,10 @@ typedef struct ans_scheme {
     uint8_t pcm_out;                         /* the codeword of the sample is a->pcm (answer_tick_lin) */
 } ans_scheme_t;
 extern const ans_scheme_t ans_legacy, ans_v90, ans_v92, ans_v34, ans_x2, ans_k56;
-extern const ans_scheme_t ans_v8, ans_v8bis, ans_p2, ans_k56rt, ans_hst, ans_qc;
+extern const ans_scheme_t ans_v8, ans_v8bis, ans_p2, ans_k56rt, ans_hst, ans_qc, ans_vfc;
+/* ANS_VFC from here (modem/ans_vfc.c): u.vfc's engine, its 800 Hz watch
+ * having heard the caller's tone during V.8's ANSam */
+void ans_start_vfc(answer_t *a);
 /* ANS_HST's scheme while the XID switch runs (modem/ans_hst.c): set by
  * ans_start_hst_xid in place of the phase's own, which takes over again once
  * the back lane is locked */

@@ -241,6 +241,8 @@ typedef struct {
     uint32_t  frames;           /* mapping frames decoded */
     uint32_t  shell_bad;        /* ... whose rings are not a codeword of their K */
     uint32_t  bits;             /* bits delivered */
+    uint8_t   mute;             /* bits still to deliver as ones: the first symbol's two
+                                   (no V before it) and the 23 the descrambler needs */
 } vfc_rx_t;
 
 /* far_poly: the far transmitter's scrambler (V34_GPC: the caller); put

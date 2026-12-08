@@ -104,6 +104,7 @@
 #include "k56d.h"
 #include "v8bis.h"
 #include "../v32/v32.h"
+#include "../vfc/vfc_ans.h"
 #include "../v92/v92_p34d.h"
 #include "../v42/hst_link.h"
 #include "hst.h"
@@ -138,6 +139,8 @@ typedef enum {
     ANS_V23,             /* V.23 (u.v23, modem/v23): by default the 1200 bit/s forward channel
                             (1300/2100 Hz) out, the 75 bit/s backward channel (390/450 Hz)
                             in; or the other way round, or half duplex */
+    ANS_VFC,             /* V.FC (Rockwell V.Fast Class) at 14400 (u.vfc, vfc/vfc_ans): the caller's
+                            800 Hz heard under our answer tone (ANS_V8_OPT_VFC), to data mode */
     ANS_NPHASES          /* the number of phases (not a phase): a new one goes above */
 } ans_phase;
 
@@ -224,6 +227,13 @@ typedef enum {
 /* ... and (0.9.0, #30) the training watch (V90M_OPT_RETRAIN_CLEAN; modem/suptrn.h):
  * V.34's when V.8 chose it, and the V.90 / V.92 start-up's V.34 upstream (p34d) */
 #define ANS_V8_OPT_RETRAIN_CLEAN 0x40u
+/* ... and V.FC (issue #43; V90M_MOD_VFC, experimental): the caller's 800 Hz
+ * listened for under our answer tone (V.8's ANSam, the caller not yet
+ * answering it with CM); heard, ANS_VFC takes over (vfc/vfc_ans.h). The
+ * PN and "ROCK" ID that make a real V.FC caller send it are not built yet
+ * (vfc_ans.h, STUB): until they are, only a caller that sends 800 Hz anyway
+ * reaches V.FC, and any other call goes as without the option */
+#define ANS_V8_OPT_VFC 0x80u
 /* with ANS_MODE_HST and ANS_MODE_HST_LINKED: HST started through the V.42
  * XID on a V.22bis call (V90M_OPT_HST_XID; ans_hst.c ans_start_hst_xid) */
 #define ANS_MODE_HST_XID 0x10000000u
@@ -257,6 +267,7 @@ typedef enum {
 #define ANS_MOD_K56    11    /* K56flex: PCM downstream, V.34 upstream */
 #define ANS_MOD_HST    12    /* HST: a fast forward channel, a 450 / 300 bit/s back channel */
 #define ANS_MOD_V23    13    /* V.23: 1200 bit/s forward (tx), 75 bit/s backward (rx) */
+#define ANS_MOD_VFC    14    /* V.FC: 14400 bit/s both ways (ANS_VFC) */
 
 /* why a call ended (answer_t.end, answer_end): set where it fails */
 enum {
@@ -341,8 +352,11 @@ typedef struct {
      * from ANS_V34's Phase 3 on when V.8 chose V.34 (ans_start_v34): x2
      * and K56flex leave V.34 at its Phase 2, never to come back, and the
      * others are not V.34. Not when V.90's Phase 2 chose V.34
-     * (v34.from_v90), whose retrains go back to V.90 and V.92. */
-    union { v32_t v32; v92d_t v92; x2d_t x2; v8bis_t v8b; k56d_t k56; hst_t hst; qcd_t qc; v23_t v23; v34srch_t srch; } u;
+     * (v34.from_v90), whose retrains go back to V.90 and V.92.
+     * u.vfc: V.FC's 800 Hz watch during ANS_V8 (with ANS_V8_OPT_VFC,
+     * initialised on V.8's first sample: u.v8b and u.qc are done with by
+     * then), and its engine from ANS_VFC on (no other engine follows). */
+    union { v32_t v32; v92d_t v92; x2d_t x2; v8bis_t v8b; k56d_t k56; hst_t hst; qcd_t qc; v23_t v23; v34srch_t srch; vfc_ans_t vfc; } u;
     v32_aadet_t aadet;       /* 1800 Hz from the caller while the answer tone runs */
     v21mod_t   fmod;
     int        bpos;         /* the place in bpf */

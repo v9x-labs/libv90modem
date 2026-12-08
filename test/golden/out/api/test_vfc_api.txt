@@ -1,0 +1,6 @@
+the numbers and the rules
+a V.FC caller
+  moving at 8.21 s: V.FC, 14400 / 14400 bit/s; diag: V.FC, data, error none
+  the answerer read 65 octets, the caller 65
+  the caller gone: ended after 1.01 s, VFCA_ERR_LOST, V.FC, data reached 1
+test_vfc_api: 32 checks, 0 failures

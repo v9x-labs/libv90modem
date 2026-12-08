@@ -10,6 +10,30 @@ this library's own answering modem, never against a real modem or server.
 
 ## Unreleased (0.9.0)
 
+V.FC (issue #43), answering at 14400 bit/s, EXPERIMENTAL and not yet
+usable with a real modem. From our own spec of the USR Courier's V.FC
+(`vfc/README.md`; clean room: no other implementation read).
+- `V90M_MOD_VFC` (0x4000), answering only (calling: `V90M_ENOTSUP`), off by
+  default; `V90M_CONN_VFC` (14, appended), `v90m_conn_name` "V.FC". The
+  engine gets it as `ANS_V8_OPT_VFC` (0x10, in `v8_opts`).
+- With it, a caller's 800 Hz during the answer tone (V.8's ANSam, or the
+  plain tone with `V90M_OPT_NO_V8`), before any CM, takes the call to V.FC:
+  the 800-baud part, the 3429-baud trainings, sequence 2 with the rate
+  sequences, then data at 14400 both ways (`CONNECTED`, `tx_bps` and
+  `rx_bps` 14400); the caller's carrier gone for 1 s, `V90M_END_LOST`.
+  Every other caller is answered as before.
+- STUB: the PN and "ROCK" ID under the answer tone, which make a real V.FC
+  caller send its 800 Hz, and the 800-baud start-up and frames after it
+  send nothing yet (their spec awaits a live test). The rest is tested in
+  simulation (`vfc/test/test_ans`, `test_answer_vfc`, api `test_vfc_api`:
+  0 bits wrong both ways) and on two recorded Courier calls (`make -C vfc
+  replay`: its data decoded with no error).
+- No retrain, rate change or far-echo canceller; our near echo (12 ms) is
+  cancelled.
+- `answer_t`'s union gains `vfc_ans_t` (5752 octets on x86-64), smaller
+  than its largest member: `answer_t` and `v90m_mem_size()` do not change
+  (measured: 106456 and 107208).
+
 HST transmits 6 dB under the configured level by default (half its RMS):
 both channels, every HST signal; not the V.22bis start-up of the XID path
 before the switch, and no other modulation. `V90M_OPT_HST_FULL_LEVEL`

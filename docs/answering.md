@@ -21,6 +21,7 @@ V.92 and Bell:
 | `V90M_MOD_V34` | V.34 | on |
 | `V90M_MOD_V32BIS` | V.32bis and V.32 | on |
 | `V90M_MOD_V32TERBO` | V.32terbo: V.32bis with 16800 and 19200 bit/s, experimental (tested in simulation, not yet against a real modem); only with `V90M_MOD_V32BIS` (alone: `V90M_ENOTSUP`). Reported as V.32bis, the rate in `tx_bps` / `rx_bps`; a caller without it, or a ceiling of 14400, gives V.32bis as before | off |
+| `V90M_MOD_VFC` | V.FC (Rockwell's V.Fast Class) at 14400 bit/s, experimental and not yet usable with a real V.FC modem: the PN and "ROCK" ID under the answer tone that make a V.FC caller send its 800 Hz, and the 800-baud start-up after it, are not built yet (below, "V.FC") | off |
 | `V90M_MOD_V22` | V.22bis and V.22 | on |
 | `V90M_MOD_V21` | V.21 | on |
 | `V90M_MOD_V23` | V.23: by default we send the 1200 bit/s forward channel and receive the 75 bit/s backward one (a videotex service); options turn it round or make it half duplex (below, "V.23") | off |
@@ -704,6 +705,33 @@ Mode 1 (600 bit/s, 1300 / 1700 Hz) is chosen by `max_down_bps` (or
 `max_up_bps` when the forward channel is received) at 1..1199. V.23 has no
 way to agree any of these with the caller: they must match its own. The
 details and `v90m_v23_rts` / `v90m_v23_turn`: [api.md](api.md), "V.23".
+
+## V.FC
+
+With `V90M_MOD_VFC` (off by default, experimental, issue #43) the answerer
+listens during V.8's answer tone for a V.FC caller's 800 Hz (10 ms blocks,
+four in a row, more than half of each block's power at 800 Hz), before any
+CM. Heard, the call is V.FC's (`V90M_CONN_VFC` in `v90m_diag.selected`,
+phase "tone"): the answer tone goes on while the 800 Hz lasts and 116 ms
+after, then the start-up of the spec (`vfc/README.md`): the 800-baud part,
+our training 1 (3429 baud), the caller's, sequence 2 with the rate
+sequences, then data mode at 14400 bit/s both ways (`CONNECTED`,
+`tx_bps` and `rx_bps` 14400). Any other caller is answered exactly as
+without the flag (tested: V.8 and V.32bis, AA and V.32bis, V.22bis
+without V.8).
+
+**Not yet usable with a real modem.** A real V.FC caller sends its 800 Hz
+only after hearing the answerer's PN and "ROCK" ID under the answer tone,
+and its start-up then needs our 800-baud frames. Both are stubs that send
+nothing until their spec is confirmed on the bench; the rest is built and
+tested: in simulation against a V.FC caller made from the same blocks,
+and on two recorded Courier calls, whose data our receiver decodes with
+no error. Further limits: 14400 bit/s only (the caller's E must name it:
+else `V90M_END_FAILED`); no retrain or rate change, and none asked for by
+the caller is understood; the loss of the caller's carrier for 1 s ends the
+call (`V90M_END_LOST`); our near echo (within 12 ms) is cancelled, learned
+on our training 1, but a far echo is not; with `V90M_OPT_NO_V8` the 800 Hz
+is listened for under the plain answer tone in the same way.
 
 ## Limits
 
