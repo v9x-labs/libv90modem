@@ -540,6 +540,14 @@ each way with no error, no lock lost, no retrain.
   `make bearer-soak`); V.22bis retrains every 4 s or so (about 35 % right);
   V.34 retrains and renegotiates all the time (some 10 %), with +100 ppm
   from the start no start-up; V.90 no start-up either way.
+- **V.90 / V.92 on a drifting bearer** (sim/impair `drift+100`, `drift-100`,
+  `drift+60`, `drift-60`, `drift+20`: a drop/repeat buffer, both
+  directions, from the start of the call): at +-60 ppm and +-100 ppm no
+  start-up at all, in 10 seeds of 10 (`tools/ab-run.sh -m V.90`, 0.9.0's
+  stage 3 and stage 4 alike, #27); at +20 ppm, near the one live path
+  measured, data mode comes, then two retrains and the call is lost in
+  every seed (25.4 % of 60 s of data right). Why is not yet looked into;
+  the supervisor's rules (#27) did not change it.
 - **An AudioCodes-style gateway** (lateness spikes re-timed over 35 ms, the
   echo moving with them): V.32bis and V.22bis hold (V.22bis retrains); V.34
   58.7 % right over 900 s; V.90 lost after 208 s.
