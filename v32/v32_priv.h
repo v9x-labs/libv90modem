@@ -9,7 +9,14 @@ extern const int16_t v32_txh[10][V32_TXL][2], v32_ech[10][V32_TXL][2];
 extern const int32_t v32_tx_rms_q12;
 extern const int16_t v32_rxg[V32_RXP][V32_RXN][2];
 
+/* NULL for a rate with no table (V.32terbo's, 5 and 6, so far) */
 const int8_t (*v32_constel(int rate))[2];
+
+/* the widest rate's labels and bits fit where they are kept: a Viterbi
+ * history entry is label << 3 | state in 16 bits (a label is 3 + index
+ * bits), and a held symbol's bits (2 + index) are one octet */
+typedef char v32_check_hist[((1 << (3 + V32_NRATES - 1)) << 3) <= 65536 ? 1 : -1];
+typedef char v32_check_held[(2 + V32_NRATES - 1) <= 8 ? 1 : -1];
 
 /* Y1Y2 label of a synchronising state (Figure 2-5) and back */
 extern const uint8_t v32_abcd_label[4], v32_label_abcd[4];

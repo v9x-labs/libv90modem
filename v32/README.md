@@ -88,6 +88,15 @@ bytes, of which 32 KB are the far echo canceller's 2 s of transmit history.
 
     for every sample:  tx = v32_tick(&m, rx);
 
+`V32_NRATES` is 7: the rate indexes 5 and 6 (`V32_R16800`, `V32_R19200`,
+`V32_RTERBO` together) are V.32terbo's (issue #42), names only so far. They
+have no constellation (`v32_constel(5)` and `(6)` are NULL, `v32_point`
+gives 0, 0), no bit in any rate word (`v32_rate_word` and `v32_word_rates`
+carry V.32bis's five, and B13 and B14 stay 0), no mean-square-error
+threshold, and `v32_init` / `v32_init_call` take them out of `cfg.rates`
+(`V32_RALL`, V.32bis's five, is every caller's "all"). `V32_NRATES_BIS` (5)
+is the count of rates that have tables, for a loop over them.
+
 * `m.connected` becomes 1 when both directions are in data mode;
   `m.bitrate` is then 4800 ... 14400 (the same both ways). `getbit` is
   called for every transmitted bit from the end of our own B1

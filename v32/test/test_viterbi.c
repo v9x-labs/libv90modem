@@ -45,12 +45,12 @@ int main(void)
     int rate, rot;
     /* no noise: exact, every rate, every rotation of the constellation (the
      * first symbol's quadrant bits have no reference) */
-    for (rate = 1; rate < V32_NRATES; rate++)
+    for (rate = 1; rate < V32_NRATES_BIS; rate++)
         for (rot = 0; rot < 4; rot++)
             CHECK_EQ_I(run(rate, 0.0, rot, 4000, 0, rot ? 40 : 0), 0);
     /* coding gain: at a noise level where plain decisions are wrong for a few
      * symbols in a hundred, the decoder is nearly clean */
-    for (rate = 1; rate < V32_NRATES; rate++) {
+    for (rate = 1; rate < V32_NRATES_BIS; rate++) {
         /* minimum distance: sqrt(2) on the staggered grids, 2 on the square
          * ones, in each figure's own scale (x2 for 7200 and 9600) */
         double dmin = (rate == 2) ? 2 * 1.41421356 : (rate == 4) ? 1.41421356 : (rate == 1) ? 4.0 : 2.0;

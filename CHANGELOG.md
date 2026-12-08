@@ -678,6 +678,16 @@ V.32terbo (issue #42), work in progress, phase 0: no behaviour yet.
   answerer and our caller, V.32terbo off, still connect at 14400, and
   never send them. No change to the code: the receiver already masks them.
   `sim/v32call` gained `v32call_set_reserved()` for it.
+- `V32_NRATES` is 7 (`v32/v32.h`): the rate indexes 5 and 6 are 16800 and
+  19200 bit/s (`V32_R16800`, `V32_R19200`, `V32_RTERBO`), names only: no
+  constellation (`v32_constel(5)` and `(6)` are NULL, they used to fall
+  through to the 14400 table), no bit in any rate word, no thresholds, and
+  `v32_init` and `v32_init_call` take them out of `cfg.rates` (V32_RALL
+  stays V.32bis's five). `V32_NRATES_BIS` is the five that have tables.
+  The two engines' `rate[]` tables carry all seven and pass the terbo ones
+  on only when `V90M_MOD_V32TERBO` was asked for, where the V.32bis engine
+  drops them. No call changes: every golden, `bench-hashes` and the replay
+  of every recording is as before.
 
 ## 0.8.2 (2026-12-03)
 

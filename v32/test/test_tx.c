@@ -67,7 +67,7 @@ int main(void)
     int sx, sy;
 
     /* ---- level ---- */
-    for (rate = 0; rate < V32_NRATES; rate++) {
+    for (rate = 0; rate < V32_NRATES_BIS; rate++) {
         double pw = 0;
         gen(&t, V32_TX_ONES, rate, 3000);
         for (i = 1000; i < N; i++) pw += sig[i] * sig[i];
@@ -77,7 +77,7 @@ int main(void)
 
     /* ---- 2.2: with scrambled ones, the density at 600 and 3000 Hz is
      * 4.5 +/- 2.5 dB below the maximum between them ---- */
-    for (rate = 0; rate < V32_NRATES; rate++) {
+    for (rate = 0; rate < V32_NRATES_BIS; rate++) {
         double pmax = 0, p600 = 0, p3000 = 0, p200 = 0, p3500 = 0, f;
         gen(&t, V32_TX_ONES, rate, 3000);
         for (f = 200; f <= 3600; f += 50) {

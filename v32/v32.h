@@ -9,14 +9,22 @@
 #include <stdint.h>
 #include "../modem/supnote.h"
 
-/* data signalling rates: index 0..4, 2 + index bits per symbol */
-#define V32_NRATES   5
+/* data signalling rates: index 0..6, 2 + index bits per symbol. 0..4 are
+ * V.32bis's. 5 and 6 are V.32terbo's (16800 and 19200 bit/s, issue #42):
+ * names only so far, with no constellation, no rate-signal bits and no way
+ * to be enabled (v32_init and v32_init_call take them out of cfg.rates)
+ * until there are tables, and v32_constel has none for them */
+#define V32_NRATES      7
+#define V32_NRATES_BIS  5       /* the rates that have tables: V.32bis's */
 #define V32_R4800    (1u << 0)
 #define V32_R7200    (1u << 1)
 #define V32_R9600    (1u << 2)
 #define V32_R12000   (1u << 3)
 #define V32_R14400   (1u << 4)
-#define V32_RALL     0x1Fu
+#define V32_R16800   (1u << 5)
+#define V32_R19200   (1u << 6)
+#define V32_RTERBO   (V32_R16800 | V32_R19200)
+#define V32_RALL     0x1Fu      /* V.32bis's rates, every caller's "all" */
 #define V32_BITRATE(idx) (2400 * (2 + (idx)))
 
 /* v32_t.rt_why, who began the last retrain: the values of modem/callev.h's

@@ -24,6 +24,10 @@ int v32_descramble(v32_scr_t *s, int answer, int ds) { return scr(s, answer, ds,
 const uint8_t v32_abcd_label[4] = { 0, 1, 3, 2 };
 const uint8_t v32_label_abcd[4] = { 0, 1, 3, 2 };
 
+/* the constellation of a rate index: V.32bis's five. V.32terbo's two (5, 6)
+ * and anything else: NULL, no table (not another rate's: a silent wrong
+ * table is worse than none). The callers are never given those rates while
+ * v32_init and v32_init_call keep them out of cfg.rates */
 const int8_t (*v32_constel(int rate))[2]
 {
     switch (rate) {
@@ -31,13 +35,15 @@ const int8_t (*v32_constel(int rate))[2]
     case 1:  return v32_c7200;
     case 2:  return v32_c9600;
     case 3:  return v32_c12000;
-    default: return v32_c14400;
+    case 4:  return v32_c14400;
+    default: return NULL;
     }
 }
 
 void v32_point(int rate, int label, int *x, int *y)
 {
     const int8_t (*c)[2] = v32_constel(rate);
+    if (!c) { *x = *y = 0; return; }
     *x = c[label][0]; *y = c[label][1];
 }
 

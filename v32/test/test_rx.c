@@ -84,7 +84,7 @@ static void run(int rate, double level, double snr_db, int trn, int nsym_data)
 int main(void)
 {
     int rate;
-    for (rate = 0; rate < V32_NRATES; rate++) run(rate, 2000, 0, 1280, 6000);
+    for (rate = 0; rate < V32_NRATES_BIS; rate++) run(rate, 2000, 0, 1280, 6000);
     run(4, 160, 0, 1280, 6000);          /* -40 dBm0 */
     run(4, 8000, 0, 1280, 6000);
     run(4, 2000, 0, 4000, 6000);         /* a long TRN */

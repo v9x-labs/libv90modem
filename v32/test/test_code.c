@@ -45,7 +45,7 @@ static void test_scrambler(void)
 static void test_tables(void)
 {
     int rate, n, i;
-    for (rate = 0; rate < V32_NRATES; rate++) {
+    for (rate = 0; rate < V32_NRATES_BIS; rate++) {
         const v32spec_row *row = spec_of(rate);
         int nb = rate == 0 ? 2 : 3 + rate, seen = 0, sc = scale_of(rate);
         long pw = 0;
@@ -79,7 +79,7 @@ static void test_tables(void)
 static void test_subsets(void)
 {
     int rate;
-    for (rate = 1; rate < V32_NRATES; rate++) {
+    for (rate = 1; rate < V32_NRATES_BIS; rate++) {
         int n = 1 << (3 + rate), i, j, dmin = 1 << 30, smin = 1 << 30, x, y, u, v;
         for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) {
             int d;
@@ -96,7 +96,7 @@ static void test_differential(void)
 {
     int i, rate;
     /* Table 1, through the trellis rates' encoder */
-    for (rate = 1; rate < V32_NRATES; rate++)
+    for (rate = 1; rate < V32_NRATES_BIS; rate++)
         for (i = 0; i < 16; i++) {
             const char *row = v32spec_table1[i];
             v32_enc_t e; int x, y, n = 2 + rate, label;
@@ -165,6 +165,53 @@ static void test_rate_words(void)
     CHECK_EQ_I(v32_rate_word(0) & V32_RW_SYNC, 0x0111);
 }
 
+
+/* Seven rate indexes (V.32terbo, issue #42): 5 and 6 exist as names (16800
+ * and 19200 bit/s, 2 + index bits per symbol), with no table, no rate word
+ * and no way to be enabled until there are tables */
+static v32_t M;
+static void test_seven_rates(void)
+{
+    v32_cfg cfg;
+    int i;
+    CHECK_EQ_I(V32_NRATES, 7);
+    CHECK_EQ_I(V32_NRATES_BIS, 5);
+    CHECK_EQ_I(V32_BITRATE(4), 14400);
+    CHECK_EQ_I(V32_BITRATE(5), 16800);
+    CHECK_EQ_I(V32_BITRATE(6), 19200);
+    CHECK_EQ_I(V32_R16800, 1 << 5); CHECK_EQ_I(V32_R19200, 1 << 6);
+    CHECK_EQ_I(V32_RTERBO, V32_R16800 | V32_R19200);
+    CHECK_EQ_I(V32_RALL, 0x1F);                         /* V.32bis's set stays what every caller means by it */
+    /* the tables: V.32bis's five, and nothing (not the 14400 one) for the others */
+    CHECK(v32_constel(0) == v32_c4800); CHECK(v32_constel(1) == v32_c7200); CHECK(v32_constel(2) == v32_c9600);
+    CHECK(v32_constel(3) == v32_c12000); CHECK(v32_constel(4) == v32_c14400);
+    for (i = 5; i < 8; i++) CHECK(v32_constel(i) == NULL);
+    CHECK(v32_constel(-1) == NULL);
+    /* the rate words: the terbo bits are in none, and the reserved bits B13, B14 stay 0 */
+    CHECK_EQ_I(v32_rate_word(V32_RALL | V32_RTERBO), v32_rate_word(V32_RALL));
+    CHECK_EQ_I(v32_rate_word(V32_RTERBO), v32_rate_word(0));
+    CHECK_EQ_I(v32_rate_word(V32_RALL | V32_RTERBO) & 6, 0);
+    CHECK_EQ_I(v32_word_rates(v32_rate_word(V32_RALL) | 6), V32_RALL);           /* B13, B14 ignored */
+    CHECK_EQ_I(v32_word_rates(v32_rate_word(V32_R14400) | 6), V32_R14400);
+    CHECK_EQ_I(v32_word_rates(v32_rate_word(0) | 6), 0);
+    /* a terbo rate asked for is masked off in both roles; with nothing else asked, every V.32bis rate is */
+    memset(&cfg, 0, sizeof cfg);
+    cfg.level = 3000;
+    cfg.rates = V32_RALL | V32_RTERBO;
+    v32_init(&M, &cfg);       CHECK_EQ_I(M.cfg.rates, V32_RALL);
+    v32_init_call(&M, &cfg);  CHECK_EQ_I(M.cfg.rates, V32_RALL);
+    cfg.rates = V32_R9600 | V32_R19200;
+    v32_init(&M, &cfg);       CHECK_EQ_I(M.cfg.rates, V32_R9600);
+    v32_init_call(&M, &cfg);  CHECK_EQ_I(M.cfg.rates, V32_R9600);
+    cfg.rates = V32_RTERBO;
+    v32_init(&M, &cfg);       CHECK_EQ_I(M.cfg.rates, V32_RALL);
+    v32_init_call(&M, &cfg);  CHECK_EQ_I(M.cfg.rates, V32_RALL);
+    /* the per-rate thresholds have their seven entries; terbo's never take a rate */
+    CHECK(sizeof v32_rate_mse / sizeof v32_rate_mse[0] == V32_NRATES);
+    CHECK(sizeof v32_retrain_mse / sizeof v32_retrain_mse[0] == V32_NRATES);
+    CHECK_EQ_I(v32_rate_mse[5], 0); CHECK_EQ_I(v32_rate_mse[6], 0);
+}
+
 int main(void)
 {
     test_scrambler();
@@ -173,5 +220,6 @@ int main(void)
     test_differential();
     test_trellis();
     test_rate_words();
+    test_seven_rates();
     T_REPORT("test_code");
 }

@@ -19,11 +19,14 @@
 
 /* mean-square error, 4096 per signal-space unit squared, below which a rate
  * is taken (see README: decisions 2.8 standard deviations from a boundary) */
-const int32_t v32_rate_mse[V32_NRATES] = { 0x7fffffff, 4177, 2088, 1044, 522 };
+/* (V.32terbo's two, 5 and 6: 0, a rate no error is under: none is taken until
+ * its thresholds are set from the simulated noise rows, and none can be enabled) */
+const int32_t v32_rate_mse[V32_NRATES] = { 0x7fffffff, 4177, 2088, 1044, 522, 0, 0 };
 /* ... and where a rate in use is given up: set by trial a little short of
  * where each rate's errors begin in test_call's noise runs (about 21, 18,
  * 15, 12 and 10 dB of SNR) */
-const int32_t v32_retrain_mse[V32_NRATES] = { 12000, 7500, 4200, 2400, 850 };
+/* (5 and 6: 0, as above) */
+const int32_t v32_retrain_mse[V32_NRATES] = { 12000, 7500, 4200, 2400, 850, 0, 0 };
 
 void v32_go(v32_t *m, v32_state s)
 {
@@ -56,6 +59,7 @@ static void init(v32_t *m, const v32_cfg *cfg, int call)
 {
     int i;
     m->cfg = *cfg;
+    m->cfg.rates &= V32_RALL;     /* V.32terbo's rates (V32_RTERBO) have no tables yet */
     if (!(m->cfg.rates & V32_RALL)) m->cfg.rates = V32_RALL;
     v32tx_init(&m->tx, !call, cfg->level, cfg->getbit, cfg->user);
     v32ec_init(&m->ec);
