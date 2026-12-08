@@ -106,5 +106,11 @@ int main(void)
     startup(2400, V32_RALL, V32_R4800 | V32_R7200 | V32_R9600, 2);   /* a satellite hop; a V.32-rate caller */
     startup(8, V32_R4800 | V32_R7200, V32_RALL, 1);
 #endif
+    /* V.32terbo (docs/v32terbo-spec.md): offered by both ends, the same
+     * start-up at 19200, and at 16800 when that is the top rate in common */
+    startup(40, V32_RALL | V32_RTERBO, V32_RALL | V32_RTERBO, 6);
+#ifndef TEST_SHORT
+    startup(400, V32_RALL | V32_R16800, V32_RALL | V32_RTERBO, 5);
+#endif
     T_REPORT("test_startup");
 }

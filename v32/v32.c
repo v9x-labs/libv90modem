@@ -18,15 +18,19 @@
 #define T_NO_TONE  MS(20000)     /* AC with no AA in reply */
 
 /* mean-square error, 4096 per signal-space unit squared, below which a rate
- * is taken (see README: decisions 2.8 standard deviations from a boundary) */
-/* (V.32terbo's two, 5 and 6: 0, a rate no error is under: none is taken until
- * its thresholds are set from the simulated noise rows, and none can be enabled) */
-const int32_t v32_rate_mse[V32_NRATES] = { 0x7fffffff, 4177, 2088, 1044, 522, 0, 0 };
+ * is taken (see README: decisions 2.8 standard deviations from a boundary).
+ * V.32terbo's two (5, 6), which no Recommendation gives, from test_call's
+ * noise rows (mu-law, echo; docs/v32terbo-spec.md, section 7): in data,
+ * errors begin near 430 at 16800 (SNR 25 dB) and 250 at 19200 (27.5 dB);
+ * at R3 the error is about 0.8 of data's, so 250 and 150 take 16800 down
+ * to about 27 dB and 19200 to about 29.5 dB, some 2 dB short (the formula
+ * above would give 214 and 107) */
+const int32_t v32_rate_mse[V32_NRATES] = { 0x7fffffff, 4177, 2088, 1044, 522, 250, 150 };
 /* ... and where a rate in use is given up: set by trial a little short of
  * where each rate's errors begin in test_call's noise runs (about 21, 18,
- * 15, 12 and 10 dB of SNR) */
-/* (5 and 6: 0, as above) */
-const int32_t v32_retrain_mse[V32_NRATES] = { 12000, 7500, 4200, 2400, 850, 0, 0 };
+ * 15, 12 and 10 dB of SNR); V.32terbo's at the onset itself (16800: errors
+ * from about 430, 19200: from about 250) */
+const int32_t v32_retrain_mse[V32_NRATES] = { 12000, 7500, 4200, 2400, 850, 430, 250 };
 
 void v32_go(v32_t *m, v32_state s)
 {
@@ -59,8 +63,8 @@ static void init(v32_t *m, const v32_cfg *cfg, int call)
 {
     int i;
     m->cfg = *cfg;
-    m->cfg.rates &= V32_RALL;     /* V.32terbo's rates (V32_RTERBO) have no tables yet */
-    if (!(m->cfg.rates & V32_RALL)) m->cfg.rates = V32_RALL;
+    m->cfg.rates &= V32_RALL | V32_RTERBO;
+    if (!m->cfg.rates) m->cfg.rates = V32_RALL;
     v32tx_init(&m->tx, !call, cfg->level, cfg->getbit, cfg->user);
     v32ec_init(&m->ec);
     v32ec_set_near_delay(&m->ec, cfg->echo_delay);

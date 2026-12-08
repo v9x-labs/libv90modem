@@ -733,6 +733,17 @@ measured from our own USR Courier recordings; nothing else.
   0.14 units of its point; `test_rx`: both rates from the test peer (its
   points the spec's model in double), clean, at 160 and 8000 RMS, after a
   long TRN, and with noise (19200 at 37 dB, 16800 at 34 dB: no errors).
+- V.32terbo can be enabled: `cfg.rates` keeps `V32_RTERBO` (or either of
+  its bits) when asked for; `V32_RALL` stays V.32bis's five, so terbo is
+  off by default. Our answerer against the test peer connects at 19200,
+  and at 16800 when that is the top rate in common, through the same lines
+  as V.32bis's rates (clean, mu-law, echo, -30 dBm0, +-100 ppm, +2 / -7 Hz)
+  with no errors either way. The R3 and retrain thresholds (16800: 250 and
+  430; 19200: 150 and 250) were set from `test_call`'s noise rows, where
+  errors begin near 25 and 27.5 dB of SNR; the spec's new section 8 records
+  how. The test peer's receiver had to change at the terbo rates only: its
+  timing loop (a quarter of the gain, a tenth of the integral) and its
+  equaliser step in data (2.5 times).
 
 ## 0.8.2 (2026-12-03)
 

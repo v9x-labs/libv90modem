@@ -312,7 +312,7 @@ static void rx_frame(v32call_t *c, unsigned w)
         /* B5 B9 B6 B10 B12, and V.32terbo's B13 B14 (docs/v32terbo-spec.md);
          * of the rates this peer has */
         static const unsigned bit[7] = { 1u << 10, 1u << 6, 1u << 9, 1u << 5, 1u << 3, 1u << 2, 1u << 1 };
-        for (k = 0; k < 7; k++) if ((w & bit[k]) && (c->cfg.rates & (1u << k))) rate = k;
+        for (k = 0; k < VC_NRATES; k++) if ((w & bit[k]) && (c->cfg.rates & (1u << k))) rate = k;
         c->e_word = w;
         if (rate < 0) return;
         c->rx_rate = rate;
@@ -369,7 +369,9 @@ static void rx_symbol(v32call_t *c)
         int hard;
         out = vit_step(c, pr, pi_, &hard);
         dx = c->tx.pts[c->rx_rate][hard][0]; dy = c->tx.pts[c->rx_rate][hard][1];
-        mu = 0.02; kp = 0.03; kf = 1e-4;
+        /* (V.32terbo: the equaliser finishes converging in data, at 512 points:
+         * 2.5 times V.32bis's step clears a -100 ppm line's first 100 symbols) */
+        mu = c->rx_rate >= 5 ? 0.05 : 0.02; kp = 0.03; kf = 1e-4;
     }
     er = pr - dx; ei = pi_ - dy;
     c->mse += (er * er + ei * ei - c->mse) / 32;
@@ -435,7 +437,15 @@ static void rx_timing(v32call_t *c, double p)
     if (fabs(xr) + fabs(xi) < 1e-9) return;
     e = atan2(xi, xr) / (2 * PI);                    /* cycles of the symbol clock */
     if (c->rxmode == 1) c->tnext -= 0.3 * e * SPS;
-    else {
+    else if (c->rxmode == 4 && c->rx_rate >= 5) {
+        /* V.32terbo's data: the band-edge detector's pattern noise walked
+         * the integrator (V.32bis's gains) far enough to break a 512-point
+         * decision for 25 symbols at a time on a clean line; a quarter of the
+         * gain and a tenth of the integral hold the timing still (the clock
+         * offset is learned before data: it only has to be held) */
+        c->t_integ += 1e-5 * e * SPS;
+        c->tnext -= 0.005 * e * SPS + c->t_integ;
+    } else {
         c->t_integ += 1e-4 * e * SPS;
         c->tnext -= 0.02 * e * SPS + c->t_integ;
     }
@@ -662,7 +672,7 @@ static void tx_control(v32call_t *c)
             unsigned common = word_rates(c->r3) & word_rates(c->r1) & c->cfg.rates;
             int k;
             c->rate = -1;
-            for (k = 0; k < 5; k++) if (common & (1u << k)) c->rate = k;
+            for (k = 0; k < VC_NRATES; k++) if (common & (1u << k)) c->rate = k;
             if (c->rate < 0) { vc_tx_set(t, VC_SILENCE); go(c, VCS_FAILED); break; }
             t->rword = rate_word(1u << c->rate) | 0xF000u | c->rsv;
             go(c, VCS_E); c->seg = 1;

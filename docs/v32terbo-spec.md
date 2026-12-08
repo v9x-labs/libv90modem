@@ -4,7 +4,8 @@ What a USR Courier sends at 16800 and 19200 bit/s after E, measured from our
 own recordings. This settles gaps G2, G3 and G4 of issue #42
 (`vt_technical.md`): the point maps and their labels, the coding, and the
 warp. G1 (the rate-signal bits) was settled earlier: B13 names 16800 and B14
-names 19200.
+names 19200. Section 8 records what the captures leave open (the rate
+thresholds), decided from our own simulations.
 
 **Clean room.** The only sources are the published ITU-T V.32 and V.32bis
 texts and our recordings. Nothing here comes from D-Modem, SpanDSP,
@@ -298,6 +299,39 @@ There is one row per label:
   - `trellis+turn`: a quarter turn of a trellis label.
 - **n:** sightings in the data decode. Labels from the ones also count the
   ones.
+
+## 8. Choices the captures leave open, made from our simulations
+
+The captures do not show how a terbo modem picks its rate. libv90modem
+decides it the way it does for V.32bis: R3 names the highest common rate
+whose threshold the receiver's mean-square error at R3 is under, and a
+rate in data is given up when the error passes a second threshold
+(`v32_rate_mse`, `v32_retrain_mse` in `v32/v32.c`). The terbo values come
+from `v32/test/test_call`'s noise rows: our answerer against the test peer,
+mu-law, near and far echo, white noise at both receivers, 8 s of data each
+way.
+
+| Rate | Errors in data begin at | Error in data there (4096 per unit²) | R3 threshold | Taken down to | Retrain at |
+|---|---|---|---|---|---|
+| 19200 | SNR about 27.5 dB (0 at 29, 324 at 27) | about 250 | 150 | about 29.5 dB | 250 |
+| 16800 | SNR about 25 dB (0 at 26, 204 at 24) | about 430 | 250 | about 27 dB | 430 |
+
+- The error at R3, from TRN's four points, is about 0.8 of the error in
+  data at the same SNR, with some 20 % between lines (three noise seeds a
+  step, 24 to 34 dB). So the thresholds leave about 2 dB of SNR to where errors
+  begin. V.32bis's formula (decisions 2.8 standard deviations from a
+  boundary) would give 107 and 214, which leave about 3 dB.
+- The retrain thresholds sit where errors begin; V.32bis's sit a little
+  short of it.
+- Not decided from a capture, and the live calls should confirm: whether
+  the Courier picks its terbo rates as early or as late as this.
+
+Our test peer's double-precision receiver showed what the n10 note above
+guesses at (§6.3). With V.32bis's timing-loop gains, the band-edge
+detector's pattern noise walked the timing far enough to break the
+512-point decisions for some 25 symbols at a time, on a clean line, where
+14400 never broke. A quarter of the proportional gain and a tenth of the
+integral fixed it. Our own receiver in `v32/` did not show this.
 
 ## Appendix A: 16800 bit/s, 256 points (n9)
 

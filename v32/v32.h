@@ -12,10 +12,10 @@
 /* data signalling rates: index 0..6, 2 + index bits per symbol. 0..4 are
  * V.32bis's. 5 and 6 are V.32terbo's (16800 and 19200 bit/s, issue #42,
  * docs/v32terbo-spec.md): their rate-signal bits are B13 and B14, their
- * 256- and 512-point maps v32_tabs_terbo.c's (v32_point_q); no way to be
- * enabled yet (v32_init and v32_init_call take them out of cfg.rates) */
+ * 256- and 512-point maps v32_tabs_terbo.c's (v32_point_q). Off unless
+ * cfg.rates asks for them (V32_RTERBO); V32_RALL is V.32bis's five */
 #define V32_NRATES      7
-#define V32_NRATES_BIS  5       /* the rates that have tables: V.32bis's */
+#define V32_NRATES_BIS  5       /* V.32bis's rates: 0 .. 4 */
 #define V32_R4800    (1u << 0)
 #define V32_R7200    (1u << 1)
 #define V32_R9600    (1u << 2)
@@ -423,7 +423,7 @@ v32_act v32_policy_default(void *ctx, const v32_meas *meas);
 
 typedef struct {
     int           level;       /* transmit RMS, 16-bit sample units */
-    unsigned      rates;       /* V32_R* enabled */
+    unsigned      rates;       /* V32_R* enabled; V32_RTERBO (16800, 19200) only when named */
     v32_getbit_fn getbit;
     v32_putbit_fn putbit;
     void         *user;

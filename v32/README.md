@@ -82,7 +82,7 @@ history.
 
     v32_cfg cfg;
     cfg.level  = 3000;            /* transmit RMS, 16-bit sample units */
-    cfg.rates  = V32_RALL;        /* V32_R4800 | ... | V32_R14400 */
+    cfg.rates  = V32_RALL;        /* V32_R4800 | ... | V32_R14400; | V32_RTERBO for V.32terbo */
     cfg.getbit = my_getbit;       /* int  (*)(void *user): next data bit to send */
     cfg.putbit = my_putbit;       /* void (*)(void *user, int bit): received bit */
     cfg.user   = my_ctx;
@@ -101,9 +101,11 @@ ITU text exists). Their rate-signal bits are B13 and B14 (`v32_rate_word`,
 radially by its section 5), in `V32_PQ` (64) units per unit of Figure 2-1's
 scale, since the points are not on that grid: `v32_point_q` gives any
 rate's point in those units, `v32_point` and `v32_constel` stay V.32bis's
-(0, 0 and NULL at 5 and 6). They have no mean-square-error threshold yet,
-and `v32_init` / `v32_init_call` take them out of `cfg.rates` (`V32_RALL`,
-V.32bis's five, is every caller's "all"). `V32_NRATES_BIS` (5) is the
+(0, 0 and NULL at 5 and 6). `v32_init` / `v32_init_call` keep them when
+asked for by name (`V32_RALL`, V.32bis's five, stays every caller's "all":
+V.32terbo is off unless `cfg.rates` has `V32_RTERBO` or one of its two
+bits). Their R3 and retrain thresholds were set from `test_call`'s noise
+rows (`v32.c`, and the spec's section 8). `V32_NRATES_BIS` (5) is the
 count of V.32bis's rates, for a loop over them.
 
 * `m.connected` becomes 1 when both directions are in data mode;
@@ -224,8 +226,8 @@ the calls above and, for callers without V.8, `v32_aadet_init/tick`.
 | `test_tx` | line level, spectrum at 600 / 3000 Hz and out of band, and every transmit signal demodulated by an ideal receiver and compared with the Recommendation's states: AC, CA, AA, CC, S, S-bar, TRN (both scramblers, 5.2.3 and Table 4), rate sequences, data at 14400; V.32terbo's 16800 and 19200 too (level, spectrum, and every label of the encoder decoded back from the line) |
 | `test_ec` | echo canceller alone on synthetic hybrids: convergence in 1280 symbols, far echo with the bulk delay right and wrong, long delay, behaviour in double talk |
 | `test_rx` | receiver alone against a double-precision signal built from the tables: S, S-bar, TRN, R, E, data at every rate, levels from 160 to 8000 RMS, a long TRN, noise; V.32terbo's 16800 and 19200 from the spec's model points (sim/v32spec.h): clean, 19200 at 160 and 8000 RMS and after a long TRN, 19200 at 37 dB and 16800 at 34 dB |
-| `test_startup` | whole calls against the test peer with every segment's length asserted: AC >= 128 T and even, the 64 +- 2 T turn-round at the line (both ends), MT and NT against the line's true round trip, 16 T of silence, S 256 T, S-bar 16 T, TRN within 1280..8192, silence >= MT after the caller's S, second S / S-bar / TRN, R3 in whole sequences, E 8 T, B1 128 T, the contents of R1 R2 R3 E; one-way delays of 8, 53 and 303 ms; restricted rate sets at either end |
-| `test_call` | end-to-end bit error counts, both directions, each rate: clean line, G.711 mu-law (through `sim/channel`), hybrid echo, -30 dBm0, +-100 ppm clock offset, +2 / -7 Hz carrier offset, white noise from 32 down to 9 dB SNR; retrain from each end; the line turning noisy: our renegotiation down, which this caller does not answer, then a retrain by itself (8 Note 3); a renegotiation of ours unanswered; driver buffering; carrier loss; no common rate |
+| `test_startup` | whole calls against the test peer with every segment's length asserted: AC >= 128 T and even, the 64 +- 2 T turn-round at the line (both ends), MT and NT against the line's true round trip, 16 T of silence, S 256 T, S-bar 16 T, TRN within 1280..8192, silence >= MT after the caller's S, second S / S-bar / TRN, R3 in whole sequences, E 8 T, B1 128 T, the contents of R1 R2 R3 E; one-way delays of 8, 53 and 303 ms; restricted rate sets at either end; V.32terbo offered by both ends (19200), and with 16800 the top rate in common |
+| `test_call` | end-to-end bit error counts, both directions, each rate: clean line, G.711 mu-law (through `sim/channel`), hybrid echo, -30 dBm0, +-100 ppm clock offset, +2 / -7 Hz carrier offset, white noise from 32 down to 9 dB SNR; retrain from each end; the line turning noisy: our renegotiation down, which this caller does not answer, then a retrain by itself (8 Note 3); a renegotiation of ours unanswered; driver buffering; carrier loss; no common rate; V.32terbo's 19200 and 16800 through the same lines (clean, mu-law, echo, -30 dBm0, clock and carrier offsets), its noise rows (where errors begin: the rows that set its thresholds) and every rate offered from 44 down to 25 dB |
 | `test_v8` | V.8 (`modem/v8ans` against `sim/v8call`) handing over to V.32bis; the AA detector; a caller without V.8 |
 | `test_reserved` | V.32bis's reserved rate-signal bits B13, B14 (Table 5, Note 2): a peer that sets them in R1, R2, R3 and E (the simulated peer, `v32call_set_reserved`) against our answerer and our caller, V.32terbo off: still 14400 bit/s, the bits seen by the receiver but never acted on, never sent by us, and data with no errors |
 | `test_acdet` | call mode's AC / CA detector alone, under our own AA echo: the reversal latency over all sampling phases (`V32_AC_LAT`), weak AC, and what is not AC (our echo alone, tones from 1200 to 3300 Hz, S, data, noise) |

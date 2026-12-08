@@ -210,25 +210,37 @@ static void test_seven_rates(void)
     /* the rate words: V.32bis's five alone leave B13 and B14 at 0 (the terbo
      * bits: test_terbo_words) */
     CHECK_EQ_I(v32_rate_word(V32_RALL) & 6, 0);
-    /* a terbo rate asked for is masked off in both roles; with nothing else asked, every V.32bis rate is */
+    /* a terbo rate asked for is kept in both roles, and an E may name it;
+     * bits past the seven are masked off; with nothing asked, every V.32bis
+     * rate (not terbo's: V32_RTERBO is asked for by name) */
     memset(&cfg, 0, sizeof cfg);
     cfg.level = 3000;
     cfg.rates = V32_RALL | V32_RTERBO;
-    v32_init(&M, &cfg);       CHECK_EQ_I(M.cfg.rates, V32_RALL);
-    CHECK_EQ_I(M.rx.e_rates, V32_RALL);                 /* an E's B13, B14 then name nothing */
-    v32_init_call(&M, &cfg);  CHECK_EQ_I(M.cfg.rates, V32_RALL);
-    CHECK_EQ_I(M.rx.e_rates, V32_RALL);
-    cfg.rates = V32_R9600 | V32_R19200;
-    v32_init(&M, &cfg);       CHECK_EQ_I(M.cfg.rates, V32_R9600);
-    CHECK_EQ_I(M.rx.e_rates, V32_R9600);
-    v32_init_call(&M, &cfg);  CHECK_EQ_I(M.cfg.rates, V32_R9600);
+    v32_init(&M, &cfg);       CHECK_EQ_I(M.cfg.rates, V32_RALL | V32_RTERBO);
+    CHECK_EQ_I(M.rx.e_rates, V32_RALL | V32_RTERBO);
+    v32_init_call(&M, &cfg);  CHECK_EQ_I(M.cfg.rates, V32_RALL | V32_RTERBO);
+    CHECK_EQ_I(M.rx.e_rates, V32_RALL | V32_RTERBO);
+    cfg.rates = V32_R9600 | V32_R19200 | 0x180;
+    v32_init(&M, &cfg);       CHECK_EQ_I(M.cfg.rates, V32_R9600 | V32_R19200);
+    CHECK_EQ_I(M.rx.e_rates, V32_R9600 | V32_R19200);
+    v32_init_call(&M, &cfg);  CHECK_EQ_I(M.cfg.rates, V32_R9600 | V32_R19200);
     cfg.rates = V32_RTERBO;
+    v32_init(&M, &cfg);       CHECK_EQ_I(M.cfg.rates, V32_RTERBO);
+    cfg.rates = 0x80;
     v32_init(&M, &cfg);       CHECK_EQ_I(M.cfg.rates, V32_RALL);
     v32_init_call(&M, &cfg);  CHECK_EQ_I(M.cfg.rates, V32_RALL);
-    /* the per-rate thresholds have their seven entries; terbo's never take a rate */
+    cfg.rates = 0;
+    v32_init(&M, &cfg);       CHECK_EQ_I(M.cfg.rates, V32_RALL);
+    /* the per-rate thresholds have their seven entries, each rate asking a
+     * smaller error than the one below it, and giving up later than it
+     * takes up */
     CHECK(sizeof v32_rate_mse / sizeof v32_rate_mse[0] == V32_NRATES);
     CHECK(sizeof v32_retrain_mse / sizeof v32_retrain_mse[0] == V32_NRATES);
-    CHECK_EQ_I(v32_rate_mse[5], 0); CHECK_EQ_I(v32_rate_mse[6], 0);
+    for (i = 1; i < V32_NRATES; i++) {
+        CHECK(v32_rate_mse[i] > 0 && v32_rate_mse[i] < v32_rate_mse[i - 1]);
+        CHECK(v32_retrain_mse[i] < v32_retrain_mse[i - 1]);
+        CHECK(v32_retrain_mse[i] > v32_rate_mse[i]);
+    }
 }
 
 /* V.32terbo's rate-signal bits (docs/v32terbo-spec.md: B13 names 16800, B14
