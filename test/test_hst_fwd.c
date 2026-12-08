@@ -277,7 +277,7 @@ static void v32_default(void)
     v32tx_set_pulse(&t, &v32_txh[0][0][0], V32_TXL);
     (void)data_hash(&t, 200);                       /* 60 more on 18 */
     v32tx_set_pulse(&t, &hst_fpulse[0][0][0], HST_FL);
-    for (i = 18; i < V32_TXL_MAX + V32_TXD; i++) stale |= t.br[i] | t.bi[i];
+    for (i = 18; i < V32_TXH; i++) stale |= t.br[t.h + i] | t.bi[t.h + i];
     ha = data_hash(&t, 2000);
     prbs = 0x5a5a5u;
     v32tx_init(&u, 1, 3000, prbs_bit, NULL);
@@ -324,7 +324,7 @@ static double data_run(const int16_t *pulse, int len)
             /* made at phase t.acc - 3 (thirds of a sample) of this sample;
              * on the line V32_TXD symbols later, at the centre of its pulse
              * t.pulse_len / 2 after that */
-            symr[nsym] = t.br[0] / V32_PQ; symi[nsym] = t.bi[0] / V32_PQ;     /* (V32_PQ units) */
+            symr[nsym] = t.br[t.h] / V32_PQ; symi[nsym] = t.bi[t.h] / V32_PQ;     /* (V32_PQ units) */
             symt[nsym++] = n - (t.acc - 3) / 3.0 + (V32_TXD + t.pulse_len / 2.0) * 10 / 3;
         }
     }
@@ -510,7 +510,7 @@ static long run(hst_ftx_t *t, src_t *s, rec_t *r, int n)
         if (!t->tx.newsym) continue;
         /* the symbol was rotated by (-j)^k, k = the count before this one mod 4 */
         k = (t->tx.rot - 1) & 3;
-        x = t->tx.br[0] / V32_PQ; y = t->tx.bi[0] / V32_PQ;         /* (V32_PQ units) */
+        x = t->tx.br[t->tx.h] / V32_PQ; y = t->tx.bi[t->tx.h] / V32_PQ;         /* (V32_PQ units) */
         for (i = 0; i < k; i++) { tmp = x; x = -y; y = tmp; }
         if (r->n < MAXSYM) {
             r->seg[r->n] = (int8_t)hst_ftx_seg(t);
@@ -1866,6 +1866,14 @@ static int32_t fp_rand(int32_t span)
     return (int32_t)((fp_r >> 8) % (uint32_t)(2 * span + 1)) - span;
 }
 
+/* the same symbols k = 0 .. V32_TXH - 1 back (wherever in br, bi: the rung-out
+ * shortcut leaves h where it was, v32tx_tick moves it) */
+static int same_history(const v32tx_t *a, const v32tx_t *b)
+{
+    return memcmp(a->br + a->h, b->br + b->h, V32_TXH * sizeof a->br[0]) == 0
+        && memcmp(a->bi + a->h, b->bi + b->h, V32_TXH * sizeof a->bi[0]) == 0;
+}
+
 static void fast_paths(void)
 {
     static v32_vit_t a, b;
@@ -1909,7 +1917,7 @@ static void fast_paths(void)
                 ref = t.tx;
                 y = hst_ftx_tick(&t);
                 if (v32tx_tick(&ref) != y || ref.acc != t.tx.acc || ref.rot != t.tx.rot || ref.nsym != t.tx.nsym
-                    || ref.newsym != t.tx.newsym || memcmp(ref.br, t.tx.br, sizeof ref.br) || memcmp(ref.bi, t.tx.bi, sizeof ref.bi))
+                    || ref.newsym != t.tx.newsym || !same_history(&ref, &t.tx))
                     sdiff++;
                 quiet++;
             } else (void)hst_ftx_tick(&t);

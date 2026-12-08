@@ -98,6 +98,8 @@ int  v32_decode_bits(int rate, int label, int *yprev);
 #define V32_TXD 6                 /* symbols by which the line signal trails the canceller's reference */
 /* the longest pulse v32tx_set_pulse takes: HST's forward pulse (modem/hst_tabs.h, HST_FL) */
 #define V32_TXL_MAX 30
+/* symbols of history the transmitter keeps: the longest pulse, V32_TXD back */
+#define V32_TXH (V32_TXL_MAX + V32_TXD)
 /* samples from the tick that generates a symbol to the centre of its pulse on the line */
 #define V32_TX_DELAY ((V32_TXD + V32_TXL / 2) * 10 / 3)
 typedef enum {
@@ -111,11 +113,16 @@ typedef enum {
 typedef struct {
     int        answer;
     v32_txmode mode;
-    /* symbols, carrier rotation applied, newest first. The line signal is
-     * built from the ones V32_TXD back; the echo canceller's reference from
-     * the newest, so that it leads the echo it has to model. V32_PQ units
-     * (V.32terbo's points are not on Figure 2-1's grid) */
-    int16_t    br[V32_TXL_MAX + V32_TXD], bi[V32_TXL_MAX + V32_TXD];
+    /* symbols, carrier rotation applied, newest first: br[h + k], bi[h + k]
+     * is the one k symbols back, k < V32_TXH. The line signal is built from
+     * the ones V32_TXD back; the echo canceller's reference from the newest,
+     * so that it leads the echo it has to model. V32_PQ units (V.32terbo's
+     * points are not on Figure 2-1's grid). A symbol goes in at h - 1; at
+     * h = 0 the history first moves up by V32_TXH, once in V32_TXH symbols
+     * (a shift by one place every symbol cost HST's held forward channel
+     * 1 % once the symbols were 16-bit) */
+    int16_t    br[2 * V32_TXH], bi[2 * V32_TXH];
+    int        h;                 /* the newest symbol's index in br, bi: 0 .. V32_TXH */
     const int16_t *pulse;         /* the line pulse: [10][pulse_len][2], v32_txh's layout */
     int        pulse_len;         /* symbols */
     int        acc;               /* pulse phase 0..9 (thirds of a sample) */

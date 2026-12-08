@@ -210,7 +210,8 @@ int16_t hst_ftx_tick(hst_ftx_t *t)
          * one HST_FTX_QUIET back is a silent one; past the pulse's history
          * v32tx_set_pulse cleared them) is 0, with its count, its carrier's
          * quarter turns and its shift of zeros; the count and the turns
-         * alone here (Task 23c: the transmitter idle while we hold the back
+         * alone here, h left where it is: an all-zero history is the same
+         * wherever it sits (Task 23c: the transmitter idle while we hold the back
          * channel; test_hst_fwd fast_paths) */
         v32tx_t *x = &t->tx;
         x->newsym = 0;

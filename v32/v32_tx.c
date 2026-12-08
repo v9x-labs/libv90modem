@@ -12,7 +12,8 @@ void v32tx_init(v32tx_t *t, int answer, int level, v32_getbit_fn getbit, void *u
     int i;
     t->answer = answer;
     t->mode = V32_TX_SILENCE;
-    for (i = 0; i < V32_TXL_MAX + V32_TXD; i++) t->br[i] = t->bi[i] = 0;
+    for (i = 0; i < 2 * V32_TXH; i++) t->br[i] = t->bi[i] = 0;
+    t->h = V32_TXH;
     t->pulse = &v32_txh[0][0][0]; t->pulse_len = V32_TXL;
     t->acc = 10; t->rot = 0; t->ref = 0; t->newsym = 0;
     t->gain = (int32_t)(((int64_t)level << 12) / v32_tx_rms_q12);
@@ -35,8 +36,8 @@ void v32tx_set_pulse(v32tx_t *t, const int16_t *taps, int len)
 {
     int i;
     if (len < 1 || len > V32_TXL_MAX) return;
-    /* past the old pulse's history nothing was shifted in: no symbols there */
-    for (i = hist_len(t->pulse_len); i < V32_TXL_MAX + V32_TXD; i++) t->br[i] = t->bi[i] = 0;
+    /* past the old pulse's history are symbols it never read: none there */
+    for (i = hist_len(t->pulse_len); i < V32_TXH; i++) t->br[t->h + i] = t->bi[t->h + i] = 0;
     t->pulse = taps; t->pulse_len = len;
 }
 
@@ -54,7 +55,13 @@ static int sbit(v32tx_t *t, int b) { return v32_scramble(&t->scr, t->answer, b);
 static void next_symbol(v32tx_t *t)
 {
     int x = 0, y = 0, i, q, n, s = -1, tmp;
-    for (i = hist_len(t->pulse_len) - 1; i > 0; i--) { t->br[i] = t->br[i - 1]; t->bi[i] = t->bi[i - 1]; }
+    /* the history one symbol older: at h = 0 moved up first, all but its
+     * oldest symbol, which the new one pushes out */
+    if (t->h == 0) {
+        for (i = 0; i < V32_TXH - 1; i++) { t->br[V32_TXH + i] = t->br[i]; t->bi[V32_TXH + i] = t->bi[i]; }
+        t->h = V32_TXH;
+    }
+    t->h--;
     switch (t->mode) {
     case V32_TX_SILENCE: break;
     case V32_TX_AC:   s = (t->nsym & 1) ? 2 : 0; break;
@@ -95,7 +102,7 @@ static void next_symbol(v32tx_t *t)
     /* carrier: (-j)^k */
     for (i = 0; i < t->rot; i++) { tmp = x; x = y; y = -tmp; }
     t->rot = (t->rot + 1) & 3;
-    t->br[0] = (int16_t)x; t->bi[0] = (int16_t)y;
+    t->br[t->h] = (int16_t)x; t->bi[t->h] = (int16_t)y;
     t->nsym++;
 }
 
@@ -107,21 +114,22 @@ typedef char v32_check_pq[(1 << PQ_SHIFT) == V32_PQ ? 1 : -1];
 
 int16_t v32tx_tick(v32tx_t *t)
 {
-    const int16_t *h, (*w)[2];
+    const int16_t *h, (*w)[2], *br, *bi;
     int32_t acc = 0, ref = 0;
     int64_t v;
     int j, n = t->pulse_len;
     t->newsym = 0;
     if (t->acc >= 10) { t->acc -= 10; next_symbol(t); t->newsym = 1; }
     h = t->pulse + 2 * n * t->acc;
+    br = t->br + t->h; bi = t->bi + t->h;
     for (j = 0; j < n; j++)
-        acc += t->br[j + V32_TXD] * h[2 * j] - t->bi[j + V32_TXD] * h[2 * j + 1];
+        acc += br[j + V32_TXD] * h[2 * j] - bi[j + V32_TXD] * h[2 * j + 1];
     /* the echo canceller's reference, with V.32's own pulse only: another
      * pulse's user (HST's forward channel) has no canceller */
     if (t->pulse == &v32_txh[0][0][0]) {
         w = v32_ech[t->acc];
         for (j = 0; j < V32_TXL; j++)
-            ref += t->br[j] * w[j][0] - t->bi[j] * w[j][1];
+            ref += br[j] * w[j][0] - bi[j] * w[j][1];
         v = ((int64_t)ref * t->gain + (1 << (13 + PQ_SHIFT))) >> (14 + PQ_SHIFT);
         t->ref = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
     }

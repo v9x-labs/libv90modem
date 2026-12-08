@@ -72,8 +72,9 @@ objects), `make cost-arm` (instructions per sample), `make tables`.
 
 Size on the ARM target: 14.7 KB of code, 7.9 KB of tables in this directory
 and V.32terbo's 3 KB (plus the sine table of `../modem/sintab.h`, 2 KB);
-`sizeof(v32_t)` is 37152 bytes (ARMv5; the transmitter's symbols are 16-bit
-since V.32terbo), of which 32 KB are the far echo canceller's 2 s of transmit
+`sizeof(v32_t)` is 37312 bytes (ARMv5; the transmitter's symbols are 16-bit
+since V.32terbo, held twice over so that they move once in 36 symbols, not
+shift every symbol), of which 32 KB are the far echo canceller's 2 s of transmit
 history.
 
 ## API
