@@ -60,11 +60,12 @@ void v32_point(int rate, int label, int *x, int *y)
 
 void v32_point_q(int rate, int label, int *x, int *y)
 {
-    const int8_t (*c)[2] = v32_constel(rate);
-    const int16_t (*t)[2] = v32_constel_q(rate);
-    if ((!c && !t) || label < 0 || label >= npoints(rate)) { *x = *y = 0; return; }
-    if (c) { *x = c[label][0] * V32_PQ; *y = c[label][1] * V32_PQ; }
-    else   { *x = t[label][0];          *y = t[label][1]; }
+    const int8_t (*c)[2];
+    const int16_t (*t)[2];
+    if (label < 0 || label >= npoints(rate)) { *x = *y = 0; return; }
+    if ((c = v32_constel(rate)) != NULL) { *x = c[label][0] * V32_PQ; *y = c[label][1] * V32_PQ; return; }
+    if ((t = v32_constel_q(rate)) != NULL) { *x = t[label][0]; *y = t[label][1]; return; }
+    *x = *y = 0;
 }
 
 void v32_state_point(int abcd, int *x, int *y)
@@ -105,7 +106,14 @@ int v32_encode(v32_enc_t *e, int rate, int q, int *x, int *y)
         label = (y0 << n) | (e->y << (n - 2)) | rest;
         e->st = v32_trellis_next(e->st, e->y);
     }
-    v32_point_q(rate, label, x, y);
+    /* V.32bis's rates the way v32_point read them before the terbo tables
+     * (one table lookup a symbol: HST's forward channel is this encoder,
+     * and cost-hst's fwdhold had grown 1.35 % with v32_point_q here) */
+    if (rate < V32_NRATES_BIS) {
+        const int8_t (*c)[2] = v32_constel(rate);
+        if (c) { *x = c[label][0] * V32_PQ; *y = c[label][1] * V32_PQ; }
+        else *x = *y = 0;
+    } else v32_point_q(rate, label, x, y);
     return label;
 }
 
