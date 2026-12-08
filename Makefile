@@ -142,14 +142,14 @@ ARMCOUNT = QEMU='$(QEMU)' COUNTER='$(COUNTER)' QPROF='$(abspath $(BUILD))/qprof'
 CNT_DEP  = $(if $(filter qprof,$(COUNTER)),$(BUILD)/qprof)
 SPANDSP  ?= $(CURDIR)/../peers/spandsp
 
-INC      := -Iinclude -Iapi -Imodem -Iv90 -Iv92 -Iv34 -Iv32 -Iv42 -Isim
+INC      := -Iinclude -Iapi -Imodem -Iv90 -Iv92 -Iv34 -Iv32 -Ivfc -Iv42 -Isim
 
 # ---- the library ----
 V42_SRC  := $(addprefix v42/,v42_hdlc.c v42_detect.c v42_comp.c v44_comp.c v42_lapm.c v42.c v42_mnp.c mnp_frame.c mnp.c)
-CORE_SRC := $(wildcard modem/*.c) $(wildcard v90/*.c) $(wildcard v34/*.c) $(wildcard v32/*.c) $(wildcard v92/*.c) $(V42_SRC)
+CORE_SRC := $(wildcard modem/*.c) $(wildcard v90/*.c) $(wildcard v34/*.c) $(wildcard v32/*.c) $(wildcard vfc/*.c) $(wildcard v92/*.c) $(V42_SRC)
 API_SRC  := api/v90modem.c api/v90modem_diag.c
 LIB_SRC  := $(API_SRC) $(CORE_SRC)
-LIB_HDR  := include/v90modem.h api/v90modem_priv.h api/v90modem_fields.h api/v90modem_diag.h $(wildcard modem/*.h v90/*.h v34/*.h v32/*.h v92/*.h v42/*.h)
+LIB_HDR  := include/v90modem.h api/v90modem_priv.h api/v90modem_fields.h api/v90modem_diag.h $(wildcard modem/*.h v90/*.h v34/*.h v32/*.h vfc/*.h v92/*.h v42/*.h)
 LIB_OBJ  := $(patsubst %.c,$(BUILD)/obj/%.o,$(LIB_SRC))
 PIC_OBJ  := $(patsubst %.c,$(BUILD)/pic/%.o,$(LIB_SRC))
 
@@ -168,7 +168,7 @@ SIM_SRC  := sim/g711.c sim/noise.c sim/filt.c sim/resamp.c sim/channel.c sim/v8c
 SIM_OBJ  := $(patsubst %.c,$(BUILD)/obj/%.o,$(SIM_SRC))
 # every modem source, and the modulations' directories
 MODEM_SRC := $(wildcard modem/*.c) \
-             $(wildcard v90/*.c) $(wildcard v34/*.c) $(wildcard v32/*.c) $(wildcard v92/*.c)
+             $(wildcard v90/*.c) $(wildcard v34/*.c) $(wildcard v32/*.c) $(wildcard vfc/*.c) $(wildcard v92/*.c)
 T_SRC    := $(SIM_SRC) $(MODEM_SRC)
 HDRS     := $(wildcard modem/*.h sim/*.h test/*.h v90/*.h v34/*.h v92/*.h v90/test/v90_dec.h)
 # where the tests read their data files (test/test.h), unless EXTRA_CPPFLAGS names it
@@ -191,7 +191,7 @@ HST_PARTS := 1 2 3 4 5 6
 # test_answer_hst_xid likewise, three parts (-DHSTX_PART=k)
 HSTX_PARTS := 1 2 3
 API_TESTS := test_api test_ec_fields test_getters_compat test_sup test_sup_shadow test_decision test_reneg test_v32terbo test_v32_slip test_restarts test_data_end test_v34align test_slips test_line_events test_rideout test_bearer test_diag test_neg test_qc test_mnp_call test_ec_hstlink test_x2 test_v23_api test_call_pcm test_phase2 $(addprefix test_answer_hst_,$(HST_PARTS)) $(addprefix test_answer_hst_xid_,$(HSTX_PARTS))
-SUBS     := v34 v90 v92 v42 v32
+SUBS     := v34 v90 v92 v42 v32 vfc
 
 .PHONY: test-x2-courier test-k56-sm56 test-fixtures replay-extra test-examples all lib dev install uninstall clean check check-arm check-ubsan test test-arm test-all test-times test-api test-interop examples bench-v90 bench-v34 bench-v90a bench-v90c bench-v92c replay
 all: lib examples
@@ -261,7 +261,7 @@ check-version:
 # every header of the library (api/ included), its subdirectories' tests
 # and include/ compiled alone with only -I. -Iinclude: each includes what it uses, by a
 # path relative to itself
-HDR_ALONE := $(sort $(shell find api modem v34 v90 v92 v32 v42 include -name '*.h'))
+HDR_ALONE := $(sort $(shell find api modem v34 v90 v92 v32 vfc v42 include -name '*.h'))
 .PHONY: check-headers
 check-headers:
 	@mkdir -p $(BUILD)/hdr; fail=0; \

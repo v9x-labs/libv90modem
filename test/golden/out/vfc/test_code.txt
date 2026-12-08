@@ -1,0 +1,6 @@
+constellation, cosets
+trellis: the observer form is the spec's rule
+shell mapper, part A
+encoder, part B (80 symbols)
+encoder, vfc_p9's data (6840 points)
+vfc test_code: 1534 checks, 0 failures

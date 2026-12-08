@@ -1,0 +1,4 @@
+modulator: vfc_p9's sequence 2, E and 14000 data symbols
+  error -66.7 dB under the reference, peak 6969, checksum a86e18d6
+modulator: gain
+vfc test_mod: 9 checks, 0 failures
