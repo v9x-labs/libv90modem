@@ -1,0 +1,21 @@
+decoder: vfc_p9's points back to its bits (GPA, then GPC)
+decoder: the Courier caller's data (vfc_p7, GPC) is all ones
+decoder: noisy points, Viterbi against hard decisions
+  sigma 0.40: 161 of 6840 hard decisions wrong, 580 trellis violations; 0 bits wrong after Viterbi
+  sigma 0.45: 359 of 6840 hard decisions wrong, 1221 trellis violations; 0 bits wrong after Viterbi
+line clean: -70 dBm0 noise, 0.0 Hz, 0 ppm, linear
+  trained: 39.7 dB
+  data: 37.9 dB, 0 of 83096 bits wrong, 0 trellis violations, 0 shell errors
+line noise 21 dB: -44 dBm0 noise, 0.0 Hz, 0 ppm, linear
+  trained: 21.7 dB
+  data: 19.6 dB, 0 of 83096 bits wrong, 212 trellis violations, 0 shell errors
+line noise 17 dB: -40 dBm0 noise, 0.0 Hz, 0 ppm, linear
+  trained: 17.7 dB
+  data: 16.6 dB, 0 of 83096 bits wrong, 4968 trellis violations, 0 shell errors
+line offsets: -50 dBm0 noise, 4.0 Hz, 20 ppm, mu-law
+  trained: 22.8 dB
+  data: 19.9 dB, 0 of 83096 bits wrong, 0 trellis violations, 0 shell errors
+line offsets -: -50 dBm0 noise, -6.0 Hz, -30 ppm, mu-law
+  trained: 27.7 dB
+  data: 28.9 dB, 0 of 83096 bits wrong, 0 trellis violations, 0 shell errors
+vfc test_rx: 46 checks, 0 failures

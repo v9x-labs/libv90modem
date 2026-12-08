@@ -22,6 +22,8 @@
 #define V90D_VFC_H
 #include <stdint.h>
 #include "../v34/v34.h"
+#include "../modem/qamrx.h"
+#include "../modem/v34train.h"
 
 /* ---- rates (spec 5.1, 7.1) ------------------------------------------ */
 
@@ -140,5 +142,83 @@ void    vfc_mod_push(vfc_mod_t *m, int re_q11, int im_q11);
 void    vfc_mod_push_q(vfc_mod_t *m, unsigned q);            /* j^q */
 void    vfc_mod_push_pt(vfc_mod_t *m, vfc_pt_t p, unsigned rot);  /* (x + j y) VFC_U j^rot */
 int16_t vfc_mod_out(vfc_mod_t *m);
+
+/* ---- the receiver (spec 7.7) ----------------------------------------- */
+
+/* Per sample: vfc_rx_sdet (before the start-up's S-bar) and vfc_rx_tick;
+ * on a symbol (vfc_rx_tick returned 1; its number q.nsym - 1) one of
+ * vfc_rx_known, vfc_rx_dec4, vfc_rx_data (or qamrx_update with no flags,
+ * to keep the grid running) before the next sample.
+ *
+ * The receiver's frame: a training symbol j^q is received as
+ * (1 + j) QRX_REF j^q (modem/qamrx's 4-point grid). Data mode decodes the
+ * 40 points (spec 7.4) at 26.5 degrees in that frame (7.6), through a
+ * Viterbi decoder on the 32-state trellis (VFC_VIT_DEPTH symbols of
+ * delay), the differential decoder (7.5), the inverse shell mapper and the
+ * data-mode descrambler of the far transmitter (7.2). */
+/* The lock check runs the trellis on the hard decisions, its Y0 register
+ * taken from each received point: the state is the received sequence's once
+ * every register is known, five symbols and as many more as the AND term
+ * (spec 7.5) keeps w2 open, a few in practice */
+#define VFC_LOCK_SYMS 16
+#ifndef VFC_VIT_DEPTH
+#define VFC_VIT_DEPTH 24        /* symbols of decision delay */
+#endif
+
+typedef struct {
+    qamrx_t   q;
+    sdet_t    sd;
+    const v34_params_t *shell;
+    v34_putbit_fn put;
+    void     *user;
+    v34_scr_t scr;              /* the data descrambler (the far transmitter's polynomial) */
+    uint8_t   nxt[32][4];       /* vfc_trellis_next(state, s, p), [state][s | p << 1] */
+    uint32_t  pm[32];           /* path metrics */
+    uint8_t   vprev[VFC_VIT_DEPTH][32];     /* survivors: the state before ... */
+    uint8_t   vlab[VFC_VIT_DEPTH][32];      /* ... and the point taken, ring << 3 | coset */
+    uint8_t   head;             /* the next step's slot */
+    uint8_t   nin;              /* steps held, up to VFC_VIT_DEPTH */
+    uint8_t   v, have_v;        /* the last decided point's V */
+    uint8_t   f5, pos;          /* the mapping frame (mod 5) and its next symbol */
+    uint8_t   ring[VFC_FRAME], lohi[VFC_FRAME];
+    uint8_t   wh, wn;           /* the trellis state of the hard decisions (the lock check),
+                                   and its symbols up to VFC_LOCK_SYMS */
+    uint8_t   sync_at;
+    int32_t   err_avg;          /* the winning path's metric a symbol, smoothed (256: 1 unit^2) */
+    int32_t   sig_avg;          /* the points' power, smoothed, the same units */
+    uint32_t  viol;             /* hard decisions against the trellis rule (spec 7.5: 0 in lock),
+                                   from symbol VFC_LOCK_SYMS of data mode */
+    uint32_t  frames;           /* mapping frames decoded */
+    uint32_t  shell_bad;        /* ... whose rings are not a codeword of their K */
+    uint32_t  bits;             /* bits delivered */
+} vfc_rx_t;
+
+/* far_poly: the far transmitter's scrambler (V34_GPC: the caller); put
+ * gets the data bits. shell (vfc_shell_init) must outlive r */
+void     vfc_rx_init(vfc_rx_t *r, const v34_params_t *shell, int far_poly, v34_putbit_fn put, void *user);
+/* the S -> S-bar detector (V.34's): 1 once a boundary */
+static inline int vfc_rx_sdet(vfc_rx_t *r, int16_t x) { return sdet_tick(&r->sd, x); }
+/* on the detector's event: symbol 0 of the receiver is the one whose
+ * centre is sym_q1 / 2 symbols after the boundary (2 * 17 + 1: the first
+ * symbol after V.FC's S-bar); the AGC from the power heard so far */
+void     vfc_rx_sync(vfc_rx_t *r, int sym_q1);
+static inline int vfc_rx_tick(vfc_rx_t *r, int16_t x) { return qamrx_tick(&r->q, x); }
+/* a known symbol j^q: the loops updated with flags (QRX_*) */
+void     vfc_rx_known(vfc_rx_t *r, unsigned q, int flags, int mu_shift);
+/* a 4-point decision; returns its q */
+unsigned vfc_rx_dec4(vfc_rx_t *r, int flags, int mu_shift);
+/* data mode from the next symbol: mapping frame 0 (K = 17) */
+void     vfc_rx_data_begin(vfc_rx_t *r);
+/* a symbol of data mode: the tentative decision for the loops (flags,
+ * QRX_DENSE added), the Viterbi decoder for the bits */
+void     vfc_rx_data(vfc_rx_t *r, int flags, int mu_shift);
+/* the decoder alone: one point in Q8 lattice units (x * 256, y * 256) */
+void     vfc_rx_put_point(vfc_rx_t *r, int32_t X, int32_t Y);
+/* the decisions still held, along the best path (the end of a test) */
+void     vfc_rx_flush(vfc_rx_t *r);
+/* the equaliser's error against its decisions, dB x 10 (training) */
+int      vfc_rx_snr_db10(const vfc_rx_t *r);
+/* data mode: the points' power over the decoded path's error, dB x 10 */
+int      vfc_rx_data_snr_db10(const vfc_rx_t *r);
 
 #endif

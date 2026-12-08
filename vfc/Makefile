@@ -12,11 +12,14 @@ QEMU    ?= qemu-arm-static
 INC     := -I. -I../test -I../sim -I../modem -I../v34
 # the library's sources here, and what they use of the tree: V.34's shell
 # mapper (v34_shell.c), and for the receiver the QAM core and the sine table
-LIB_SRC := vfc_tabs.c vfc_code.c vfc_mod.c ../v34/v34_shell.c
-LIB_HDR := vfc.h vfc_priv.h ../v34/v34.h ../v34/v34_priv.h
+LIB_SRC := vfc_tabs.c vfc_code.c vfc_mod.c vfc_rx.c ../v34/v34_shell.c \
+           ../v34/v34_train.c ../v34/v34_core.c ../v34/v34_constel.c ../modem/qamrx.c ../modem/v34train.c ../modem/sintab.c ../modem/v34_tabs.c ../modem/probe.c
+LIB_HDR := vfc.h vfc_priv.h ../v34/v34.h ../v34/v34_priv.h ../modem/qamrx.h ../modem/v34train.h ../modem/probe.h
+# test side (double allowed): the line (sim/v32line) and what it needs
+SIM_SRC := ../sim/v32line.c ../sim/g711.c ../sim/noise.c ../sim/filt.c ../sim/resamp.c ../sim/channel.c
 TST_HDR := test/tv.h ../test/test.h
 DATA    := -DVFC_DATA_DIR="\"$(CURDIR)/test/data\""
-TESTS   := test_code test_mod
+TESTS   := test_code test_mod test_rx
 
 .PHONY: all test test-arm tables clean build-tests build-tests-arm print-tests print-tests-arm
 all: test
@@ -27,8 +30,8 @@ $(BUILD):
 # the sources compiled once, into an archive each test links (../x.c
 # compiles to up/x.o), for the host and for ARM_CC
 T_FLAGS    = $(CFLAGS) $(EXTRA_CPPFLAGS) $(INC)
-T_OBJ     := $(patsubst %.c,$(BUILD)/tobj/%.o,$(subst ../,up/,$(LIB_SRC)))
-ARM_T_OBJ := $(patsubst %.c,$(BUILD)/arm/tobj/%.o,$(subst ../,up/,$(LIB_SRC)))
+T_OBJ     := $(patsubst %.c,$(BUILD)/tobj/%.o,$(subst ../,up/,$(LIB_SRC) $(SIM_SRC)))
+ARM_T_OBJ := $(patsubst %.c,$(BUILD)/arm/tobj/%.o,$(subst ../,up/,$(LIB_SRC) $(SIM_SRC)))
 ar_for     = $(firstword $(foreach a,$(patsubst %gcc,%ar,$(filter %gcc,$(1))),$(shell command -v $(a))) ar)
 $(BUILD)/tobj/%.o: %.c $(LIB_HDR)
 	@mkdir -p $(dir $@)
