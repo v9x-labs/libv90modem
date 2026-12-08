@@ -18,6 +18,7 @@
  */
 #include <stddef.h>
 #include "v32_priv.h"
+#include "probe.h"
 
 /* ---------------- helpers ---------------- */
 
@@ -243,6 +244,13 @@ void v32rn_watch(v32_t *m)
     m->pol_ev = V32_PEV_NONE;
     a = m->policy ? m->policy(m->policy_ctx, &x) : v32_policy_default(&m->pol, &x);
     why = a.why == V32_WHY_RX_ERRORS ? V32_WHY_RX_ERRORS : V32_WHY_OURS;
+    /* (the cause: callev.h's CEV_OF(why), why + 1 for these two; up a raise's) */
+    if (a.op == V32_ACT_RENEG)
+        supnote(&m->note, a.rate > m->rate ? SUPR_V32_UP : SUPR_V32_DROP, a.rate > m->rate ? SUPA_RATE_UP
+                : a.rate == m->rate ? SUPA_RENEG_SAME : SUPA_RATE_DOWN, a.rate > m->rate ? 8 : why + 1,
+                a.rate >= 0 && a.rate < V32_NRATES ? V32_BITRATE(a.rate) : 0);
+    else if (a.op == V32_ACT_RETRAIN) supnote(&m->note, SUPR_V32_RETRAIN, SUPA_RETRAIN, why + 1, 0);
+    else if (a.op == V32_ACT_GIVE_UP) supnote(&m->note, SUPR_V32_GIVE_UP, SUPA_GIVE_UP, why + 1, 0);
     switch (a.op) {
     case V32_ACT_RENEG:
         /* not begun: the policy hears of it at its next call */
@@ -488,4 +496,20 @@ v32_act v32_policy_default(void *ctx, const v32_meas *x)
         }
     } else p->up_run = 0;
     return a;
+}
+
+int v32_snr_db10(const v32_t *m, int32_t mse)
+{
+    /* the mean power of the points of each rate, signal space units squared
+     * (v32/test/test_code); 4096 = one unit squared, as v32rx_t.mse */
+    static const int pw[V32_NRATES] = { 40, 40, 40, 42, 41 };
+    int v;
+    if (m->rate < 0) return -1;
+    v = probe_db10_32((uint32_t)pw[m->rate] * 4096, (uint32_t)(mse > 0 ? mse : 1));
+    return v < 0 ? 0 : v > 600 ? 600 : v;
+}
+
+int v32_margin_db10(const v32_t *m, int32_t mse)
+{
+    return m->rate < 0 ? 0 : (int)margin_db10(mse, v32_retrain_mse[m->rate]);
 }

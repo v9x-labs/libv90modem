@@ -13,10 +13,10 @@ state (any number of modems in one process, one thread per object at a
 time). Callbacks (`getbit`, `putbit`, `on_event`) are only ever made from
 inside `v90m_process_*()` on the calling thread.
 
-What a callback may do to the modem that calls it: `v90m_retrain`,
+What a callback may do to the modem that calls it: `v90m_retrain`, `v90m_renegotiate`,
 `v90m_cleardown`, `v90m_get_state`, `v90m_get_stats`, `v90m_get_diag`,
 `v90m_get_v34_cap`, `v90m_get_restarts`, `v90m_get_k56`, `v90m_get_qc`,
-`v90m_get_data_end`, `v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2`, `v90m_get_mp_snr` (and anything on another object: every `v90m_ec_*` and `v90m_async_*` function).
+`v90m_get_data_end`, `v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2`, `v90m_get_mp_snr`, `v90m_get_echo`, `v90m_get_decision`, `v90m_link_report` (and anything on another object: every `v90m_ec_*` and `v90m_async_*` function).
 `v90m_reset` returns `V90M_ESTATE` and changes nothing. `v90m_destroy`
 takes effect at the end of the sample under way: no event after it, the
 rest of the block is silence (linear 0, mu-law 0xFF, A-law 0xD5), the
@@ -30,7 +30,7 @@ that goes on. `v90m_init` on the modem's own memory is not allowed.
 NULL: every function checks the object it is given (and the struct that
 `v90m_get_state`, `v90m_get_stats`, `v90m_get_diag`, `v90m_get_v34_cap`,
 `v90m_get_restarts`, `v90m_get_k56`, `v90m_get_qc`, `v90m_get_data_end`,
-`v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2` and `v90m_ec_get_status` fill): with
+`v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2`, `v90m_get_echo` and `v90m_ec_get_status` fill): with
 NULL a function returning `int` returns `V90M_EINVAL`, one returning
 `size_t` or `unsigned long` 0, a `void` one does nothing. Except the four
 called for every bit, `v90m_ec_tx_bit`, `v90m_ec_rx_bit`,
@@ -155,6 +155,7 @@ values. The rule:
 | `V90M_OPT_HST_XID` | 0x80000 | an option (added in 0.8.0), off by default. Answering, with `V90M_MOD_HST` and an endpoint linked (`v90m_ec_link_hst`): HST started through the V.42 XID, as a U.S. Robotics Courier calling a Courier does it. On a V.22bis call at 2400 bit/s our LAPM answers a caller's USR "HST" set in its XID with ours (and offers no compression in that response), and the caller's DM switches the call to HST: our V.22bis carrier off, 935 ms of silence (`HST_XID_GAP_MS`), our forward channel at 9600 with the Courier's short training, the caller's back channel, MNP with no LR; `DATA_STOPPED` at the switch, then `RATES` and `DATA_MOVING`, no second `CONNECTED`. A caller whose XID has no such set, or that answers ours with SABME, gets LAPM as without it. Without `V90M_MOD_HST` or a linked endpoint it changes nothing; `v90m_ec_get_hst_info` tells how HST was agreed; see [answering.md](answering.md), "HST"; calling: ignored |
 | `V90M_OPT_K56_V1` | 0x40000 | an option (added in 0.7.2), off by default, **experimental**. Answering, with `V90M_MOD_K56`: a client that selects K56flex version 1 is acknowledged and our (version 2) start-up runs; it may fail in training, past the point where V.34 could still be had (`V90M_END_K56_FAILED`). Without it such a client is declined (NAK(3)) and goes on to V.8 as without K56flex. For a test number; see [answering.md](answering.md), "K56flex versions". Calling (0.8.0): our MS offers versions 1 and 2 (else 2 alone) |
 | `V90M_OPT_NEG_EVENTS` | 0x200000 | an option (added in 0.8.0), off by default, either role: report `V90M_EV_NEGOTIATION`, see "The negotiation" |
+| `V90M_OPT_DECISION_EVENTS` | 0x2000 | (added in 0.9.0) in `.options` only (in `.modulations`, where bits 0 to 15 are the modulations', `V90M_EINVAL`), off by default, either role: report `V90M_EV_DECISION`, see "The link supervisor's decision records". Off, the event never comes; the records are kept either way |
 | `V90M_OPT_K56_REAL` | 0x800000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56`: K56flex's training with a real server's lengths (Gough Lui's server, measured: TRN1C 16416, Js until the client's S is heard and 0.3 s more, TRN2A 8320, TRN2B at least 4080) instead of SM56's; no S within 11 s of Js: `V90M_END_K56_FAILED`. `v90m_k56.profile` says which ran; calling: ignored |
 | `V90M_OPT_K56_V1_NO_TRN1B` | 0x1000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_OPT_K56_V1`: a client whose MS selected version 1 gets the training without TRN1B, the grid of 24 then counted from TRN1C (our choice). Alone it changes nothing; for a live WebTV test. `v90m_k56.trn1b` says whether TRN1B went out; calling: ignored |
 | `V90M_OPT_K56_ALAW` | 0x4000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56` on an A-law line: K56flex offered there too (V.8bis with the CL's law octet 0xc0, INFO1c 0x009 taken, INFO1a 0x005, the training on A-law codes, data on the A-law tables at 0 dB; a 3 or 6 dB pad ends the call at the client's J24); see [limits.md](limits.md). Without it an A-law line offers no K56flex. Calling (0.8.0): our K56flex client on an A-law line (our MS's law octet A-law, INFO1c 0x009, MICA's data sign); without it an A-law line calls without K56flex |
@@ -214,6 +215,7 @@ processed. The list may grow in a later version, so a `switch` over
 | `V90M_EV_DATA_MOVING` | data moves again both ways (error control: say so to V.42) |
 | `V90M_EV_ENDED` | the modem stopped: see `v90m_state.end` |
 | `V90M_EV_NEGOTIATION` | (added in 0.8.0; only with `V90M_OPT_NEG_EVENTS`) before data mode is reached, something changed of what `v90m_get_negotiation` tells, of `v90m_diag`'s `phase` or `selected`, or `v90m_state.used_v8`. The last one shares its sample with, and comes before, `V90M_EV_CONNECTED`; `v90m_diag.data_reached` already reads 1 in it |
+| `V90M_EV_DECISION` | (added in 0.9.0; only with `V90M_OPT_DECISION_EVENTS`) the modem decided something about the line: a renegotiation, a retrain, a rate, giving up, or not to act; `v90m_get_decision` has the record (see "The link supervisor's decision records"). Raised at the end of the `v90m_process_*` block the decision came in, one event a record, after that block's other events |
 
 `void v90m_get_state(const v90m_t *m, v90m_state *st)`: cheap, fine to read
 after every sample, and after the end (`end` says why).
@@ -434,7 +436,7 @@ after the end until `v90m_reset`. A struct and a function of their own, as
 | `V90M_CAUSE_OURS` (`ours`) | ours: a step of a start-up, retrain or renegotiation failed or ran out of time (Phase 2's own retrains, a time limit of Phases 3 and 4 or of a renegotiation, a failed V.92 start-up, (0.9.0) a wrong B1 in answering V.90's start-up, a calling V.90's failed Phase 3, 4 or renegotiation), HST's training after MNP's agreement and its upshifts, the calling V.90 / V.92 receiver's watch and (0.9.0) V.32bis's policy taking the rate back up once the line is good again, V.32bis's renegotiation asked for (`orig_renegotiate`) or one the far end never answered (then a retrain, also ours), or an engine that says no more |
 | `V90M_CAUSE_RX_ERRORS` (`rx_errors`) | ours: our receiver's errors too many for the rate. V.34 and answering V.90: the rate drop (a renegotiation, or a retrain with no lower rate), and from 0.8.0 the error watch's first answer to a possible slip, a renegotiation at the same rates before any drop; V.92's upstream drop; the calling V.90 / V.92 receiver's watch (a renegotiation down, or a retrain); answering x2: a rate change's B1 more than 1 in 8 wrong, and from 0.8.0 a deaf upstream (its error over the rate's limit for 5 s in data mode; past two retrains `V90M_END_RETRAIN_FAILED`); V.32bis's (from 0.9.0 a renegotiation down to the rate the error allows, or at the lowest rate a retrain); HST's frame errors (our 0x2R one rate lower) |
 | `V90M_CAUSE_RX_LOST` (`rx_lost`) | ours: our receiver lost the far end's data or signal (V.34's and answering V.90's dead receiver; HST holding back: the receiver out of data, or the forward carrier gone) |
-| `V90M_CAUSE_HOST` (`host`) | ours: `v90m_retrain` |
+| `V90M_CAUSE_HOST` (`host`) | ours: `v90m_retrain`, or (0.9.0) `v90m_renegotiate` |
 | `V90M_CAUSE_RX_FRAMES` (`rx_frames`; added in 0.7.7) | ours: our V.34 receiver found itself out of step with the far end's data frames (V.34 in either role, and answering V.90's V.34 upstream): 0.7.7 retrained; from 0.8.0 a renegotiation at the same rates (`last_retrain` 0), whose B1 puts the frames back in about a second; x2 retrains on it and K56flex ends the call (0.8.0). The stream moved by whole symbols: on a packet bearer, a late packet played after the fill that took its place, or a clock jerk (Grandstream HT802v2's hourly SNTP sync). Before 0.7.7 such a call went on with 5 to 40 % of its bits wrong. The evidence that it does not fire otherwise is simulation (v34/README.md, "Resynchronisation"): a host should log it. The name has nothing to do with V.42's frame counter `v90m_ec_status.rx_frames` |
 
 V.22bis's retrains are counted calling only (answering, `v90m_stats.retrains`
@@ -732,6 +734,36 @@ call, 3200 with `V90M_OPT_V34_NO_3429`, a V.90 call's upstream (3429, and
 3200 with the option at both ends), V.92's,
 x2's and K56flex's, and 0.8.0's size getting its prefix alone.
 
+### The echo cancellers (0.9.0)
+
+Appended in 0.9.0 after `rx_sym_rate`: `v90m_echo echo`, which
+`int v90m_get_echo(const v90m_t *m, v90m_echo *e, size_t size)` also fills
+(the link supervisor's stage 1, issue #23). It is versioned by size as
+`v90m_get_phase2` is: pass `sizeof(v90m_echo)` as your program knows it;
+the library fills `min(size, its own sizeof)` octets, zeroes the rest of a
+larger size, sets `e->size` to the octets filled and returns its own
+`sizeof(v90m_echo)`; `V90M_EINVAL` for a NULL `m` or `e` or a `size` under
+`sizeof(size_t)`. It says where each echo canceller has put
+the echo of what we send, and how much of it it takes away. A VoIP jitter
+buffer that grows or shrinks moves that echo; once it leaves its canceller's
+window it is no longer cancelled, the model fades (the loss rises) and the
+SNR falls, and no lower rate mends it.
+
+| member | |
+|---|---|
+| `size_t size` | the octets filled |
+| `int valid` | 1: the figures are live: V.34 (either role), or the answering V.90 / V.92 modem's V.34 upstream, in data mode or a rate renegotiation. 0 otherwise (before data mode, in a retrain, after the end, every other modulation and the V.90 / V.92 caller), and every figure below -1 |
+| `int in_db10, res_db10` | the received power into the cancellers and left after them, 0.1 dB below full scale (32767 squared); -1 for V.90, whose upstream does not measure them |
+| `int near_delay` | samples from our sending to the start of the near canceller's 12 ms window |
+| `int near_peak` | its strongest tap within that window; -1 while the model is empty |
+| `int near_loss_db10` | the echo path's loss as modelled, 0.1 dB; -1 while the model is empty (a line with no echo) |
+| `int far_delay, far_peak, far_loss_db10` | the same for the far canceller, the echo a round trip later (V.34 only, when the round trip is long enough for one); -1 when there is none |
+| `int reserved0` | always 0: the struct ends on its alignment, so that a member appended later is never in padding a smaller build did not read (as `v90m_phase2_t`'s, #40) |
+
+Cheap: fine to read after every sample, and safe from a callback.
+`test/api/test_getters_compat.c` shows it at both ends of V.34 and V.90
+calls, with a hybrid behind the caller and without.
+
 The 0.7 getters (`v90m_get_state`, `v90m_get_stats`, `v90m_get_diag`,
 `v90m_get_v34_cap`, `v90m_get_restarts`, `v90m_get_k56`, `v90m_get_x2`,
 `v90m_get_qc`, `v90m_get_data_end`, `v90m_get_negotiation`) stay, as the
@@ -856,11 +888,97 @@ with the receiver's own fill watch at work and forced off, and that a call
 with false and true slip and hint reports is the same call, sample for
 sample, as one without them.
 
+## The link supervisor's decision records
+
+Added in 0.9.0, stage 1 of the link supervisor (issue #23, #24). Every
+decision the modem takes about the line is recorded: which rule fired,
+what it did and why, and the line as measured then (the last 10 ms
+measurement). The decisions are the modem's own, as before; nothing here
+changes them. Stage 2 adds the supervisor's own judgement alongside, as
+records with `shadow` 1.
+
+`int v90m_get_decision(v90m_t *m, v90m_decision *d, size_t size)` takes
+the oldest record not yet read. It returns the library's
+`sizeof(v90m_decision)`, versioned by size as `v90m_get_status` is (pass
+`sizeof(v90m_decision)` as your program knows it); `V90M_ESTATE` when none
+is waiting; `V90M_EINVAL` for a NULL `m` or `d` or a `size` under
+`sizeof(size_t)`. Four are kept: read them after each block, or at each
+`V90M_EV_DECISION` (with `V90M_OPT_DECISION_EVENTS`, as for
+`V90M_EV_NEGOTIATION`: a host that does not ask never meets the event). When a fifth comes the oldest is dropped, and `seq`
+(which counts every decision of the call from 1) shows the gap.
+`v90m_reset` clears them. Safe from a callback.
+
+| member | |
+|---|---|
+| `seq` | the decision's number this call, from 1 |
+| `ms` | data mode this call, ms, at the end of the block it came in (it stands still in a renegotiation or retrain) |
+| `modulation` | the connection's |
+| `rule` | `v90m_rule`, the branch taken (`V90M_RULE_*`, only ever appended to): `v90m_rule_name` (below) |
+| `action` | `v90m_action`: `V90M_ACT_NONE` (nothing: a request refused, an up-step our own measure turned down), `_RENEG_SAME`, `_RATE_DOWN`, `_RETRAIN`, `_RATE_UP`, `_GIVE_UP`; `_COAST` and `_REPAIR` come with stage 3 |
+| `cause` | `v90m_cause`, with 0.9.0's `V90M_CAUSE_B1` (a B1 undecodable) and `V90M_CAUSE_RATE_UP` (room for a higher rate), which only records carry: `v90m_get_restarts` reports what it did |
+| `shadow` | 0: the modem acted (every stage 1 record) |
+| `rx_bps`, `tx_bps` | the rates in force as it was taken |
+| `rx_bps_to` | the receive rate (or ceiling) asked for; 0 the same, or none |
+| `snr_db10`, `avg_db10` | our receiver's signal to error now, and its mean (what the rate drop reads), 0.1 dB |
+| `margin_db10` | the mean over where the rate in force is given up: below 0 the rate is failing |
+| `fit_bps` | the rate the mean supports, with 3 dB in hand |
+| `step_db10` | the mean a second before less now (6 dB or more: `V90M_EVID_STEP`) |
+| `best_db10` | the call's best mean, from 20 s into each data mode |
+| `level_db10` | the signal out of the equaliser against its nominal |
+| `below_best_s` | seconds in a row 6 dB or more under the best, the rate failing |
+| `since_hole_ms` | since the signal was last gone (a bearer's fill); -1 none |
+| `evid` | `V90M_EVID_*`: `STEP`, `LEVEL` (3 dB from the data mode's own), `COLLAPSE` (the error 12 dB over the limit), `DEAD`, `LOST`, `HOLE` (within a second), `HOST_GAP`, `HOST_SLIP` (the host's reports within a second), `FRAMES` (the frame watch's suspicion), `B1_BAD` |
+| `echo_move` | stage 2: the echo search's verdict; 0 |
+| `link` | the host's last `v90m_link_report`; `link.size` 0: none yet (`v90m_link_counts` ends with a `reserved0`, as `v90m_echo` does) |
+
+A figure the modulation in force does not measure reads `V90M_NA`
+(-32768): the V.90 / V.92 caller has its watch's margin and the SNR only,
+V.32bis no fit or level, the others (V.22bis, HST) none. Records come from
+V.34 (either role), the answering V.90 / V.92 modem's V.34 upstream, the
+V.90 / V.92 caller's downstream, V.32bis, x2's server, V.22bis (calling)
+and HST. A decision taken before the connection's modulation is known (a
+first start-up's) is not recorded.
+
+The rules (`V90M_RULE_*`, appended to only; `v90m_rule_name`):
+
+| rule | where | |
+|---|---|---|
+| `resync` | V.34's error watch | our renegotiation at the same rates first |
+| `resync_bypass`, `resync_f19` | ... | again, where the rules drop: a slip's run, an unbroken run |
+| `slow_frames`, `frames` | ... the frame watch | the same rates: the frames out of step |
+| `drop` | ... | the resyncs spent: a lower rate (a retrain with none) |
+| `b1_ours_step`, `b1_far_retrain`, `b1_fail` | ... B1 undecodable | in our renegotiation a step under it; in the far end's or an up-step's a retrain; at a start-up the end (the V.90 / V.92 answerer's V.34 upstream: the start-up again, a retrain) |
+| `dead`, `lost` | ... | nothing received: retrain; the signal gone: the end |
+| `host_slip`, `host_slip_bypass`, `host_slip_refused` | ... the host's slip report | the resync it brings sooner; refused (a relapse, the budget) |
+| `up_step`, `far_restore`, `up_refused` | ... | a higher rate; the far end's renegotiation after our drop restores the ceiling; an up-step our measure turned down |
+| `v90a_level`, `v90a_collapse`, `v90a_regrace`, `v90a_spent`, `v90a_noise`, `v90a_up` | the V.90 / V.92 caller's watch | retrain (level moved, collapse, soon again), the retrains spent, a renegotiation down (noise), up again |
+| `v32_drop`, `v32_up`, `v32_retrain`, `v32_give_up` | V.32bis's policy | |
+| `x2_b1`, `x2_frames`, `x2_lost`, `x2_deaf` | x2's server | its retrains, or the end |
+| `v22_no_sync`, `v22_no_answer`, `v22_lost` | V.22bis, calling | its retrains |
+| `hst_ask` | HST | a rate change or retrain asked of the far end |
+
+`int v90m_link_report(v90m_t *m, const v90m_link_counts *c)`: the host's
+error-control counters, for the records (and later the supervisor's
+judgement), from V.42 or MNP, the library's own `v90m_ec` or another:
+`peer_busy` (the far end cannot take our data now), I frames sent and
+sent again, REJs sent and received, frames with a bad FCS, T401 expiries;
+totals since the link came up. Versioned by `c->size` as above (members
+past it read 0). Report once a block, or on a change; the modem keeps the
+last, and acts on none of it. `V90M_OK`, or `V90M_EINVAL`. Safe from a
+callback. `v90m-replay` reports its own endpoint's every 10 ms and prints
+each record (a "decision" line).
+
+`test/api/test_decision.c` shows them: a V.34 call whose noise rises 20 dB
+(the resync, the step its B1 brings, the up-step when the noise falls
+again), a V.32bis call (its policy's drop and raise), the link counts, the
+four kept and the gap after them, a smaller size's prefix.
+
 ## Control calls
 
 | | |
 |---|---|
 | `int v90m_retrain(v90m_t *m)` | ask for a retrain. Answering: in data mode of V.92, V.90, V.34, V.32bis, HST (holding the fast channel our short training; holding the back channel our MNP attention 0x2R at the rate in force, the far modem's training answering it; not during a reversal, a rate change or retrain) (x2, K56flex: `V90M_ESTATE`; a K56flex client's own retrain is followed, see [answering.md](answering.md)); answering V.92, V.90 (and V.34 after a V.90 Phase 2): `V90M_ESTATE` when three have run without a minute of data mode between them; answering V.34: when four have run without data mode between them. Calling: once connected in V.22bis at 2400 bit/s, V.32bis, V.34, V.90, V.92. `V90M_OK`, or `V90M_ESTATE` (none of those, or one under way). Calling V.90 / V.92: 70 ms of silence and Tone A, Phase 2 to data mode again (some 7 to 11 s); also during a rate renegotiation; `V90M_ESTATE` when one is under way or three have run without a minute of data mode between them. Either role: a retrain that fails, or one more due past that limit (the far end's, or one the receiver needs; never `v90m_retrain`'s), ends the call with `V90M_END_RETRAIN_FAILED` (the receiver's after a cleardown, V.90 9.7 / V.92 9.11) |
+| `int v90m_renegotiate(v90m_t *m)` | (0.9.0) ask for a rate renegotiation at the limits as they are: some 0.5 s without data, where a retrain takes 8. It begins both ends' frames again, as for a far receiver that has lost its place in ours and decodes nothing right while it stays locked. V.34 (11.6) and V.32bis (8.1, up to the highest rate both ends have), either role; answering V.90 (its V.34 upstream, 9.6.1.1) and V.92 (its PCM upstream); calling V.90 and V.92 (9.6.2.1, 9.8.2.1: the downstream designed anew on the line as it is) and x2. Counted in `v90m_get_restarts` as `V90M_CAUSE_HOST`, unless the far end's renegotiation began first. `V90M_OK`, `V90M_ESTATE` (another modulation, not in data mode, or one under way), or `V90M_EINVAL` for a NULL `m`. Safe from a callback |
 | `int v90m_cleardown(v90m_t *m)` | hang up, telling the far modem where the modulation has a way to (V.90 9.7, V.92 9.11, V.34 11.7, either role): `V90M_OK` when that has begun (`V90M_EV_ENDED` follows within a fraction of a second; V.92 answering: the cleardown is a rate sequence (CPd) with data rate 0, drn = 0, and a caller that does not acknowledge it is given up to 3.5 s); `V90M_ESTATE` when there is nothing to send (V.21, V.22, V.22bis, V.32bis, Bell, or not in data mode): just stop calling `v90m_process_*`. HST (answering; the host has released its endpoint, `v90m_ec_release`, and waited for `v90m_ec_tx_busy` 0 first): the host's bits 30 ms more holding the fast channel, 200 ms holding the back one, so that MNP's LD reaches the far modem, then both carriers stop and the call ends (`V90M_END_CLEARDOWN_OURS`); `V90M_OK`. x2 and K56flex (answering, in data mode or a rate change): `V90M_OK`, and the call ends at once with nothing sent |
 | `int v90m_v23_rts(v90m_t *m, int on)` | V.23 half duplex (`V90M_OPT_V23_HALF`) in data mode: request to send, 1 on, 0 off (V.24's circuit 105); see "V.23". `V90M_OK`; `V90M_ESTATE` when the call is not (yet, or any more) a half-duplex V.23 one in data mode; `V90M_EINVAL` for a NULL `m` |
 | `int v90m_v23_turn(const v90m_t *m)` | ... and where the turn is: `V90M_V23_QUIET` 0 (no carrier either way), `V90M_V23_SENDING` 1 (our carrier is up: its mark before or after the data, or the data), `V90M_V23_RECEIVING` 2 (the far carrier is heard and our receiver is live); `V90M_ESTATE` as for `v90m_v23_rts`, `V90M_EINVAL` for a NULL `m` |
@@ -1094,6 +1212,7 @@ Break options: `V90M_BRK_NONDESTRUCTIVE_INSEQ` (0x00),
 | `attn_tx`, `attn_rx` | MNP: the type of the last LN sent, received (on an HST call the channel's attention codes: 0x1R a reversal, 0x2R a retrain, 0x3R a change by marks, R the rate code) |
 | `rx_unknown`, `rx_unknown_id` | MNP: valid frames of an unknown type; the first octet of the last of them |
 | `peer_ld_reason` | MNP: the reason in the far end's LD, 0 none |
+| `peer_busy` | (0.9.0) the far end cannot take our data now: LAPM's RNR (8.4.7), MNP's credit 0. Its `t401_expiries` meanwhile are no sign of a line in trouble |
 
 `v90m_ec_status` grew in 0.7.0 (the fields from `protocol` on,
 appended): rebuild against the new header.

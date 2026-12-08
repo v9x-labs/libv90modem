@@ -25,9 +25,10 @@
  * calling thread.
  *
  * What a callback may do to the modem that calls it: v90m_retrain,
- * v90m_cleardown, v90m_get_state, v90m_get_stats, v90m_get_diag,
+ * v90m_renegotiate, v90m_cleardown, v90m_get_state, v90m_get_stats, v90m_get_diag,
  * v90m_get_v34_cap, v90m_get_restarts, v90m_get_k56, v90m_get_qc,
- * v90m_get_data_end, v90m_get_negotiation, v90m_get_x2, v90m_get_status, v90m_get_phase2, v90m_get_mp_snr (and anything on another object: every v90m_ec_* and
+ * v90m_get_data_end, v90m_get_negotiation, v90m_get_x2, v90m_get_status, v90m_get_phase2, v90m_get_mp_snr,
+ * v90m_get_echo, v90m_get_decision, v90m_link_report (and anything on another object: every v90m_ec_* and
  * v90m_async_* function).
  * v90m_reset returns V90M_ESTATE and changes nothing. v90m_destroy takes effect at the end of
  * the sample under way: no event after it, the rest of the block is
@@ -42,7 +43,7 @@
  * NULL: every function checks the object it is given (and the struct that
  * v90m_get_state, v90m_get_stats, v90m_get_diag, v90m_get_v34_cap,
  * v90m_get_restarts, v90m_get_k56, v90m_get_qc, v90m_get_data_end,
- * v90m_get_negotiation, v90m_get_x2, v90m_get_status, v90m_get_phase2 and v90m_ec_get_status fill): with NULL a function returning int returns V90M_EINVAL, one
+ * v90m_get_negotiation, v90m_get_x2, v90m_get_status, v90m_get_phase2, v90m_get_echo and v90m_ec_get_status fill): with NULL a function returning int returns V90M_EINVAL, one
  * returning size_t or unsigned long 0, a void one does nothing; the three that
  * read as yes or no give the answer that ends a wait on them: v90m_ec_tx_idle
  * 1 (nothing is owed), v90m_ec_tx_busy and v90m_ec_get_break 0. A NULL buffer with a length above 0 is refused the same way:
@@ -299,6 +300,11 @@ typedef enum {
 /* An option: report V90M_EV_NEGOTIATION (v90m_get_negotiation). Off, the
  * event never comes; the report is kept either way. Both roles. */
 #define V90M_OPT_NEG_EVENTS 0x200000u
+/* (0.9.0) An option, in v90m_cfg.options only (in .modulations it is
+ * V90M_EINVAL): report V90M_EV_DECISION (v90m_get_decision). Off, the
+ * event never comes; the records are kept either way (poll them once a
+ * block). Both roles. */
+#define V90M_OPT_DECISION_EVENTS 0x2000u
 /* Not a modulation (added in 0.8.0): an option bit, off by default.
  * Answering, with V90M_MOD_X2: our upstream lost in x2 data mode (the
  * check that would end the call V90M_END_LOST) starts a retrain of ours
@@ -482,10 +488,17 @@ typedef enum {
     V90M_EV_DATA_STOPPED,       /* data stopped moving (retrain, rate renegotiation) */
     V90M_EV_DATA_MOVING,        /* data moves again both ways (error control: say so to V.42) */
     V90M_EV_ENDED,              /* the modem stopped: see v90m_state.end */
-    V90M_EV_NEGOTIATION         /* (appended; only with V90M_OPT_NEG_EVENTS) before data
+    V90M_EV_NEGOTIATION,        /* (appended; only with V90M_OPT_NEG_EVENTS) before data
                                    mode is reached, something changed of what
                                    v90m_get_negotiation or v90m_get_diag (phase, selected)
                                    tell, or v90m_state.used_v8 */
+    V90M_EV_DECISION            /* (appended, 0.9.0; only with V90M_OPT_DECISION_EVENTS) the
+                                   modem decided something about the line (a renegotiation, a
+                                   retrain, a rate, giving up, or not to): v90m_get_decision
+                                   has the record. At the end of the block (v90m_process_*)
+                                   the decision came in, one event a record: after the
+                                   sample's own events (V90M_EV_DATA_STOPPED for a
+                                   renegotiation it began comes before it) */
 } v90m_event;
 typedef void (*v90m_event_fn)(void *user, v90m_event ev);
 
@@ -619,6 +632,17 @@ int      v90m_process_linear(v90m_t *m, const int16_t *rx, int16_t *tx, size_t n
  * the call with V90M_END_RETRAIN_FAILED (the receiver's after a cleardown,
  * V.90 9.7 / V.92 9.11). */
 int      v90m_retrain(v90m_t *m);
+/* (0.9.0) Ask for a rate renegotiation at the limits as they are: some 0.5
+ * s without data, where a retrain takes 8. It begins both ends' frames
+ * again, as for a far receiver that has lost its place in ours and decodes
+ * nothing right while it stays locked. V.34 (11.6) and V.32bis (8.1, up to
+ * the highest rate both ends have), either role; answering V.90 (its V.34
+ * upstream, 9.6.1.1) and V.92 (its PCM upstream); calling V.90 and V.92
+ * (9.6.2.1, 9.8.2.1: the downstream designed anew on the line as it is) and
+ * x2. Counted as v90m_get_restarts' V90M_CAUSE_HOST, unless the far end's
+ * renegotiation began first. V90M_OK, or V90M_ESTATE (another modulation,
+ * not in data mode, or one under way). */
+int      v90m_renegotiate(v90m_t *m);
 /* Hang up, telling the far modem where the modulation has a way to (V.90
  * 9.7, V.92 9.11, V.34 11.7, either role): V90M_OK when that has begun
  * (V90M_EV_ENDED follows within a fraction of a second; V.92 answering: the
@@ -904,8 +928,8 @@ typedef enum {
     V90M_CAUSE_RX_LOST,     /* ours: our receiver lost the far end's data or
                                signal (V.34's and V.90's dead receiver, HST's
                                receiver out of data or its carrier gone) */
-    V90M_CAUSE_HOST,        /* ours: v90m_retrain */
-    V90M_CAUSE_RX_FRAMES    /* (added in 0.7.7) ours: our V.34 receiver found itself
+    V90M_CAUSE_HOST,        /* ours: v90m_retrain, or (0.9.0) v90m_renegotiate */
+    V90M_CAUSE_RX_FRAMES,   /* (added in 0.7.7) ours: our V.34 receiver found itself
                                out of step with the far end's data frames (V.34's
                                and V.90's upstream: the stream moved by whole
                                symbols, a late packet played late or a clock jerk
@@ -914,6 +938,10 @@ typedef enum {
                                frames back), x2 retrains, K56flex ends. (Its name
                                "rx_frames" has nothing to do with V.42's frame
                                counter v90m_ec_status.rx_frames.) */
+    V90M_CAUSE_B1,          /* (appended, 0.9.0; decision records only) a renegotiation's
+                               or a start-up's B1 could not be decoded */
+    V90M_CAUSE_RATE_UP      /* (appended, 0.9.0; decision records only) room for a higher
+                               rate (v90m_get_restarts counts its renegotiation as "ours") */
 } v90m_cause;
 typedef struct {
     unsigned   reneg_ours, reneg_far;       /* renegotiations, counted as
@@ -933,8 +961,8 @@ typedef struct {
 } v90m_restarts;
 void     v90m_get_restarts(const v90m_t *m, v90m_restarts *r);
 /* "none", "far", "ours", "rx_errors", "rx_lost", "host", "rx_frames"
- * (0.7.7); "?" outside the enum; never NULL, and they do not change within
- * 0.7.x */
+ * (0.7.7), "b1", "rate_up" (0.9.0); "?" outside the enum; never NULL, and
+ * they do not change within 0.7.x */
 const char *v90m_cause_name(v90m_cause c);
 
 /* K56flex's V.8bis exchange (added in 0.7.2): what our CL offered and what
@@ -1266,6 +1294,167 @@ typedef struct {
     unsigned   hints;           /* v90m_line_hint */
 } v90m_line_events;
 
+/* ------------------------------------------- the link supervisor (0.9.0)
+ * Stage 1 of the link supervisor (#23, #24): every decision the modem takes
+ * about the line is recorded (V90M_EV_DECISION, v90m_get_decision): which
+ * rule fired, what it did and why, and the line as measured then. Nothing
+ * here changes what the modem does. */
+
+/* The host's error-control counters (V.42 or MNP, the library's own
+ * v90m_ec or another), for the decision records and, later, the
+ * supervisor's judgement: a host that has them reports them once a block,
+ * or when they change. Versioned by size as v90m_status is: give
+ * sizeof(v90m_link_counts) as the program knows it (in size). The modem
+ * keeps the last report; it acts on none of it. */
+typedef struct {
+    size_t   size;              /* the octets the program filled (sizeof as it knows it) */
+    int      peer_busy;         /* the far end cannot take our data now (RNR, MNP's credit 0) */
+    unsigned i_sent, i_again;   /* I frames (LTs) sent, and sent again */
+    unsigned rej_sent, rej_got; /* REJs sent, received */
+    unsigned bad;               /* frames received with a bad FCS */
+    unsigned t401;              /* T401 expiries */
+    int      reserved0;         /* 0: the struct ends on its alignment (v90m_echo's) */
+} v90m_link_counts;
+/* V90M_OK; V90M_EINVAL for NULL m or c, or c->size under sizeof(size_t)
+ * (members past c->size read 0). Totals since the link came up. Safe from a
+ * callback */
+int      v90m_link_report(v90m_t *m, const v90m_link_counts *c);
+
+/* the branch taken (v90m_decision.rule, v90m_rule_name): only ever
+ * appended to, at the end */
+typedef enum {
+    V90M_RULE_NONE = 0,
+    /* V.34's receiver, either role, and V.90's V.34 upstream */
+    V90M_RULE_B1_OURS_STEP,     /* our renegotiation's B1 undecodable: a step under it */
+    V90M_RULE_B1_FAR_RETRAIN,   /* the far end's renegotiation's (or our up-step's) B1: retrain */
+    V90M_RULE_B1_FAIL,          /* a start-up's B1 undecodable: the call ends (V.34), or the start-up
+                                   is tried again (V.90 / V.92 answering, its V.34 upstream) */
+    V90M_RULE_DEAD,             /* nothing received: retrain */
+    V90M_RULE_SLOW_FRAMES,      /* the error watch, the frames suspect: the same rates */
+    V90M_RULE_RESYNC,           /* the error watch: a renegotiation at the same rates first */
+    V90M_RULE_RESYNC_BYPASS,    /* ... again, where the rules drop, for a slip's run */
+    V90M_RULE_RESYNC_F19,       /* ... again, for an unbroken run */
+    V90M_RULE_DROP,             /* the error watch, the resyncs spent: a lower rate */
+    V90M_RULE_LOST,             /* the signal gone: the call ends */
+    V90M_RULE_FRAMES,           /* the frame watch: the same rates */
+    V90M_RULE_HOST_SLIP,        /* the host's slip report and the run it brought: the resync */
+    V90M_RULE_HOST_SLIP_BYPASS, /* ... where the rules drop */
+    V90M_RULE_HOST_SLIP_REFUSED,/* ... refused (a relapse, or the budget spent) */
+    V90M_RULE_UP_STEP,          /* the line good again: a higher rate */
+    V90M_RULE_FAR_RESTORE,      /* the far end's renegotiation after a drop of ours: the old ceiling */
+    V90M_RULE_UP_REFUSED,       /* an up-step our own measure turned down */
+    /* the V.90 / V.92 caller's downstream watch */
+    V90M_RULE_V90A_LEVEL, V90M_RULE_V90A_COLLAPSE, V90M_RULE_V90A_REGRACE, V90M_RULE_V90A_SPENT,
+    V90M_RULE_V90A_NOISE, V90M_RULE_V90A_UP,
+    /* V.32bis's policy */
+    V90M_RULE_V32_DROP, V90M_RULE_V32_UP, V90M_RULE_V32_RETRAIN, V90M_RULE_V32_GIVE_UP,
+    /* x2's server */
+    V90M_RULE_X2_B1, V90M_RULE_X2_FRAMES, V90M_RULE_X2_LOST, V90M_RULE_X2_DEAF,
+    /* V.22bis, calling */
+    V90M_RULE_V22_NO_SYNC, V90M_RULE_V22_NO_ANSWER, V90M_RULE_V22_LOST,
+    /* HST */
+    V90M_RULE_HST_ASK
+} v90m_rule;
+
+/* what the decision did (v90m_decision.action), cheapest first */
+typedef enum {
+    V90M_ACT_NONE = 0,      /* nothing: a decision not to act (a request refused, an
+                               up-step our own measure turned down) */
+    V90M_ACT_COAST,         /* ride it out, adapting nothing (stage 3) */
+    V90M_ACT_REPAIR,        /* mend the receiver in place (stage 3) */
+    V90M_ACT_RENEG_SAME,    /* a rate renegotiation at the same rates (its B1 puts the
+                               frames back) */
+    V90M_ACT_RATE_DOWN,     /* a renegotiation to a lower rate */
+    V90M_ACT_RETRAIN,
+    V90M_ACT_RATE_UP,       /* a renegotiation to a higher rate (or a higher ceiling) */
+    V90M_ACT_GIVE_UP        /* the call ends */
+} v90m_action;
+/* the evidence the line showed then (v90m_decision.evid) */
+#define V90M_EVID_STEP       0x0001u    /* the receiver's mean error rose 6 dB within a second */
+#define V90M_EVID_LEVEL      0x0002u    /* the signal's level moved 3 dB from the data mode's own */
+#define V90M_EVID_COLLAPSE   0x0004u    /* the error 12 dB or more over the rate's limit */
+#define V90M_EVID_DEAD       0x0008u    /* the error over -9 dB: nothing is being received */
+#define V90M_EVID_LOST       0x0010u    /* the signal 12 dB or more under its nominal */
+#define V90M_EVID_HOLE       0x0020u    /* the signal was gone (a bearer's fill) within a second */
+#define V90M_EVID_HOST_GAP   0x0040u    /* the host reported fill (v90m_line_gap) within a second */
+#define V90M_EVID_HOST_SLIP  0x0080u    /* ... a slip or a hint (v90m_line_slip, _hint) */
+#define V90M_EVID_FRAMES     0x0100u    /* the decoder's frame watch suspected a slip */
+#define V90M_EVID_B1_BAD     0x0200u    /* a B1 could not be decoded */
+#define V90M_NA              (-32768)   /* a figure the modulation in force does not measure */
+
+typedef struct {
+    size_t      size;           /* octets filled (set by v90m_get_decision) */
+    uint32_t    seq;            /* counts every decision this call from 1: a gap is records
+                                   lost (more than four waiting, the oldest dropped) */
+    uint32_t    ms;             /* data mode this call, ms, at the end of the block it came in */
+    v90m_conn   modulation;
+    v90m_cause  cause;
+    v90m_action action;
+    v90m_rule   rule;           /* the branch taken: v90m_rule_name ("resync", "drop", ...) */
+    int         shadow;         /* 0: the modem acted (stage 1's records all); 1 (stage 2):
+                                   what the supervisor would have done, nothing done */
+    int         rx_bps, tx_bps; /* the rates in force as it was taken */
+    int         rx_bps_to;      /* the receive rate (or ceiling) asked for; 0 the same or none */
+    /* the line as measured then (the last 10 ms measurement), 0.1 dB, each
+     * V90M_NA where the modulation in force does not measure it */
+    int         snr_db10;       /* our receiver's signal to error now */
+    int         avg_db10;       /* ... its mean (the one rate_down reads) */
+    int         margin_db10;    /* the mean over where the rate in force is given up; < 0 failing */
+    int         fit_bps;        /* the rate the mean supports, 3 dB in hand; V90M_NA none */
+    int         step_db10;      /* the mean a second before less now */
+    int         best_db10;      /* the call's best mean, from 20 s into each data mode */
+    int         level_db10;     /* the signal against its nominal */
+    int         below_best_s;   /* s in a row 6 dB or more under best with the rate failing */
+    int         since_hole_ms;  /* since the signal was last gone; -1 none */
+    unsigned    evid;           /* V90M_EVID_* */
+    int         echo_move;      /* stage 2: the echo search's verdict, samples; 0 none */
+    v90m_link_counts link;      /* the host's last v90m_link_report; link.size 0: none yet */
+} v90m_decision;
+/* The oldest record not yet read, taken off: returns the library's
+ * sizeof(v90m_decision) (versioned by size as v90m_get_status: give
+ * sizeof(v90m_decision) as the program knows it); V90M_ESTATE when none is
+ * waiting, V90M_EINVAL for NULL m or d or a size under sizeof(size_t).
+ * Four are kept; read them after each block (or at each V90M_EV_DECISION,
+ * with V90M_OPT_DECISION_EVENTS).
+ * v90m_reset clears them. Safe from a callback */
+int      v90m_get_decision(v90m_t *m, v90m_decision *d, size_t size);
+/* short names for a log line, never NULL, "?" outside the enum: "none",
+ * "coast", "repair", "reneg_same", "rate_down", "retrain", "rate_up",
+ * "give_up"; the rules' (docs/api.md has the list) */
+const char *v90m_action_name(v90m_action a);
+const char *v90m_rule_name(v90m_rule rule);
+
+/* The echo cancellers (0.9.0, the link supervisor's stage 1, #23): where
+ * each one has put the echo of what we send, and how much of it it takes
+ * away. A VoIP jitter buffer that grows or shrinks moves the echo; once it
+ * leaves its canceller's window it is no longer cancelled, its model fades
+ * (the loss rises) and the SNR falls, with no lower rate to mend it. Cheap;
+ * fine to read after every sample. Versioned by size as v90m_get_phase2 is:
+ * give sizeof(v90m_echo) as the program knows it; the library fills
+ * min(size, its own sizeof) octets, zeroes the rest of a larger size, sets
+ * e->size to the octets filled and returns its own sizeof (later releases
+ * append members at the end only, after reserved0); V90M_EINVAL for NULL m
+ * or e or a size under sizeof(size_t). v90m_status.echo is the same, whole. */
+typedef struct {
+    size_t size;                /* octets filled (set by v90m_get_echo) */
+    int valid;                  /* 1: the figures below are live: V.34 (either role) or the
+                                   answering V.90 / V.92 modem's V.34 upstream, in data mode
+                                   or a rate renegotiation. 0 otherwise, and every figure -1 */
+    int in_db10, res_db10;      /* received power into the cancellers and left after them, 0.1 dB
+                                   below full scale (32767 squared); -1 where not measured (V.90) */
+    int near_delay;             /* samples from our sending to the start of the near canceller's
+                                   window (12 ms long) */
+    int near_peak;              /* its strongest tap within that window */
+    int near_loss_db10;         /* the echo path's loss as modelled, 0.1 dB; -1 while the model
+                                   is empty */
+    int far_delay, far_peak, far_loss_db10;    /* the same for the far canceller (the echo a
+                                   round trip later, V.34 only); -1 when there is none */
+    int reserved0;              /* always 0: the struct ends on its alignment, so that a
+                                   member appended later is never in padding a smaller
+                                   build of the program did not read */
+} v90m_echo;
+int      v90m_get_echo(const v90m_t *m, v90m_echo *e, size_t size);
+
 /* Every status above in one call (0.8.0, API-I1; owner D-F3). The members
  * are the structs the separate getters fill, field for field the same
  * values at the same moment; those getters stay (thin parts of this one:
@@ -1296,9 +1485,8 @@ typedef struct {
     v90m_data_end    data_end;
     v90m_negotiation negotiation;
     v90m_line_events line;          /* the host's line events (v90m_line_gap ...) */
-    /* appended only, from here on. The symbol rates (0.8.1) come first;
-     * 0.9.0 stage 1's v90m_echo (the link supervisor, #23) goes after
-     * them, and anything later after that. */
+    /* appended only, from here on: the symbol rates (0.8.1), then the
+     * echo cancellers (0.9.0), and anything later after them. */
     int              pad_080;       /* always 0. 0.8.0's struct ends here (line, at 348 on
                                        a 64-bit host, padded to its sizeof 352; 344 on
                                        32-bit): this takes that padding, so that every
@@ -1317,6 +1505,7 @@ typedef struct {
      * V.92 with PCM upstream 8000 both ways */
     int              tx_sym_rate;
     int              rx_sym_rate;
+    v90m_echo        echo;          /* (0.9.0) v90m_get_echo */
 } v90m_status;
 int      v90m_get_status(const v90m_t *m, v90m_status *s, size_t size);
 
@@ -1538,6 +1727,9 @@ typedef struct {
     unsigned long rx_unknown;       /* MNP: valid frames of an unknown type */
     int rx_unknown_id;              /* MNP: the first octet of the last of them */
     int peer_ld_reason;             /* MNP: the reason in the far end's LD, 0 none */
+    int peer_busy;                  /* (0.9.0) the far end cannot take our data now: LAPM's RNR
+                                       (8.4.7), MNP's credit 0. Its T401 expiries meanwhile are
+                                       no sign of a line in trouble */
 } v90m_ec_status;
 
 void        v90m_ec_cfg_default(v90m_ec_cfg *cfg, int originator);

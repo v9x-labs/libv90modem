@@ -334,6 +334,150 @@ report nothing changes, sample for sample.
   is the answering engine's and does not move (106568 on x86-64, 106256
   on armv5 and armv7).
 
+### Added, either role: the echo cancellers' report (the link supervisor's stage 1)
+
+`v90m_get_echo`, and `v90m_echo echo` appended to `v90m_status` after
+`rx_sym_rate` (issue #23, stage 1, #24): where each echo canceller has put
+the echo of what we send, and its model's loss. An echo a jitter buffer
+moved out of its canceller's window shows as a model that fades and an SNR
+that falls; nothing before said so. Live in V.34 data mode and rate
+renegotiations, either role (the near and far cancellers, and the power
+into them and left after them), and for the answering V.90 / V.92 modem's
+V.34 upstream (its near canceller alone); `valid` 0 and every figure -1
+otherwise (docs/api.md "The echo cancellers"). From Will Sowerbutts's
+voip-fixes (f25d359), the internal report 0.8.0 took (`v34dx_echo`) made
+public. `v90m_get_echo` is versioned by size as `v90m_get_phase2` is (a
+`size` first, and a `reserved0` last so that the struct ends on its
+alignment: nothing appended later can hide in padding, as #40 found for
+`v90m_phase2_t`). `v90m_status` grows from 360 to 408 octets on x86-64
+(356 to 400 on 32-bit ARM); `v90m_mem_size()` is unchanged, and nothing
+the modem sends changes. `test_getters_compat`: V.34 at both ends and V.90's answerer,
+with a hybrid behind the caller (the answerer's near canceller at 330
+samples, its loss 21.6 dB) and without (no model: peak and loss -1); V.92's
+PCM upstream and the V.90 / V.92 caller none; none before data mode; a
+smaller size's prefix, a larger one's rest zeroed.
+Simulation and own answerer only.
+
+### Added, either role: the decision records (the link supervisor's stage 1)
+
+`v90m_get_decision` and `V90M_EV_DECISION` (#24): every decision the
+modem takes about the line, recorded with the rule that fired (one of 35,
+`v90m_rule`: the V.34 error watch's resync, its bypasses and drop,
+the B1 rules, the frame watch, the host's slip report taken or refused,
+the up-step and its refusal, the far end's restore; the V.90 / V.92
+caller's watch; V.32bis's policy; x2's server; V.22bis's and HST's
+retrains), what it did (`v90m_action`), why (`v90m_cause`, with
+`V90M_CAUSE_B1` and `V90M_CAUSE_RATE_UP` appended for records only), the
+rates, and the line as measured then: the supervisor's measurements (the
+SNR, its mean, the margin, fit, step, the call's best, level, the run of
+time under the best, the last hole, and `V90M_EVID_*` evidence). The
+0.8.x logs said "too many receive errors"; a record says "resync,
+reneg_same (rx_errors), margin -3.1 dB, step 8.2 dB, evidence step".
+Each engine keeps a note of its last decision (8 octets) that the API
+reads at the end of each block; four records are kept (`seq` shows a gap),
+and the event, when asked for, comes at the end of the block the decision
+came in, one a record. A start-up's B1 undecodable is `b1_fail` with
+the action the pump took: the end for V.34, a retrain for the answering
+V.90 / V.92 modem's V.34 upstream (which tries the start-up again since
+0.9.0).
+`v90m_link_report`: the host's V.42 or MNP counters (peer busy, I frames
+sent and again, REJs, bad frames, T401), copied into each record; the
+modem acts on none of it. `v90m-replay` reports its endpoint's and prints
+a "decision" line a record. Nothing the modem sends changes; of the 10
+real call fixtures' traces, 9 are unchanged (none reaches a decision) and
+`ht802-move`'s gains one line, its resync at 13.751 s (re-recorded:
+`test/fixtures/golden/ht802-move.txt`, that line alone).
+`test_decision`: a V.34 call whose noise rises 20 dB (resync; the step its
+B1 brings, 31200 to 16800; the up-step when it falls again), V.32bis's
+drop and raise; one event a record with the option, none without it (the
+records the same); the option taken in `.options` and refused in
+`.modulations`; the link counts, the four kept and the gap, a smaller
+size's prefix.
+
+- The event only with `V90M_OPT_DECISION_EVENTS` (0x2000, in
+  `v90m_cfg.options` only, as `V90M_OPT_NO_V8` and the HST options are:
+  below bit 16, which in `.modulations` are the modulations', so there it
+  is `V90M_EINVAL`), as
+  0.8.0's `V90M_EV_NEGOTIATION` is with its option: a host that does not ask
+  never meets it. Without it, poll `v90m_get_decision` once a block. The
+  switches over `v90m_event` in `test_answer_hst` and the k56 and x2 peers'
+  bridges name it.
+- ABI: `v90m_event` and `v90m_cause` appended to; new `v90m_decision`
+  (versioned by size), `v90m_link_counts` (ending in a `reserved0`, so that
+  nothing appended later lands in padding), `v90m_action`, `v90m_rule`
+  (`V90M_RULE_*`, appended to only).
+- Cost: the API's check of the engine's note at the end of each block,
+  3100 ARM instructions a second; with the measurements 0.18 % of V.90's
+  data mode through the API on ARMv5 (`rig/bench_api`, +57800 of
+  32268780).
+- Memory: `v90m_mem_size()` grows by 432 more octets (x86-64 107208, 32-bit
+  ARM 106904: with the measurements 616 in all), within
+  `V90M_MEM_SIZE`. `test_api`'s promise of a modem 12000 octets smaller
+  than 0.5.0's is 11500 from 0.9.0.
+
+### Added, either role: the supervisor's measurements, every 10 ms (the link supervisor's stage 1)
+
+`modem/sup.c` (internal, #24): every 10 ms while connected, what the
+receiver of the modulation in force says of the line, in one form for
+every pump (`sup_meas_t`): the SNR now and its mean, the margin over where
+the rate is given up, the rate the mean supports, the level, the error
+watch's run of bad symbols, the last hole in the signal, and evidence
+(a step of 6 dB within a second, the level moved 3 dB, a collapse, a dead
+or lost signal, a hole, the host's reports within a second, the frame
+watch's suspicion); and over the call, the best mean (from 20 s into each
+data mode) and the seconds in a row 6 dB under it with the rate failing
+(Will Sowerbutts's long-run watch, voip-fixes b0118df). V.34 either role,
+the answering V.90 / V.92 modem's V.34 upstream, x2's and K56flex's
+upstream (the shared V.34 receiver, with F20's mean as the one average,
+in place of voip-fixes' 1.3 s one), V.32bis either role (its policy's
+mean, and the margin from that mean, where the policy's own is from the
+error now), and the V.90 / V.92 caller's PCM downstream (its watch's
+margin). HST is not measured until its own stage (#51): for its SNR
+alone the measurements cost 0.37 % of its data mode (cost-hst's
+hst.fwdhold, +1.05 % over `costs.txt` with them, +0.66 % without), and
+its decision records carry none. Each pump's mean is its own: V.34's covers 1024 symbols and
+V.32bis's some 160 ms, so the step test reads a little differently by
+pump. Nothing reads it yet: the decision records (next) carry a copy,
+and stage 2's shadow supervisor will judge on it. Nothing the modem sends
+changes. `v90m_mem_size()` grows by 184 octets (x86-64 106592 to
+106776, 32-bit ARM 106288 to 106472). `v32_snr_db10` and
+`v32_margin_db10` (v32.h): V.32bis's figures for the sup and the caller's
+`v90m_stats.snr_db10`, whose table moves there from `orig.c`. Measured
+at the end of the host's block once 10 ms or more have passed (a block of
+80: every 10 ms), not once a sample, and with `probe_db10`'s results in
+32-bit arithmetic (`probe_log2q8_32`, `probe_db10_32`; its 64-bit division
+is a library call on ARMv5): they cost 0.17 % of V.90's data mode through
+the API on ARMv5 (`rig/bench_api`, one second of data mode, +54700 of
+32268780 instructions), where a measurement once a sample in 64-bit
+arithmetic cost 0.65 %. The engine benches (`make cost-check`) do not
+include the API (`bench_v90` here: 502 fewer a second, 16 ppm). `test_sup`:
+none before the call connects; V.34 at both ends, V.90 at both ends,
+V.32bis at both ends in data mode; the best from 20 s into data mode; the
+noise the answerer hears raised 20 dB, the step seen 250 ms after; the
+host's gap and hint as evidence for a second each.
+### Added, either role: `v90m_renegotiate` and `v90m_ec_status.peer_busy` (the link supervisor's stage 1)
+
+- `v90m_renegotiate`: a rate renegotiation the host asks for, at the
+  limits as they are (#24). V.34 and V.32bis either role, answering V.90
+  and V.92, calling V.90, V.92 and x2; some 0.5 s without data where a
+  retrain takes 8, and it begins both ends' frames again (a far receiver
+  that lost its place in ours, which a transmit slip leaves locked and
+  wrong). Counted in `v90m_get_restarts` as `V90M_CAUSE_HOST` (before,
+  only `v90m_retrain`'s), unless the far end's renegotiation began first.
+  From Will Sowerbutts's voip-fixes (9e5b9f6). `test_reneg`: from either
+  end in V.34, V.90, V.92 and V.32bis, counted once at both ends, no
+  retrain, the host's at the end that asked and the far end's at the
+  other; `V90M_ESTATE` before data mode.
+- `v90m_ec_status.peer_busy`: the far end cannot take our data now (LAPM's
+  RNR, MNP's credit 0), so that a host or the supervisor does not read the
+  T401 expiries meanwhile as a line in trouble. From voip-fixes (9e5b9f6).
+  `test_v42` (flow control: 1 while the reader holds off, 0 after) and
+  `test_ec_mnp` (the far end's credit 0 for 3 s: 1 for 2996 ms, then 0).
+- ABI: `v90m_ec_status` grows by `peer_busy`, from 296 to 304 octets on
+  x86-64 (208 to 212 with 32-bit longs and size_t, 224 to 232 on LLP64), so
+  0.9.0's SONAME must change; `v90m_mem_size()` and `v90m_ec_mem_size()`
+  are unchanged.
+
 ### Added, answering: the Quick Connect answer tone's level (experimental)
 
 `v90m_cfg.qc_level_db10` (`int`, appended; default 0, -15 dBm0, below):

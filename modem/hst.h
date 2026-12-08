@@ -978,6 +978,7 @@ typedef struct {
     /* the far end's reversal taken unasked (HST_TAKE_MS) */
     int32_t       tw;                 /* holding forward: samples left of the watch, 0 none */
     int32_t       far_code;           /* the code the far end last sent forward at, 0 never */
+    supnote_t     note;               /* the change asked for last (the supervisor's records) */
 } hst_t;
 
 #endif
