@@ -1119,9 +1119,11 @@ later with no record of its own: a renegotiation that timed out. In
 simulation that happened on a bearer whose clock drifts 100 ppm
 (sim/impair `drift-100`) until the search stopped waiting where it had
 nothing to move: the wait put the renegotiation's E onto the next slip.
-There it now does as well as without the search (bearer A/B, 10 seeds:
-`drift-100` 795 per mille delivered both ways, `drift+100` 257 against
-227).
+There it now mostly goes as without the search: a search that moved
+nothing leaves the rest to the rules and the frame watch (bearer A/B, 10
+seeds: `drift-100` 795 per mille delivered, `drift+100` 227, both as with
+the search off; over seven slip phases of 900 s each, 9 of 14 calls
+go exactly as with it off, two better, three worse).
 
 
 ## Control calls

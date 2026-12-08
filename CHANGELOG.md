@@ -387,7 +387,17 @@ rules answer as without it. docs/api.md, "The echo search".
   slip and the renegotiation timed out into a retrain, and the restored
   rate was one the far end's B1 could not be decoded at (bearer A/B, 10
   seeds, per mille delivered with the search off / on: `drift-100` 795 /
-  51 before, 795 / 795 now; `drift+100` 227 / 154 before, 227 / 257 now).
+  51 before, 795 / 795 now; `drift+100` 227 / 154 before, 227 / 227 now).
+  A search that moved nothing no longer starts the check that the decoder
+  is in step (`sane_start`, kept for after a move): with nothing moved,
+  the frame watch is the check, as without the search. Its earlier
+  renegotiation sent the 900 s soak's `drift-100` call another way, lost
+  at 899 s (21.6 % delivered against 91.3 % off); now it is the same as
+  off. Over seven slip phases of 900 s, 9 of 14 drift calls go exactly
+  as with the search off; of the other five, two do better, three worse
+  (`drift-100` at one phase lost at 764 s, where off stayed up; the
+  soak's `drift+100` stays up but at 31200, flapping: 12.0 % delivered
+  against 75.4 % off; one other only just).
   `test_echo_search`'s three cases where the echo stays (noise that
   stays, noise with no far echo, an echo farther than it searches) now
   end as they do with the search off.

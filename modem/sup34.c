@@ -480,7 +480,7 @@ static void keep(v34dx_t *p)
     qamrx_keep(r, s->favg, s->keep_at[s->keep_i].clock, &s->keep[s->keep_i & 1]);
 }
 
-/* Back in data mode after a disturbance, with nothing renegotiated: a
+/* Back in data mode after a move of the search's, with nothing renegotiated: a
  * receiver in lock can still have the wrong place in the far end's frames,
  * which its error does not show. Out of step by other than whole half data
  * frames, it is garbage alike everywhere, and the shell mapper cannot have
@@ -701,7 +701,11 @@ static void find_tick(v34dx_t *p)
     v34srch_t *s = p->cfg.srch;
     int32_t n = s->find.n, noise;
     int b1 = p->in_reneg && s->b1_bad, wait = s->find_wait && !p->in_reneg, this_one, other, v = ECF_STAYED, d, late;
-    if (p->up.rx_ready && !p->in_reneg && !wait && !s->find_moved && p->up.q_bad == 0) { search_stop(s); sane_start(p); return; }
+    /* good again with nothing moved: the frame watch, as without the search
+     * (sane_start only after a move; after none it renegotiated before the
+     * frame watch would have, and impair drift-100 then went another way:
+     * the soak lost the call) */
+    if (p->up.rx_ready && !p->in_reneg && !wait && !s->find_moved && p->up.q_bad == 0) { search_stop(s); return; }
     if (n == 0 || n % FIND_EVERY != 0 || s->find.pos + 1 != s->find.upto) return;
     late = clk_diff(p->now, s->find_t0) > FIND_TOTAL;
     /* an echo too quiet to be this error has not moved, whatever it did */
