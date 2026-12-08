@@ -1,6 +1,7 @@
 /* V.90 analogue modem: time limits, the receiver's watch on itself,
  * renegotiation and retrain. See v90a.h, v90a_priv.h. */
 #include "v90a_priv.h"
+#include "sup90.h"
 
 /* our rate renegotiation: 1 asked for, 2 for the line down, 3 up again (see v90a.h) */
 int v90a__renegotiate(v90a_t *a, int kind)
@@ -21,11 +22,12 @@ int v90a__renegotiate(v90a_t *a, int kind)
 }
 
 /* once a data frame in data mode: the receiver's error against the noise
- * CP was designed for (v90a.h). The sum over the intervals: a pad or a
- * robbed bit leaves one interval noisier than the others, by design. */
+ * CP was designed for (v90a.h), for the supervisor's rules (sup90a.c,
+ * 0.9.0 #27: they were this watch's). The sum over the intervals: a pad or
+ * a robbed bit leaves one interval noisier than the others, by design. */
 void v90a__line_watch(v90a_t *a)
 {
-    uint64_t e = 0, d = 0, p = (uint64_t)a->rx.pq;
+    uint64_t e = 0, d = 0;
     int s;
     if (++a->rt_clock >= RT_FORGET_FRAMES) { a->rt_clock = 0; if (a->rt_recent > 0) a->rt_recent--; }
     if (a->since_auto < AUTO_GRACE) a->since_auto++;
@@ -34,44 +36,7 @@ void v90a__line_watch(v90a_t *a)
     if (v90arx_fill_take(&a->rx)) return;
     for (s = 0; s < 6; s++) { e += v90arx_mse_slot(&a->rx, s); d += a->dsn[s]; }
     if (!d) return;
-    a->deg_frames = e > 2 * d ? a->deg_frames + 1 : 0;
-    a->good_frames = 4 * e < d ? a->good_frames + 1 : 0;
-    /* collapsed: decisions on nothing (the error 12 dB over the design). Our
-     * V.92 transmitter runs on the clock of this receiver's timing loop,
-     * which now follows noise: it stands until the retrain, so that the PCM
-     * upstream stays whole meanwhile */
-    if (e > 16 * d) {
-        if (a->col_frames++ == 0 && a->pcm) { v90arx_timing_hold(&a->rx, 1); a->col_hold = 1; }
-    } else {
-        a->col_frames = 0;
-        /* the loop goes on once the error is back within twice the design's:
-         * a receiver that only half recovers (its estimate regrown from
-         * nothing, cpu 2) moved the clock some 25 ppm in 150 ms, and the
-         * cleardown that followed went out where the digital modem did not
-         * listen */
-        if (a->col_hold && e <= 2 * d) { a->col_hold = 0; v90arx_timing_hold(&a->rx, 0); }
-    }
-    if (a->deg_frames >= DEG_FRAMES || a->col_frames >= COL_FRAMES) {
-        /* the line's level moved by 3 dB: the DIL's levels no longer hold */
-        int moved = p > 2 * a->mse_ref || 2 * p < a->mse_ref;
-        int rule = a->col_frames ? SUPR_V90A_COLLAPSE : moved ? SUPR_V90A_LEVEL : SUPR_V90A_REGRACE;
-        a->deg_frames = 0;
-        a->auto_down = 1;
-        if (moved || a->col_frames || a->since_auto < AUTO_GRACE) {
-            if (a->rt_recent < V90A_MAX_RETRAINS) { supnote(&a->note, rule, SUPA_RETRAIN, CEV_OF(WHY_RX_ERRORS), 0); a->rt_due = 1; }
-            else {
-                supnote(&a->note, SUPR_V90A_SPENT, SUPA_GIVE_UP, CEV_OF(WHY_RX_ERRORS), 0);
-                a->clear_err = V90A_ERR_RETRAINS; (void)v90a_cleardown(a);
-            }
-        } else {
-            supnote(&a->note, SUPR_V90A_NOISE, SUPA_RATE_DOWN, CEV_OF(WHY_RX_ERRORS), 0);
-            (void)v90a__renegotiate(a, 2);                          /* only the noise rose: CP for it */
-        }
-    } else if (a->good_frames >= UP_FRAMES && a->auto_down && a->since_auto >= AUTO_GRACE && a->down_rate < a->best_rate
-               && (a->cfg.max_rx_bps <= 0 || a->down_rate < a->cfg.max_rx_bps)) {
-        /* what brought the rate down has gone again: once more, up */
-        if (v90a__renegotiate(a, 3) == 0) { a->auto_down = 0; supnote(&a->note, SUPR_V90A_UP, SUPA_RATE_UP, CEV_RATE_UP, 0); }
-    }
+    sup90a_frame(a, e, d);
 }
 
 /* time limits and the transitions that do not come with a symbol */

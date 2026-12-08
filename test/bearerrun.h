@@ -38,10 +38,22 @@ typedef struct {
     impair_stats ab, ba;
 } br_res_t;
 
+/* an end set up again with v90m_cfg.options = opts, as cp_end_init made it */
+static inline int br_end_opts(cp_end_t *e, v90m_role role, unsigned mods, int alaw, unsigned opts)
+{
+    v90m_cfg c;
+    v90m_cfg_default(&c);
+    c.role = role; c.modulations = mods; c.alaw = alaw; c.options = opts;
+    c.getbit = cp_get; c.putbit = cp_put; c.user = e;
+    return v90m_reset(e->m, &c) == V90M_OK ? 0 : -1;
+}
+
 /* the profile on both directions, its first event `first` samples into the
  * call (the B -> A side 3 s after); seed moves both by up to 1 s and seeds
- * the noise fill; data mode run for `secs`. 0, or -1 for a name unknown */
-static inline int br_run(const br_mod_t *m, const char *profile, uint32_t seed, long first, double secs, br_res_t *r)
+ * the noise fill; data mode run for `secs`; both ends with v90m_cfg.options
+ * opts. 0, or -1 for a name unknown */
+static inline int br_run_opts(const br_mod_t *m, const char *profile, uint32_t seed, long first, double secs, unsigned opts,
+                              br_res_t *r)
 {
     static cpair_t p;
     bearer_cfg bc;
@@ -53,6 +65,8 @@ static inline int br_run(const br_mod_t *m, const char *profile, uint32_t seed, 
     if (impair_profile(&bc.ab, profile, first + shift) || impair_profile(&bc.ba, profile, first + shift + 8000L * 3)) return -1;
     bc.ab.seed = 11 + seed; bc.ba.seed = 23 + seed; bc.seed = 4321 + seed;
     if (cp_init(&p, m->mods, m->mods, m->conn, &bc)) return -1;
+    if (opts && (br_end_opts(&p.a, V90M_ROLE_ANSWER, m->mods, bc.law == 1, opts)
+                 || br_end_opts(&p.b, V90M_ROLE_ORIGINATE, m->mods, bc.law == 1, opts))) { cp_free(&p); return -1; }
     if (cp_to_data(&p, 8000L * 60) == 0) {
         r->data = 1;
         r->t_data = p.t_data / 8000.0;
@@ -73,6 +87,11 @@ static inline int br_run(const br_mod_t *m, const char *profile, uint32_t seed, 
     r->ab = p.line.ab.st; r->ba = p.line.ba.st;
     cp_free(&p);
     return 0;
+}
+
+static inline int br_run(const br_mod_t *m, const char *profile, uint32_t seed, long first, double secs, br_res_t *r)
+{
+    return br_run_opts(m, profile, seed, first, secs, 0, r);
 }
 
 /* the share of the run's data delivered and found right, per thousand */

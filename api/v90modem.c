@@ -478,8 +478,9 @@ static void keep_measures(v90m_t *m, int orig)
  * (n of them), the receiver of the modulation in force and the rungs its
  * engine has (none for K56flex, which follows its client). Once a block,
  * not once a sample: a host's block of 80 is every 10 ms. The policy in
- * shadow (stage 2) for every pump but V.34, whose rules are the
- * supervisor's own from stage 3 (modem/sup34.c, #26) */
+ * shadow (stage 2) for every pump but V.34 and V.90 / V.92, whose rules are
+ * the supervisor's own from stage 3 (modem/sup34.c, #26) and stage 4
+ * (modem/sup90d.c, sup90a.c, #27) */
 #define RUNGS_V34 (SUP_RUNG_RENEG_SAME | SUP_RUNG_RATE_DOWN | SUP_RUNG_RETRAIN | SUP_RUNG_RATE_UP | SUP_RUNG_GIVE_UP)
 /* HST is not measured until its own stage (#51): its receiver gives the
  * supervisor no more than its SNR, and the second of means over it cost
@@ -498,7 +499,7 @@ static void sup_measure(v90m_t *m, int orig, int moving, uint32_t n)
         switch (o->phase) {
         case ORIG_V34: sup_from_v34up(&r, &o->e.v34.dx.up, o->e.v34.dx.cfg.sym_rate); r.rungs = RUNGS_V34;
                        sup34_measure(&r, &o->e.v34.dx); policy = 0; break;
-        case ORIG_V90: sup_from_v90a(&r, &o->e.v90); r.rungs = RUNGS_V34; break;
+        case ORIG_V90: sup_from_v90a(&r, &o->e.v90); r.rungs = RUNGS_V34; policy = 0; break;
         case ORIG_V32: sup_from_v32(&r, &o->e.leg.v32); r.rungs = RUNGS_V34; break;
         default: break;
         }
@@ -507,7 +508,7 @@ static void sup_measure(v90m_t *m, int orig, int moving, uint32_t n)
         switch (a->phase) {
         case ANS_V34: sup_from_v34up(&r, &a->v34.dx.up, a->v34.dx.cfg.sym_rate); r.rungs = RUNGS_V34;
                       sup34_measure(&r, &a->v34.dx); policy = 0; break;
-        case ANS_V90: sup_from_v34up(&r, &a->p34.up, a->p34.cfg.sym_rate); r.rungs = RUNGS_V34; break;
+        case ANS_V90: sup_from_v34up(&r, &a->p34.up, a->p34.cfg.sym_rate); r.rungs = RUNGS_V34; policy = 0; break;
         case ANS_X2:  sup_from_v34up(&r, &a->u.x2.up, a->u.x2.sym_rate); r.rungs = SUP_RUNG_RETRAIN | SUP_RUNG_GIVE_UP; break;
         case ANS_K56: sup_from_v34up(&r, &a->u.k56.up, K56D_SYM_RATE); break;
         case ANS_V32: sup_from_v32(&r, &a->u.v32); r.rungs = RUNGS_V34; break;

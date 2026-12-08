@@ -285,7 +285,8 @@ static void long_run(void)
  * their own, one V90M_EV_DECISION each: the step named, its first answer
  * the same rates (never a drop), before the pump acted, with the line as
  * measured; none on the clean line before it. A V.34 call the same, with
- * no shadow record: its rules are the supervisor's own (stage 3, #26) */
+ * no shadow record: its rules are the supervisor's own (stage 3, #26); and
+ * a V.90 call, the answerer's V.34 upstream (stage 4, #27) */
 static long events;
 static void on_ev(void *u, v90m_event ev) { (void)u; if (ev == V90M_EV_DECISION) events++; }
 static void api_call(unsigned mods, v90m_conn conn, const char *name)
@@ -296,7 +297,7 @@ static void api_call(unsigned mods, v90m_conn conn, const char *name)
     v90m_decision r, sh[16];
     long k, first_pump = -1;
     int nsh = 0, npump = 0, i, ok = 1;
-    int shadowed = conn != V90M_CONN_V34;
+    int shadowed = conn != V90M_CONN_V34 && conn != V90M_CONN_V90;
     printf("through the API: a %s call, the noise raised %d dB\n", name, shadowed ? 30 : 20);
     bearer_cfg_clear(&bc);
     bc.noise_a = bc.noise_b = 20;
@@ -371,5 +372,6 @@ int main(void)
     pumps();
     api_call(V90M_MOD_V32BIS, V90M_CONN_V32BIS, "V.32bis");
     api_call(V90M_MOD_V34, V90M_CONN_V34, "V.34");
+    api_call(V90M_MOD_V90 | V90M_MOD_V34, V90M_CONN_V90, "V.90");
     T_REPORT("sup_shadow");
 }

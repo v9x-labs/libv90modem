@@ -994,8 +994,10 @@ before; a record of each still comes. Its purpose is to compare the two
 on real traffic and on the bearer harness before a supervisor that acts
 replaces the pumps' own rules (stages 3 to 7). It runs where the
 measurements do: not HST (stage 6, #51), and not where the modulation has
-no action it could pick (K56flex, V.22bis). Nor, from stage 3 (#26), V.34:
-its rules are the supervisor's own there (`modem/sup34.c`), their records
+no action it could pick (K56flex, V.22bis). Nor, from stage 3 (#26), V.34,
+and from stage 4 (#27), V.90 and V.92 (the answerer's V.34 upstream, the
+caller's PCM downstream): their rules are the supervisor's own there
+(`modem/sup34.c`, `modem/sup90d.c`, `modem/sup90a.c`), their records
 `shadow` 0, and nothing is shadowed.
 
 The causes (`rule`), in the order it names them when more than one shows,
@@ -1034,7 +1036,7 @@ is a named constant in `modem/sup.h` (`SUP_PERSIST_MS`, `SUP_SETTLE_MS`,
 `SUP_HOLD_MIN_S`, `SUP_HOLD_DOUBLINGS`, `SUP_UP_S`, `SUP_UP_HOLD_S`,
 `SUP_LONG_S`), to be tuned on real traffic before any becomes the default
 of a supervisor that acts. V.32bis has no fit, so the supervisor neither
-raises its rate nor names a lower one; the V.90 / V.92 caller likewise.
+raises its rate nor names a lower one.
 The echo search's evidence (`ECHO_MOVED`, `TX_SLIP`, `echo_move`) comes only
 with V.34's rules, which are not shadowed: no shadow record carries it.
 
@@ -1042,7 +1044,7 @@ with V.34's rules, which are not shadowed: no shadow record carries it.
 `test/api/test_sup_shadow.c` drives the policy with scripted measurements
 (the ladder, the judge, the repeat, the back-offs and hold-offs, every
 cause) and checks the records through a V.32bis call whose noise rises 30
-dB, and that a V.34 call has none.
+dB, and that a V.34 call and a V.90 call have none.
 
 ### The echo search
 
@@ -1108,6 +1110,14 @@ never ran a sample of Phase 3 or data). `make check-asan-echo` runs it and
 Cost: with the search on, V.34 data mode costs some 3 % more (32.42 to
 33.39 million ARMv5 instructions a second of line; about 2.7 % of the
 x86-64 CPU time); off, a test a sample (V.34 within its 1 % budget).
+
+V.90 and V.92 have no search yet (0.9.0, #27): the option does nothing
+there. The digital modem's near canceller would be its case only for a
+move of the upstream alone (late or repeated packets on their way to us);
+a move at the caller's ATA slips the PCM downstream as well, and the
+caller retrains on that within 250 ms whatever we do. A host whose
+jitter buffer keeps the stream's timing (fill for a late packet, the late
+one dropped) moves nothing.
 
 What to look for with it on (`V90M_OPT_DECISION_EVENTS`, or
 `v90m_get_decision` after each block): `echo_moved` / `echo_b1_resume`
