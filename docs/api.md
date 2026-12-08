@@ -159,7 +159,7 @@ values. The rule:
 | `V90M_OPT_DECISION_EVENTS` | 0x2000 | (added in 0.9.0) in `.options` only (in `.modulations`, where bits 0 to 15 are the modulations', `V90M_EINVAL`), off by default, either role: report `V90M_EV_DECISION`, see "The link supervisor's decision records". Off, the event never comes; the records are kept either way |
 | `V90M_OPT_ECHO_SEARCH` | 0x0400 | (added in 0.9.0, #26) in `.options` only (in `.modulations` 0x0400 is `V90M_MOD_HST`), experimental, off by default (on a line with steady clock drift it can cost throughput), either role, V.34 when V.8 chose it (not V.90's or V.92's V.34 upstream, nor V.34 from V.90's Phase 2): the echo search, Will Sowerbutts's; see "The echo search" |
 | `V90M_OPT_V32_SLIP_REPAIR` | 0x1000 | (added in 0.9.0, #58) in `.options` only (in `.modulations` 0x1000 is `V90M_MOD_V32TERBO`), off by default, either role, V.32bis and V.32terbo: the slip watch, a sample dropped or repeated on a packet bearer repaired in place; see "The slip watch" |
-| `V90M_OPT_RETRAIN_CLEAN` | 0x0200 | (added in 0.9.0, #30) in `.options` only (in `.modulations` 0x0200 is `V90M_MOD_K56`), off by default, either role, V.34 when V.8 chose it and the V.90 / V.92 answerer's V.34 upstream: the training watch, a retrain once the noise a start-up trained in has gone; see "The training watch" |
+| `V90M_OPT_RETRAIN_CLEAN` | 0x0040 | (added in 0.9.0, #30) in `.options` only (in `.modulations` 0x0040 is `V90M_MOD_BELL103`), off by default, either role, V.34 when V.8 chose it and the V.90 / V.92 answerer's V.34 upstream: the training watch, a retrain once the noise a start-up trained in has gone; see "The training watch" |
 | `V90M_OPT_K56_REAL` | 0x800000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56`: K56flex's training with a real server's lengths (Gough Lui's server, measured: TRN1C 16416, Js until the client's S is heard and 0.3 s more, TRN2A 8320, TRN2B at least 4080) instead of SM56's; no S within 11 s of Js: `V90M_END_K56_FAILED`. `v90m_k56.profile` says which ran; calling: ignored |
 | `V90M_OPT_K56_V1_NO_TRN1B` | 0x1000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_OPT_K56_V1`: a client whose MS selected version 1 gets the training without TRN1B, the grid of 24 then counted from TRN1C (our choice). Alone it changes nothing; for a live WebTV test. `v90m_k56.trn1b` says whether TRN1B went out; calling: ignored |
 | `V90M_OPT_K56_ALAW` | 0x4000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56` on an A-law line: K56flex offered there too (V.8bis with the CL's law octet 0xc0, INFO1c 0x009 taken, INFO1a 0x005, the training on A-law codes, data on the A-law tables at 0 dB; a 3 or 6 dB pad ends the call at the client's J24); see [limits.md](limits.md). Without it an A-law line offers no K56flex. Calling (0.8.0): our K56flex client on an A-law line (our MS's law octet A-law, INFO1c 0x009, MICA's data sign); without it an A-law line calls without K56flex |
@@ -1183,7 +1183,7 @@ cost-arm`); off, 3981 (a test a symbol). `v90m_mem_size()` unchanged.
 
 ### The training watch
 
-Added in 0.9.0 (#30), `V90M_OPT_RETRAIN_CLEAN` (0x0200 in
+Added in 0.9.0 (#30), `V90M_OPT_RETRAIN_CLEAN` (0x0040 in
 `v90m_cfg.options`); off by default. V.34 in either role (when V.8 chose
 it), and the V.90 / V.92 answerer's V.34 upstream.
 

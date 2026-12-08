@@ -505,8 +505,8 @@ typedef enum {
  * V90M_RULE_V32_SLIP, action V90M_ACT_REPAIR, cause V90M_CAUSE_RX_FRAMES.
  * Off by default (docs/api.md "The slip watch") */
 #define V90M_OPT_V32_SLIP_REPAIR 0x1000u
-/* (0.9.0, #30) An option, in v90m_cfg.options only (in .modulations 0x0200
- * is V90M_MOD_K56): a retrain trained in noise, trained again once the
+/* (0.9.0, #30) An option, in v90m_cfg.options only (in .modulations 0x0040
+ * is V90M_MOD_BELL103): a retrain trained in noise, trained again once the
  * line is clean. The echo cancellers learn our echo while the far end is
  * silent in the start-up, and adapt no more in data mode; a retrain whose
  * start-up met a burst of noise leaves them with a model of that noise,
@@ -523,7 +523,7 @@ typedef enum {
  * modem's V.34 upstream. Changes nothing on a call whose start-ups all
  * measured within 6 dB of its best. Off by default (docs/api.md "The
  * training watch") */
-#define V90M_OPT_RETRAIN_CLEAN  0x0200u
+#define V90M_OPT_RETRAIN_CLEAN  0x0040u
 
 /* the modulation of a connection (v90m_state.modulation) */
 typedef enum {

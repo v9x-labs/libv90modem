@@ -336,7 +336,7 @@ report nothing changes, sample for sample.
 
 ### Added, either role: V.34's training watch (#30)
 
-`V90M_OPT_RETRAIN_CLEAN` (new, 0x0200 in `v90m_cfg.options`; off by
+`V90M_OPT_RETRAIN_CLEAN` (new, 0x0040 in `v90m_cfg.options`; off by
 default): V.34 (either role) and the V.90 / V.92 answerer's V.34 upstream
 retrain once the noise a start-up trained in has gone. A retrain in a
 noise burst trained the echo cancellers on the noise (a phantom echo at
@@ -358,11 +358,11 @@ docs/api.md, "The training watch".
   A burst that stays: no record, no retrain. Bursts every 6.8 s: the
   same counts as without it.
 - Bearer A/B (`tools/ab-run.sh`, 10 seeds, V.34 and V.90, base 03face0
-  against `-o 512`): all 14 profiles the same, trial for trial (280
+  against `-o 64`): all 14 profiles the same, trial for trial (280
   pairs). The retrain in a burst over the same 10 seeds (RMS 175 to 275,
   the burst ending 0 to 2 s after the retrain's data): back to 31200 in
   20 of 20 against 2 of 20, 8.6 to 17.8 s after the burst.
-- API: rule `noisy_training` (appended). `build/bearer-trial -o 512`
+- API: rule `noisy_training` (appended). `build/bearer-trial -o 64`
   turns it on at both ends. `v90m_mem_size()` unchanged (narrowed ints).
 
 ### Added, either role: V.32's slip watch (the link supervisor's stage 5)

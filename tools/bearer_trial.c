@@ -14,7 +14,7 @@
  *   -s SECS   data mode to run, 60 by default
  *   -f FIRST  the first events this many seconds into the call (15)
  *   -o N      v90m_cfg.options for both ends, decimal (1024: V90M_OPT_ECHO_SEARCH;
- *             4096: V90M_OPT_V32_SLIP_REPAIR; 512: V90M_OPT_RETRAIN_CLEAN)
+ *             4096: V90M_OPT_V32_SLIP_REPAIR; 64: V90M_OPT_RETRAIN_CLEAN)
  *   -g N      a pass needs the call up at the end and at least N per
  *             thousand of the data delivered right (900)
  *

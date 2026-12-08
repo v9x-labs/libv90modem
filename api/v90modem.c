@@ -242,7 +242,7 @@ typedef char v90m_check_opts_high[(V90M_OPTS & 0xFFFFu) == 0 && (V90M_MOD_ALL & 
  * (0x2000) is no modulation's either (in .modulations it is V90M_EINVAL),
  * and clashes with no other option; nor do the echo search's (0x0400,
  * V90M_MOD_HST in .modulations) and the V.32 slip watch's (0x1000,
- * V90M_MOD_V32TERBO), the training watch's (0x0200, V90M_MOD_K56) */
+ * V90M_MOD_V32TERBO), the training watch's (0x0040, V90M_MOD_BELL103) */
 typedef char v90m_check_opts_field[(V90M_OPTS_FIELD & ~0xFFFFu) == 0 && (V90M_OPT_DECISION_EVENTS & V90M_MOD_ALL) == 0
                                    && (V90M_OPT_DECISION_EVENTS & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_DECISION_EVENTS))) == 0
                                    && (V90M_OPT_ECHO_SEARCH & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_ECHO_SEARCH))) == 0
