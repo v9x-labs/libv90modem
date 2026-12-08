@@ -64,6 +64,8 @@ enum {
     SUPR_ECHO_B1_RESUME,    /* ... where a renegotiation's B1 failed: data mode resumed (repair) */
     SUPR_ECHO_TX_SLIP,      /* the move was on the path to the far end: the same rates */
     SUPR_ECHO_RENEG,        /* moved, the data not good again: the same rates */
+    /* (0.9.0, #58) V.32bis's and V.32terbo's slip watch (v32_set_slip_repair), when it runs */
+    SUPR_V32_SLIP,          /* a sample dropped or repeated: the receiver moved back in step (repair) */
     SUPR_COUNT
 };
 

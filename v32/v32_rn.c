@@ -197,7 +197,7 @@ void v32rn_init(v32_t *m)
     sup32_init(&m->pol);
     m->pol_div = (int)MS(10); m->data_ms = 0; m->mse_avg = 0;
     m->pol_ev = V32_PEV_NONE; m->pol_ev_from = -1; m->pol_ev_far = 0; m->pol_ev_why = V32_WHY_FAR;
-    m->hold_quiet = 0;
+    m->hold_quiet = 0; m->slips_noted = 0;
 }
 
 int v32_renegotiate(v32_t *m, int rate) { return begin(m, rate, V32_WHY_OURS); }
@@ -205,6 +205,12 @@ int v32_renegotiate(v32_t *m, int rate) { return begin(m, rate, V32_WHY_OURS); }
 void v32_set_policy(v32_t *m, v32_policy_fn fn, void *ctx)
 {
     m->policy = fn; m->policy_ctx = fn ? ctx : NULL;
+}
+
+void v32_set_slip_repair(v32_t *m, int on)
+{
+    v32rx_slip_watch(&m->rx, on);
+    m->slips_noted = m->rx.slips;
 }
 
 int v32rn_heard(v32_t *m)
@@ -236,6 +242,13 @@ void v32rn_watch(v32_t *m)
     m->data_ms += 10;
     if (m->mse_avg == 0) m->mse_avg = r->mse > 0 ? r->mse : 1;
     else m->mse_avg += (r->mse - m->mse_avg) >> 4;
+    /* the slip watch's repairs (v32_set_slip_repair): one note each 10 ms at
+     * most (its hold-off is 100 ms); a decision of the policy's below, in the
+     * same 10 ms, is the note the API reads */
+    if (r->slips != m->slips_noted) {
+        m->slips_noted = r->slips;
+        supnote(&m->note, SUPR_V32_SLIP, SUPA_REPAIR, 6, 0);     /* (CEV_FRAMES: rx_frames) */
+    }
     if (m->cfg.no_auto_retrain) { m->pol_ev = V32_PEV_NONE; return; }
     x.ms = m->data_ms;
     x.rate = m->rate;

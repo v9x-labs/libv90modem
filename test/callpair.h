@@ -27,6 +27,10 @@ typedef struct {
     long cur;
 } cp_end_t;
 
+/* v90m_cfg.options for both ends of every cp_init from now on (0 unless
+ * set: bearer-trial's -o) */
+static uint32_t cp_options;
+
 static inline int cp_get(void *u) { return bert_gen_bit(&((cp_end_t *)u)->g); }
 static inline void cp_put(void *u, int b) { bert_chk_bit(&((cp_end_t *)u)->k, b); }
 
@@ -56,7 +60,7 @@ static inline int cp_end_init(cp_end_t *e, v90m_role role, unsigned mods, uint32
     memset(e, 0, sizeof *e);
     bert_gen_init(&e->g, seed); bert_chk_init(&e->k);
     v90m_cfg_default(&c);
-    c.role = role; c.modulations = mods; c.alaw = alaw;
+    c.role = role; c.modulations = mods; c.alaw = alaw; c.options = cp_options;
     c.getbit = cp_get; c.putbit = cp_put; c.user = e;
     e->m = v90m_create(&c, &err);
     return e->m ? 0 : -1;

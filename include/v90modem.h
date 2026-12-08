@@ -493,6 +493,18 @@ typedef enum {
  * v90m_mem_size(); off, a test a sample. Off by default (docs/api.md
  * "The echo search") */
 #define V90M_OPT_ECHO_SEARCH    0x0400u
+/* (0.9.0, #58) An option, in v90m_cfg.options only (in .modulations 0x1000
+ * is V90M_MOD_V32TERBO): V.32bis's and V.32terbo's slip watch, both roles.
+ * A packet bearer whose clock runs apart from ours drops or repeats a
+ * sample now and then (a jitter buffer's slip: every 1.25 s at 100 ppm),
+ * which moves what arrives by a third of a symbol at once; the receiver's
+ * timing takes most of a second to pull that in, and its errors meanwhile
+ * bring the rules' drop to a lower rate. With it, in data mode, the
+ * receiver reads a jump in its timing error held over two 10 ms windows
+ * as a slip and moves back in step at once: a decision with rule
+ * V90M_RULE_V32_SLIP, action V90M_ACT_REPAIR, cause V90M_CAUSE_RX_FRAMES.
+ * Off by default (docs/api.md "The slip watch") */
+#define V90M_OPT_V32_SLIP_REPAIR 0x1000u
 
 /* the modulation of a connection (v90m_state.modulation) */
 typedef enum {
@@ -966,7 +978,10 @@ typedef enum {
                                symbols, a late packet played late or a clock jerk
                                on a packet bearer): 0.7.7 retrained; from 0.8.0 a
                                renegotiation at the same rates (its B1 puts the
-                               frames back), x2 retrains, K56flex ends. (Its name
+                               frames back), x2 retrains, K56flex ends. From
+                               0.9.0 (#58; decision records only) also V.32bis's
+                               slip watch's repair (V90M_RULE_V32_SLIP: a sample
+                               dropped or repeated on the way). (Its name
                                "rx_frames" has nothing to do with V.42's frame
                                counter v90m_ec_status.rx_frames.) */
     V90M_CAUSE_B1,          /* (appended, 0.9.0; decision records only) a renegotiation's
@@ -1405,7 +1420,10 @@ typedef enum {
                                    put back as before (repair) */
     V90M_RULE_ECHO_B1_RESUME,   /* ... where a renegotiation's B1 failed: data resumed (repair) */
     V90M_RULE_ECHO_TX_SLIP,     /* the move was on the path to the far end: the same rates */
-    V90M_RULE_ECHO_RENEG        /* moved, but the data not good again: the same rates */
+    V90M_RULE_ECHO_RENEG,       /* moved, but the data not good again: the same rates */
+    /* (appended, 0.9.0, #58) V.32bis's and V.32terbo's slip watch (V90M_OPT_V32_SLIP_REPAIR) */
+    V90M_RULE_V32_SLIP          /* a sample dropped or repeated on the way: the receiver moved
+                                   back in step (repair) */
 } v90m_rule;
 
 /* what the decision did (v90m_decision.action), cheapest first */

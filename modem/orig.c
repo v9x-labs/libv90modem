@@ -82,6 +82,7 @@ static void start_v32(orig_t *o)
     for (i = 1; i < top; i++) if (o->cfg.max_bps <= 0 || rate[i] <= o->cfg.max_bps) c.rates |= 1u << i;
     c.getbit = o->cfg.getbit; c.putbit = o->cfg.putbit; c.user = o->cfg.user;
     v32_init_call(&o->e.leg.v32, &c);
+    if (o->cfg.opts & ORIG_OPT_V32_SLIP) v32_set_slip_repair(&o->e.leg.v32, 1);
 }
 
 /* V.34 (11.2.1.1.1): INFO0c now, the 75 ms of silence after CJ being over */

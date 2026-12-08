@@ -218,6 +218,9 @@ typedef enum {
 /* ... and (0.9.0, #26) V.34's echo search (V90M_OPT_ECHO_SEARCH; u.srch,
  * modem/sup34.c), when V.8 chose V.34 */
 #define ANS_V8_OPT_V34_ECHO_SEARCH 0x10u
+/* ... and (0.9.0, #58) V.32bis's and V.32terbo's slip watch (V90M_OPT_V32_SLIP_REPAIR;
+ * ans_start_v32) */
+#define ANS_V8_OPT_V32_SLIP 0x20u
 /* with ANS_MODE_HST and ANS_MODE_HST_LINKED: HST started through the V.42
  * XID on a V.22bis call (V90M_OPT_HST_XID; ans_hst.c ans_start_hst_xid) */
 #define ANS_MODE_HST_XID 0x10000000u

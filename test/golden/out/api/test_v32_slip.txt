@@ -1,0 +1,15 @@
+v32_slip: the slip watch (V90M_OPT_V32_SLIP_REPAIR) off and on, both ends
+  V.32bis   drift+100 off up    838 per mille; checked 965988, wrong 42; renegotiations 2, retrains 0; slip repairs 0 / 0
+  V.32bis   drift+100 on  up    919 per mille; checked 1059694, wrong 0; renegotiations 2, retrains 0; slip repairs 48 / 49
+  V.32bis   drift-100 off up    838 per mille; checked 965545, wrong 46; renegotiations 2, retrains 0; slip repairs 0 / 0
+  V.32bis   drift-100 on  up    914 per mille; checked 1053830, wrong 6; renegotiations 2, retrains 0; slip repairs 48 / 48
+  V.32bis   clean     on  up    999 per mille; checked 1727269, wrong 0; renegotiations 0, retrains 0; slip repairs 0 / 0
+  V.32bis   loss      on  up    997 per mille; checked 1723476, wrong 0; renegotiations 0, retrains 0; slip repairs 0 / 0
+  V.32terbo drift+100 off up    837 per mille; checked 964409, wrong 42; renegotiations 2, retrains 0; slip repairs 0 / 0
+  V.32terbo drift+100 on  up    919 per mille; checked 1059601, wrong 0; renegotiations 2, retrains 0; slip repairs 48 / 49
+  V.32terbo drift-100 off up    817 per mille; checked 1177179, wrong 88; renegotiations 2, retrains 0; slip repairs 0 / 0
+  V.32terbo drift-100 on  up    914 per mille; checked 1316173, wrong 0; renegotiations 2, retrains 0; slip repairs 49 / 49
+  V.32terbo clean     on  up    999 per mille; checked 2303077, wrong 0; renegotiations 0, retrains 0; slip repairs 0 / 0
+  V.32terbo loss      on  up    995 per mille; checked 2292931, wrong 0; renegotiations 0, retrains 0; slip repairs 0 / 0
+  V.34      loss      on  up    998 per mille; checked 3593047, wrong 0; renegotiations 0, retrains 0; slip repairs 0 / 0
+v32_slip: 146 checks, 0 failures

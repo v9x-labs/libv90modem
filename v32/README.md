@@ -25,7 +25,7 @@ verified").
 | 5.2 S, S-bar, TRN; 5.3 rate signals R1 R2 R3, E | `v32_tx.c`, `v32_rx.c` | |
 | 6.2 answer mode start-up, Figure 3 | `v32.c` | AC / CA / AC with the 64 T turn-round, round trip MT, TRN extension, R1, wait MT, receiver training, R2, second conditioning signal, R3, E, B1, data |
 | echo cancellation (near and far, bulk delay from MT) | `v32_ec.c` | 96 + 96 taps at 8 kHz, joint NLMS, far window up to 2 s back |
-| receiver | `v32_rx.c` | fractional-delay band-pass filter bank, band-edge timing recovery, T/2 32-tap adaptive equaliser, carrier loop, 8-state Viterbi decoder (`v32_viterbi.c`) |
+| receiver | `v32_rx.c` | fractional-delay band-pass filter bank, band-edge timing recovery, T/2 32-tap adaptive equaliser, carrier loop, 8-state Viterbi decoder (`v32_viterbi.c`); with `v32_set_slip_repair` (0.9.0, #58) a slip watch that moves the timing back in step after a sample dropped or repeated on the way (`slip_watch`) |
 | 7.2 retrain, either end | `v32.c` | `v32_retrain()`, the caller's AA in data mode, and by itself when reception stays poor at the lowest rate (the policy, below) |
 | 6.1 call mode start-up | `v32_call.c` | AA; AC and its first reversal; CC 64 +- 2 T after it at the line; second reversal: NT, silence; receiver trained on S, S-bar, TRN; R1; S for NT, S 256 T, S-bar, TRN (echo canceller, extended while it gains); R2 within R1, our rates and what our receiver took R1 at (cleardown when none); on R3 E, B1 until 128 T after the answerer's E; data |
 | 7.1 retrain, call mode | `v32_call.c` | `v32_retrain()`, the answerer's AC for more than 128 T in data mode, and by itself when reception stays poor at the lowest rate |

@@ -187,6 +187,7 @@ int32_t v32ec_tick(v32ec_t *e, int16_t tx, int32_t rx, int mu_shift);
 #define V32_RXP 48                /* fractional delays in the filter bank */
 #define V32_RXN 33
 #define V32_EQN 32                /* T/2-spaced equaliser taps */
+#define V32_SL_HIST 4             /* the slip watch's 10 ms windows of the integrator kept */
 
 typedef enum {
     V32_RX_TONE,                  /* detectors only (AA / CC tone, S) */
@@ -207,6 +208,13 @@ typedef struct {
     /* band-edge timing */
     int32_t    lr, li, ur, ui;    /* resonators at 600 and 3000 Hz */
     int32_t    te;                /* last timing error (diagnostic) */
+    /* (0.9.0, #58) the slip watch, in data mode (v32_set_slip_repair): see
+     * v32_rx.c's slip_watch */
+    int        sl_on;             /* 1: it watches and repairs */
+    int32_t    sl_acc, sl_last;   /* te summed over this window; the last window's mean */
+    int        sl_n, sl_hold;     /* symbols in this window; windows not judged yet */
+    int32_t    sl_integ[V32_SL_HIST];   /* t_integ at the end of the last windows, newest first */
+    uint32_t   slips;             /* repairs made: a sample dropped or repeated, read as one */
     /* raw T/2 history and detectors */
     int32_t    yr[8], yi[8]; int ypos;
     int64_t    pw_raw;            /* smoothed |y|^2 */
@@ -285,6 +293,8 @@ void v32rx_release(v32rx_t *r);
 /* the held symbols decided before t (nsamp) delivered, the rest dropped;
  * holding ends */
 void v32rx_cut(v32rx_t *r, uint32_t t);
+/* (0.9.0, #58) the slip watch on (1) or off, its state afresh (v32_set_slip_repair) */
+void v32rx_slip_watch(v32rx_t *r, int on);
 /* the held symbols dropped (a retrain); holding ends */
 void v32rx_drop(v32rx_t *r);
 /* samples from a data symbol's pulse centre at the receiver's input to the
@@ -497,6 +507,7 @@ typedef struct {
     uint32_t  seg_len[V32S_NSTATES];
     int       rt_why;          /* the last retrain begun: V32_WHY_* below */
     supnote_t note;            /* the policy's last action (the supervisor's records) */
+    uint32_t  slips_noted;     /* rx.slips when the last slip repair was noted */
 } v32_t;
 
 /* answer mode (6.2): AC first */
@@ -528,6 +539,11 @@ int     v32_margin_db10(const v32_t *m, int32_t mse);
  * supervisor's again. Set at any time; the supervisor's state stays in
  * v32_t.pol */
 void    v32_set_policy(v32_t *m, v32_policy_fn fn, void *ctx);
+/* (0.9.0, #58) the receiver's slip watch on or off (v32_rx.c's slip_watch;
+ * off from v32_init and v32_init_call): in data mode a sample dropped or
+ * repeated on the way is repaired in place, each repair a decision note
+ * (SUPR_V32_SLIP, SUPA_REPAIR). V90M_OPT_V32_SLIP_REPAIR */
+void    v32_set_slip_repair(v32_t *m, int on);
 
 /* ---------------- AA detector for the V.25 / V.8 answer sequence ----------------
  * A V.32 / V.32bis caller answers the 2100 Hz tone with AA, a steady 1800 Hz
