@@ -893,6 +893,28 @@ enum { HST_XS_NONE = 0, HST_XS_CUT, HST_XS_GAP, HST_XS_WAIT };
  * retrains within HST_DOWN_MS there do [OURS] */
 #define HST_CY_N             4
 #define HST_CY_MS        30000
+/* (0.9.0, #51) holding forward, with ANS_OPT_HST_ADAPT (suphst.c
+ * suphst_fwd): our ceiling from the share of our LTs sent again (the far
+ * end asked for them again), over windows that a rate change or a
+ * reversal restarts. At 9600 or under, a window of HST_AD_LIFT_MS and
+ * HST_AD_LIFT_LTS LTs sent (new and again) under HST_AD_LIFT_PCT %
+ * resends lifts the ceiling to 14400 (the far end's next 0x3R takes us
+ * up); above 9600, one of
+ * HST_AD_FALL_MS and HST_AD_FALL_LTS at HST_AD_FALL_PCT % or more puts it
+ * back at 9600, and no lift comes for HST_AD_HOLD_MS, doubled at each
+ * such fall up to HST_AD_HOLD_MAX_MS, halved (not under HST_AD_HOLD_MS)
+ * at each window above 9600 under HST_AD_LIFT_PCT %. On the bench a Courier
+ * V.Everything lost some 80 % of our LTs at 12000 and 14400 while its own
+ * forward channel at those rates lost none (V90M_OPT_HST_FWD_FULL;
+ * hst-facts, [REC] 2026-12-05..08); other lines may carry 14400 [OURS] */
+#define HST_AD_LIFT_MS      30000
+#define HST_AD_LIFT_LTS        50
+#define HST_AD_LIFT_PCT         2
+#define HST_AD_FALL_MS      10000
+#define HST_AD_FALL_LTS        20
+#define HST_AD_FALL_PCT        10
+#define HST_AD_HOLD_MS      60000
+#define HST_AD_HOLD_MAX_MS 960000
 /* the final review's m2: holding back, the policy's request waits for the
  * endpoint to take it (link.ln_req) while another LN of ours is out (our
  * 0x1R, which no request of the pump's supersedes, mnp_hst_poll), and
@@ -926,6 +948,9 @@ enum {
 
 typedef struct {
     hst_link_t    link;               /* the mailbox: zeroed at ANS_HST_WAIT, never again in the call */
+    int32_t       ad;                 /* (#51) the forward ceiling's rule on (ANS_OPT_HST_ADAPT, not
+                                         _FWD_FULL): near the top, where each sample's test of it is
+                                         cheap (cost) */
     hst_det_t     det;                /* ANS_HST_WAIT's detector; its receivers are the back channel's */
     hst_btx_t     btx;                /* holding the back channel (a reversal, Task 21) */
     hst_ftx_t     ftx;                /* the forward transmitter */
@@ -980,6 +1005,13 @@ typedef struct {
     int32_t       tw;                 /* holding forward: samples left of the watch, 0 none */
     int32_t       far_code;           /* the code the far end last sent forward at, 0 never */
     supnote_t     note;               /* the change asked for last (the supervisor's records) */
+    /* (0.9.0, #51) holding forward, our ceiling (ANS_OPT_HST_ADAPT; suphst.c suphst_fwd; ad, on: at
+       the top) */
+    int32_t       ad_t;               /* samples in the window, -1 none begun */
+    uint32_t      ad_lt, ad_retx;     /* link.tx_lt, link.tx_retx at its start */
+    uint32_t      ad_epoch;           /* link.epoch then: a change begins a new one */
+    int32_t       ad_hold;            /* samples before a lift may come */
+    int32_t       ad_hold_len;        /* the next fall's hold, samples */
 } hst_t;
 
 #endif

@@ -18,7 +18,14 @@
  *   failed         a retrain failed: again twice, the third within 10 s a
  *                  rate lower, at the lowest the end; the window lapses
  *                  after 10 s of the clock and the count starts again
- *   role           a switch of role clears probation and the windows */
+ *   role           a switch of role clears probation and the windows
+ *   ceiling        (V90M_OPT_HST_ADAPT) holding forward: 30 s and 50 LTs
+ *                  sent with under 2 % of them resends lift it to 14400,
+ *                  2.2 % does not, fewer wait; a change begins the window
+ *                  again; above 9600, 10 s and 20 sent at 10 % or more
+ *                  put it back, 8.3 % does not; no lift for the hold,
+ *                  which doubles to 16 min and halves on a good window
+ *                  above */
 #include <stdio.h>
 #include <string.h>
 #include "test.h"
@@ -34,7 +41,7 @@ static hst_t h;
  * afresh, the receiver in data with error mse */
 static void begin(const char *name, int code, unsigned rates, int cap_up, int32_t mse)
 {
-    printf("%s\n", name);
+    if (*name) printf("%s\n", name);
     memset(&h, 0, sizeof h);
     h.code = code;
     h.link.agreed_rates = (uint8_t)rates;
@@ -196,6 +203,100 @@ static void role(void)
     CHECK_EQ_I(h.fe_t, -1); CHECK_EQ_I(h.fe_n, 0); CHECK_EQ_I(h.up_t + h.up_all + h.up_good, 0);
 }
 
+/* ---- holding forward: our ceiling (V90M_OPT_HST_ADAPT, suphst_fwd) ---- */
+
+/* holding forward at code under the ceiling cap, the option on, the rules
+ * afresh */
+static void fbegin(const char *name, int code, int cap)
+{
+    begin(name, code, ALL_RATES, 6, 0);
+    h.ad = 1;
+    h.link.cap_fwd_code = (uint8_t)cap;
+}
+
+/* n samples of a rule (the ceiling's), a new LT every lt_every samples and
+ * every again-th of them sent again too (0 none: 1 in again + 1 of those
+ * sent is a resend); the first decision, its
+ * sample in *at */
+static int xrun(int (*rule)(hst_t *), long n, long lt_every, int again, long *at)
+{
+    long k;
+    int dec = 0;
+    for (k = 1; k <= n; k++) {
+        if (k % lt_every == 0) {
+            h.link.tx_lt++;
+            if (again && h.link.tx_lt % (unsigned long)again == 0) h.link.tx_retx++;
+        }
+        dec = rule(&h);
+        if (dec) break;
+    }
+    if (at) *at = dec ? k : -1;
+    return dec;
+}
+static int frun(long n, long lt_every, int again, long *at) { return xrun(suphst_fwd, n, lt_every, again, at); }
+
+static void ceiling(void)
+{
+    long at;
+    fbegin("ceiling: 30 s of LTs none again lift it to 14400", 4, 4);
+    CHECK_EQ_I(frun(MS(40000), 80, 0, &at), SUPHST_LIFT);
+    CHECK_EQ_I(at, MS(HST_AD_LIFT_MS) + 1);
+    CHECK_EQ_I(h.link.cap_fwd_code, 6);
+    CHECK_EQ_I(frun(MS(100000), 80, 0, NULL), 0);          /* lifted: no more, at 9600 */
+
+    fbegin("ceiling: 2.2 % of those sent sent again does not lift it, 1.96 % does", 4, 4);
+    CHECK_EQ_I(frun(MS(95000), 80, 45, NULL), 0);
+    CHECK_EQ_I(h.link.cap_fwd_code, 4);
+    fbegin("", 4, 4);
+    CHECK_EQ_I(frun(MS(31000), 80, 50, NULL), SUPHST_LIFT);
+
+    fbegin("ceiling: under 50 LTs the window goes on", 4, 4);
+    CHECK_EQ_I(frun(MS(60000), 8000, 0, &at), SUPHST_LIFT);   /* one a second: the 50th at 50 s */
+    CHECK_EQ_I(at, MS(50000));
+
+    fbegin("ceiling: a rate change or a reversal begins the window again", 4, 4);
+    CHECK_EQ_I(frun(MS(20000), 80, 0, NULL), 0);
+    h.link.epoch++;
+    CHECK_EQ_I(frun(MS(30000), 80, 0, NULL), 0);
+    CHECK_EQ_I(frun(MS(1000), 80, 0, &at), SUPHST_LIFT);
+    suphst_role(&h);
+    CHECK_EQ_I(h.ad_t, -1);
+
+    fbegin("ceiling: above 9600, 11 % again over 10 s puts it back", 6, 6);
+    CHECK_EQ_I(frun(MS(11000), 80, 8, &at), SUPHST_FALL);
+    CHECK_EQ_I(at, MS(HST_AD_FALL_MS) + 1);
+    CHECK_EQ_I(h.link.cap_fwd_code, 4);
+    CHECK_EQ_I(h.ad_hold, MS(HST_AD_HOLD_MS));
+    CHECK_EQ_I(h.ad_hold_len, 2 * MS(HST_AD_HOLD_MS));
+    fbegin("ceiling: 8.3 % does not; 20 sent at the least", 6, 6);
+    CHECK_EQ_I(frun(MS(60000), 80, 11, NULL), 0);
+    fbegin("", 6, 6);
+    CHECK_EQ_I(frun(MS(10000) + 1, 8889, 1, NULL), 0);                  /* 9 LTs, each again: 18 sent */
+    CHECK_EQ_I(frun(MS(2000), 8889, 1, NULL), SUPHST_FALL);
+
+    fbegin("ceiling: after a fall, no lift for the hold", 6, 6);
+    CHECK_EQ_I(frun(MS(11000), 80, 5, NULL), SUPHST_FALL);
+    h.code = 4; h.link.epoch++;                             /* the far end took us down */
+    CHECK_EQ_I(frun(MS(HST_AD_HOLD_MS) - MS(1000), 80, 0, NULL), 0);
+    CHECK_EQ_I(frun(MS(31000), 80, 0, NULL), SUPHST_LIFT);
+
+    fbegin("ceiling: the hold doubles to 16 min, halves on a good window above", 6, 6);
+    {
+        int i;
+        for (i = 0; i < 6; i++) {
+            h.link.cap_fwd_code = 6; h.ad_hold = 0;
+            CHECK_EQ_I(frun(MS(11000), 80, 2, NULL), SUPHST_FALL);
+        }
+        CHECK_EQ_I(h.ad_hold, MS(HST_AD_HOLD_MAX_MS));
+        CHECK_EQ_I(h.ad_hold_len, MS(HST_AD_HOLD_MAX_MS));
+        h.link.cap_fwd_code = 6;
+        CHECK_EQ_I(frun(MS(10000) + 1, 80, 0, NULL), 0);
+        CHECK_EQ_I(h.ad_hold_len, MS(HST_AD_HOLD_MAX_MS) / 2);
+        CHECK_EQ_I(frun(MS(60000), 80, 0, NULL), 0);
+        CHECK_EQ_I(h.ad_hold_len, MS(HST_AD_HOLD_MS));
+    }
+}
+
 int main(void)
 {
     level_cap();
@@ -205,5 +306,6 @@ int main(void)
     unlock();
     failed();
     role();
+    ceiling();
     T_REPORT("suphst");
 }

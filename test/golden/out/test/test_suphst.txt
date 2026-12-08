@@ -24,4 +24,12 @@ failed: twice again, then a rate lower
 failed: at the lowest, the end
 failed: the window lapses after 10 s
 role: probation and the windows cleared
-suphst: 61 checks, 0 failures
+ceiling: 30 s of LTs none again lift it to 14400
+ceiling: 2.2 % of those sent sent again does not lift it, 1.96 % does
+ceiling: under 50 LTs the window goes on
+ceiling: a rate change or a reversal begins the window again
+ceiling: above 9600, 11 % again over 10 s puts it back
+ceiling: 8.3 % does not; 20 sent at the least
+ceiling: after a fall, no lift for the hold
+ceiling: the hold doubles to 16 min, halves on a good window above
+suphst: 97 checks, 0 failures

@@ -993,10 +993,19 @@ void mnp_hst_poll(mnp_t *m, hst_link_t *L, unsigned ms, size_t queued)
     /* what goes to the pump */
     if (m->rate_order) { L->rate_order = m->rate_order; m->rate_order = 0; }
     if (m->rev_rx) { m->rev_rx = 0; L->rev_lna_rx = 1; L->rev_code = m->rev_code; }
-    /* recovery's watch: holding forward, LTs out, credit given, N(R) still */
-    if (m->hst_role == HST_ROLE_FWD && stored(m) > 0 && m->credit > 0 && m->ack == m->rec_ack) {
-        if (!m->stopped) m->noack_ms += t;
-        if (m->noack_ms >= 2 * m->t401_ms) { m->noack_ms = 0; L->recover = 1; }
+    /* recovery's watch: holding forward, LTs out, credit given, N(R) still.
+     * Holding forward, too, our LTs sent new and again (#51, the supervisor's
+     * forward ceiling and level): in this branch, the back channel's poll
+     * pays nothing for them (cost) */
+    if (m->hst_role == HST_ROLE_FWD) {
+        L->tx_lt = m->tx_lt; L->tx_retx = m->tx_retx;
+        if (stored(m) > 0 && m->credit > 0 && m->ack == m->rec_ack) {
+            if (!m->stopped) m->noack_ms += t;
+            if (m->noack_ms >= 2 * m->t401_ms) { m->noack_ms = 0; L->recover = 1; }
+        } else {
+            m->noack_ms = 0;
+            m->rec_ack = m->ack;
+        }
     } else {
         m->noack_ms = 0;
         m->rec_ack = m->ack;

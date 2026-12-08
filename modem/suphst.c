@@ -9,7 +9,10 @@
  *  - level: 6 dB under the configured one (half its RMS), the configured
  *    one with V90M_OPT_HST_FULL_LEVEL (hst-facts `Level`);
  *  - forward ceiling: 9600 (HST_FWD_MAX_CODE), 14400 with
- *    V90M_OPT_HST_FWD_FULL ([REC] 2026-12-05..08);
+ *    V90M_OPT_HST_FWD_FULL ([REC] 2026-12-05..08); with
+ *    V90M_OPT_HST_ADAPT (and not _FWD_FULL), from 9600 lifted to 14400 and
+ *    put back by the share of our LTs sent again (suphst_fwd, hst.h
+ *    HST_AD_*: new in #51, not a rule moved);
  *  - holding back (hst.h HST_UP_MS ...; spec "Rate changes", decision 15;
  *    Task 22b, Task 23): every HST_UP_MS the next agreed rate up to max_up
  *    (0x3R) when the forward receiver was "good" (hst_frx_mse under
@@ -56,6 +59,7 @@ void suphst_start(hst_t *h)
 {
     h->fe_t = h->fl_t = h->cy_t = -1;
     h->since_down = MS(HST_UP_MS);
+    h->ad_t = -1; h->ad_hold = 0; h->ad_hold_len = MS(HST_AD_HOLD_MS);
 }
 
 void suphst_win_reset(hst_t *h)
@@ -69,6 +73,7 @@ void suphst_role(hst_t *h)
     h->hold_t = 0;
     h->cy_t = -1; h->cy_n = 0;
     suphst_win_reset(h);
+    h->ad_t = -1;
 }
 
 void suphst_clock(hst_t *h)
@@ -158,4 +163,43 @@ int suphst_back(hst_t *h, int st, int d)
         h->up_t = h->up_all = h->up_good = 0;
     }
     return 0;
+}
+
+/* holding forward, our ceiling (hst.h HST_AD_*): the window afresh from
+ * the endpoint's counts now */
+static void fwd_win(hst_t *h)
+{
+    h->ad_t = 0;
+    h->ad_lt = (uint32_t)h->link.tx_lt;
+    h->ad_retx = (uint32_t)h->link.tx_retx;
+    h->ad_epoch = h->link.epoch;
+}
+
+int suphst_fwd(hst_t *h)
+{
+    int above = h->code > HST_FWD_MAX_CODE;
+    uint32_t lt, again;                   /* LTs sent in the window (new and again); again */
+    if (h->ad_hold > 0) h->ad_hold--;
+    if (h->ad_t < 0 || h->ad_epoch != h->link.epoch) { fwd_win(h); return 0; }
+    if (++h->ad_t < MS(above ? HST_AD_FALL_MS : HST_AD_LIFT_MS)) return 0;
+    again = (uint32_t)h->link.tx_retx - h->ad_retx;
+    lt = (uint32_t)h->link.tx_lt - h->ad_lt + again;     /* a stalled link judged by its resends */
+    if (lt < (uint32_t)(above ? HST_AD_FALL_LTS : HST_AD_LIFT_LTS)) return 0;   /* on until enough */
+    fwd_win(h);
+    if (above) {
+        if (again * 100u >= lt * HST_AD_FALL_PCT) {
+            h->link.cap_fwd_code = HST_FWD_MAX_CODE;
+            h->ad_hold = h->ad_hold_len;
+            h->ad_hold_len = h->ad_hold_len > MS(HST_AD_HOLD_MAX_MS) / 2 ? MS(HST_AD_HOLD_MAX_MS)
+                                                                          : 2 * h->ad_hold_len;
+            return SUPHST_FALL;
+        }
+        if (again * 100u < lt * HST_AD_LIFT_PCT)
+            h->ad_hold_len = h->ad_hold_len / 2 < MS(HST_AD_HOLD_MS) ? MS(HST_AD_HOLD_MS) : h->ad_hold_len / 2;
+        return 0;
+    }
+    if (h->link.cap_fwd_code > HST_FWD_MAX_CODE || h->ad_hold > 0) return 0;
+    if (again * 100u >= lt * HST_AD_LIFT_PCT) return 0;
+    h->link.cap_fwd_code = 6;
+    return SUPHST_LIFT;
 }

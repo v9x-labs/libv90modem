@@ -540,6 +540,25 @@ docs/api.md, "The training watch".
 - API: rule `noisy_training` (appended). `build/bearer-trial -o 64`
   turns it on at both ends. `v90m_mem_size()` unchanged (narrowed ints).
 
+### Added, answering: HST's forward ceiling (the link supervisor's stage 6)
+
+`V90M_OPT_HST_ADAPT` (new, 0x0080 in `v90m_cfg.options`; off by
+default; #51). Holding HST's forward channel, our ceiling follows how
+the far end takes our frames instead of staying at 9600: 30 s (and 50
+LTs sent) with under 2 % of them resends lifts it to 14400, so that
+the far end's next 0x3R takes us up; above 9600, 10 s (and 20 LTs) with
+10 % or more sent again puts it back at 9600 for the far end's next
+request, with no lift for a minute, doubled at each such fall up to 16
+minutes. Each is a decision record: new rule `V90M_RULE_HST_CAP`
+(`hst_cap`), new cause `V90M_CAUSE_TX_AGAIN` (`tx_again`) for the fall,
+`rx_bps_to` the ceiling. `V90M_OPT_HST_FWD_FULL` still wins. The counts
+reach the modem through the HST mailbox (`hst_link_t.tx_lt`, `tx_retx`,
+new), no host report needed. Off, every call is as before; see api.md
+"HST's forward ceiling". Simulation and own answerer only: `test_suphst`
+`ceiling` (the windows, the thresholds, the hold), `test_answer_hst`
+`courier_lift` (case 59: a Courier-like caller's 0x36 left at 9600, the
+lift 30 s on, its next 0x36 by marks to 14400, the data intact).
+
 ### Changed, answering: HST under the supervisor (the link supervisor's stage 6)
 
 HST's rules move out of the answering engine (`modem/ans_hst.c`) into

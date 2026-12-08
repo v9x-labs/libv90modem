@@ -163,6 +163,7 @@ values. The rule:
 | `V90M_OPT_RETRAIN_CLEAN` | 0x0040 | (added in 0.9.0, #30) in `.options` only (in `.modulations` 0x0040 is `V90M_MOD_BELL103`), off by default, either role, V.34 when V.8 chose it and the V.90 / V.92 answerer's V.34 upstream: the training watch, a retrain once the noise a start-up trained in has gone; see "The training watch" |
 | `V90M_OPT_V92_RATE_UP` | 0x0020 | (added in 0.9.0, #31) in `.options` only (in `.modulations` 0x0020 is `V90M_MOD_V92`), off by default, answering V.92 only: its PCM upstream raised again after a drop of ours, once the line is back to the noise its start-up trained on; see "The V.92 rate-up" |
 | `V90M_OPT_V90_SLIP_REPAIR` | 0x0200 | (added in 0.9.0, #61) in `.options` only (in `.modulations` 0x0200 is `V90M_MOD_K56`), off by default, calling, V.90 and V.92 (their PCM downstream; not x2 or K56flex): the downstream's slip watch, a sample dropped or repeated on a packet bearer repaired in place; answering: ignored; see "The slip watch" |
+| `V90M_OPT_HST_ADAPT` | 0x0080 | (added in 0.9.0, #51) in `.options` only (in `.modulations` 0x0080 is `V90M_MOD_BELL212A`), off by default, answering HST, holding the forward channel: our forward ceiling the supervisor's, lifted from 9600 to 14400 and put back by the share of our frames sent again, in place of the fixed 9600; `V90M_OPT_HST_FWD_FULL`, when also set, wins (no ceiling); see "HST's forward ceiling" |
 | `V90M_OPT_K56_REAL` | 0x800000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56`: K56flex's training with a real server's lengths (Gough Lui's server, measured: TRN1C 16416, Js until the client's S is heard and 0.3 s more, TRN2A 8320, TRN2B at least 4080) instead of SM56's; no S within 11 s of Js: `V90M_END_K56_FAILED`. `v90m_k56.profile` says which ran; calling: ignored |
 | `V90M_OPT_K56_V1_NO_TRN1B` | 0x1000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_OPT_K56_V1`: a client whose MS selected version 1 gets the training without TRN1B, the grid of 24 then counted from TRN1C (our choice). Alone it changes nothing; for a live WebTV test. `v90m_k56.trn1b` says whether TRN1B went out; calling: ignored |
 | `V90M_OPT_K56_ALAW` | 0x4000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56` on an A-law line: K56flex offered there too (V.8bis with the CL's law octet 0xc0, INFO1c 0x009 taken, INFO1a 0x005, the training on A-law codes, data on the A-law tables at 0 dB; a 3 or 6 dB pad ends the call at the client's J24); see [limits.md](limits.md). Without it an A-law line offers no K56flex. Calling (0.8.0): our K56flex client on an A-law line (our MS's law octet A-law, INFO1c 0x009, MICA's data sign); without it an A-law line calls without K56flex |
@@ -961,10 +962,10 @@ their own) shows the gap.
 | `modulation` | the connection's |
 | `rule` | `v90m_rule`, the branch taken (`V90M_RULE_*`, only ever appended to): `v90m_rule_name` (below) |
 | `action` | `v90m_action`: `V90M_ACT_NONE` (nothing: a request refused, an up-step our own measure turned down), `_RENEG_SAME`, `_RATE_DOWN`, `_RETRAIN`, `_RATE_UP`, `_GIVE_UP`; `_COAST` (an alarm waits for the echo search) and `_REPAIR` (the canceller moved, the receiver put back) with `V90M_OPT_ECHO_SEARCH`; `_REPAIR` also with `V90M_OPT_V32_SLIP_REPAIR` (the V.32 receiver moved back in step after a slip) and `V90M_OPT_V90_SLIP_REPAIR` (the V.90 downstream's symbols numbered again) |
-| `cause` | `v90m_cause`, with 0.9.0's `V90M_CAUSE_B1` (a B1 undecodable) and `V90M_CAUSE_RATE_UP` (room for a higher rate), which only records carry: `v90m_get_restarts` reports what it did |
+| `cause` | `v90m_cause`, with 0.9.0's `V90M_CAUSE_B1` (a B1 undecodable), `V90M_CAUSE_RATE_UP` (room for a higher rate) and `V90M_CAUSE_TX_AGAIN` (#51: too many of our frames sent again), which only records carry: `v90m_get_restarts` reports what it did |
 | `shadow` | 0: the modem acted; 1 (0.9.0, stage 2): the supervisor's own judgement, what it would have done, nothing done (`rule` one of `V90M_RULE_SUP_*`) |
 | `rx_bps`, `tx_bps` | the rates in force as it was taken |
-| `rx_bps_to` | the receive rate (or ceiling) asked for; 0 the same, or none |
+| `rx_bps_to` | the receive rate (or ceiling) asked for; 0 the same, or none; `hst_cap`: our transmit ceiling |
 | `snr_db10`, `avg_db10` | our receiver's signal to error now, and its mean (what the rate drop reads), 0.1 dB |
 | `margin_db10` | the mean over where the rate in force is given up: below 0 the rate is failing |
 | `fit_bps` | the rate the mean supports, with 3 dB in hand |
@@ -1009,6 +1010,7 @@ The rules (`V90M_RULE_*`, appended to only; `v90m_rule_name`):
 | `noisy_training` | the training watch (`V90M_OPT_RETRAIN_CLEAN`), V.34 and the V.90 / V.92 answerer's V.34 upstream | a start-up that trained in noise, the noise gone and the rate still short of the call's best: a retrain (cause `rate_up`) |
 | `v92_off`, `v92_mild`, `v92_frames` | the V.92 answerer's PCM upstream, with its rate-up (`V90M_OPT_V92_RATE_UP`) | its drops: decisions off their points, fewer near them than the rate was designed for, the decoder's frames wrong two seconds running; a step down (`v92_off` at the lowest rate: a retrain; cause `rx_errors`). Its raise after them is `up_step` (a higher rate, its ceiling the rate before the drops), and `up_refused` when the raise's design gave no more |
 | `v90a_slip` | V.90's and V.92's downstream slip watch (`V90M_OPT_V90_SLIP_REPAIR`), calling | a sample dropped or repeated on the way: the downstream's symbols numbered again (repair; cause `rx_frames`) |
+| `hst_cap` | HST's forward ceiling (`V90M_OPT_HST_ADAPT`) | holding forward: lifted to 14400 (rate_up, cause `rate_up`) or put back at 9600 (rate_down, cause `tx_again`); nothing changes until the far end asks a rate |
 | `sup_dead`, `sup_lost`, `sup_slip`, `sup_hole`, `sup_step`, `sup_long`, `sup_unknown`, `sup_noise`, `sup_room` | the supervisor, in shadow (0.9.0, stage 2; `shadow` 1 only) | the cause it named: below |
 
 `int v90m_link_report(v90m_t *m, const v90m_link_counts *c)`: the host's
@@ -1310,6 +1312,39 @@ on), v90a +1.95 % and +1.73 %, v90c +1.90 % and +1.75 %, v92c +1.53 %
 and +1.43 %. The caller's state is 10 KB larger either way (`orig_t`
 83432 to 93728 bytes on x86-64 at f06c27e), within `v90m_mem_size()`,
 which is unchanged.
+
+### HST's forward ceiling
+
+Added in 0.9.0 (#51, with the supervisor's stage 6),
+`V90M_OPT_HST_ADAPT` (0x0080 in `v90m_cfg.options`); off by default.
+Answering HST, while we hold the forward channel. Without it our forward
+channel goes no higher than 9600 from the first rate change on (a U.S.
+Robotics Courier V.Everything lost some 80 % of our frames at 12000 and
+14400 on the bench while asking for them); `V90M_OPT_HST_FWD_FULL` lifts
+that for good.
+
+With it the ceiling follows how the far end takes our frames: the share of
+our LTs sent again (the far end asked for them again) over each window,
+which a rate change or a reversal starts afresh (`modem/suphst.c`
+`suphst_fwd`, `modem/hst.h` `HST_AD_*`):
+
+- at 9600 or under, a window of 30 s and at least 50 LTs sent (new and
+  again) with under 2 % of them resends lifts the ceiling to 14400
+  (`hst_cap`, `V90M_ACT_RATE_UP`,
+  cause `rate_up`, `rx_bps_to` 14400). Nothing changes on the line: the far
+  end's next 0x3R is carried out at its rate, not at 9600;
+- above 9600, a window of 10 s and at least 20 LTs sent with 10 % or more
+  sent again puts it back at 9600 (`hst_cap`, `V90M_ACT_RATE_DOWN`, cause
+  `tx_again`, `rx_bps_to` 9600), and no lift comes for a minute, doubled
+  at each such fall up to 16 minutes and halved (not under a minute) at
+  each window above 9600 with under 2 % sent again. The rate in force
+  stays until the far end next asks for one, which is then carried out at
+  9600 at most.
+
+The counts are the endpoint's own (`v90m_ec_status.tx_i`, `tx_i_retx`),
+which it gives the modem through the HST mailbox: no host report is
+needed. Off, every call goes exactly as before (one test a sample while
+we hold forward); `v90m_mem_size()` unchanged.
 
 
 ### The training watch

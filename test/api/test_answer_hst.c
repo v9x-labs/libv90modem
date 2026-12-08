@@ -2969,6 +2969,57 @@ static void courier_cap(void)
     bound("the data both ways intact", C.bad == 0 && O.bad == 0 && C.r == O.to_send && O.r == C.to_send && O.end_ms < 0);
 }
 
+/* courier_lift (#51): `courier_cap` with V90M_OPT_HST_ADAPT and no
+ * reversal. Its 0x34 at 12 s switches us by marks to 9600 and its 0x36 at
+ * 15.8 s leaves us there, as without the option; our LTs then go 30 s
+ * with none sent again: our ceiling lifted to 14400 (a decision, rule
+ * hst_cap, rate_up, to 14400), and its next 0x36, at 52 s, takes us up by
+ * marks (RATES tx 14400). The data both ways intact */
+static void courier_lift(void)
+{
+    hstcall_cfg hc;
+    our_cfg oc = hst_ours();
+    v90m_decision d;
+    long lift_ms = -1;
+    int top = 0, nrec = 0;
+    hc_defaults(&hc);
+    hc.bpre_syms = 17; hc.courier_train = !HST_LONG_V17;
+    hc.force_kind = 0x30; hc.force_rate_code = 4; hc.force_rate_at_ms = 12000;
+    hc.force_more[0].kind = 0x30; hc.force_more[0].code = 6; hc.force_more[0].at_ms = 15800;
+    hc.force_more[1].kind = 0x30; hc.force_more[1].code = 6; hc.force_more[1].at_ms = 52000;
+    oc.opts = V90M_OPT_HST_ADAPT;                        /* our ceiling: 9600, then the supervisor's */
+    printf("courier_lift: as courier_cap with V90M_OPT_HST_ADAPT, no reversal; its 0x36 again at 52 s\n");
+    our_init(&O, &oc);
+    line_init(0, 3907u);
+    cal_init_hst(&hc, 2048, 36000, 3907u);
+    rv_init();
+    run_start();
+    while (now_ms < 120000L && !data_done()) {
+        const hst_t *h;
+        run_ms(now_ms + 1, NULL);
+        while (v90m_get_decision(O.m, &d, sizeof d) > 0) {
+            nrec++;
+            if (d.rule == V90M_RULE_HST_CAP && d.action == V90M_ACT_RATE_UP && d.cause == V90M_CAUSE_RATE_UP && d.rx_bps_to == 14400)
+                lift_ms = now_ms;
+        }
+        h = &ans()->u.hst;
+        if (RC.nmk && h->link.role == HST_ROLE_FWD && hst_ftx_in_data(&h->ftx) && !hst_ftx_marking(&h->ftx) && h->ftx.code > top)
+            top = h->ftx.code;
+    }
+    printf("  our switches by marks %d: %d to %d, %d to %d; the lift's decision at %s ms (of %d); our highest code in data"
+           " after the first %d\n", RC.nmk, RC.mk_from[0], RC.mk_to[0], RC.mk_from[1], RC.mk_to[1],
+           lift_ms >= 45000 && lift_ms < 52000 ? "45000..52000" : "?", nrec, top);
+    rc_data_line();
+    if (verbose) printf("  (the lift at %ld ms; switches at %ld, %ld ms)\n", lift_ms, RC.mk_ms[0], RC.mk_ms[1]);
+    bound("its 0x34 to 9600; its first 0x36 leaves us there", RC.nmk >= 1 && RC.mk_from[0] == 6 && RC.mk_to[0] == 4
+          && RC.mk_ms[0] < 15800 && (RC.nmk < 2 || RC.mk_ms[1] >= 52000));
+    bound("30 s on, none sent again: the ceiling lifted, one decision (hst_cap, rate_up, 14400)", nrec == 1 && lift_ms >= 45000
+          && lift_ms < 52000);
+    bound("its second 0x36: by marks to 14400 (RATES tx 14400)", RC.nmk == 2 && RC.mk_from[1] == 4 && RC.mk_to[1] == 6 && top == 6
+          && rates_at(RC.mk_ms[1], 14400, 0) >= 0);
+    bound("the data both ways intact", C.bad == 0 && O.bad == 0 && C.r == O.to_send && O.r == C.to_send && O.end_ms < 0);
+}
+
 /* courier_take (the bench, 2026-12-04, hst-facts `Reversal`, [REC]): the
  * Courier as in `courier`, holding back, our forward channel at 14400. Its
  * 0x35 is a plain upshift's LN: carried out by marks, nothing else (no
@@ -3138,7 +3189,7 @@ static void courier_take_ln(void)
     courier_take_run(450, 480, 3911u);
 }
 
-#define NCASES 58
+#define NCASES 59
 /* The program is built as several (make: api_test_answer_hst_<k>, from
  * this file with -DHST_PART=k), so that none runs much over 30 s on
  * x86-64 (the whole set took 187 s; the final review's m7). With no case
@@ -3174,7 +3225,7 @@ static int in_part(int c)
     case 3: return c == RATES_6;
     case 4: return (c >= 2 && c <= 11) || c == 41 || c == 42;
     case 5: return (c >= 12 && c <= 24) || c == 40 || c == 58;
-    case 6: return (c >= 25 && c <= 39) || c == 43 || c == 44 || c == 45 || c == 46 || c == 47 || c == 48 || c == 49 || c == 56 || c == 57;
+    case 6: return (c >= 25 && c <= 39) || c == 43 || c == 44 || c == 45 || c == 46 || c == 47 || c == 48 || c == 49 || c == 56 || c == 57 || c == 59;
     default: return 1;
     }
 }
@@ -3344,6 +3395,7 @@ static void run_case(int c)
     case 56: retrain_no_lna_rev(); break;
     case 57: courier_cap(); break;
     case 58: rev_ping(); break;
+    case 59: courier_lift(); break;
     default: break;
     }
 }
@@ -3352,7 +3404,7 @@ int main(int argc, char **argv)
 {
     /* the whole set's order; the BinModem profile's (its own, below) */
     static const int order[] = { RATES_23, RATES_45, RATES_6, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
-                                 18, 40, 58, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 33, 35, 38, 36, 37, 39, 43, 44, 45, 46, 47, 48, 49, 56, 57, 41, 42 };
+                                 18, 40, 58, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 33, 35, 38, 36, 37, 39, 43, 44, 45, 46, 47, 48, 49, 56, 57, 59, 41, 42 };
     static const int order_bm[] = { RATES_23, RATES_45, RATES_6, 12, 33, 34, 19, 23 };
     int only;
     size_t i;

@@ -238,6 +238,10 @@ typedef enum {
  * past the octet v8_opts was (V.FC's 0x80 its last): v8_opts takes 16 bits
  * in the half of the int level was, answer_cfg keeping its size */
 #define ANS_V8_OPT_V92_RATE_UP 0x100u
+/* ... and (0.9.0, #51) HST, holding forward: our ceiling from the share of
+ * our LTs sent again (V90M_OPT_HST_ADAPT; suphst.c suphst_fwd), unless
+ * ANS_OPT_HST_FWD_FULL */
+#define ANS_OPT_HST_ADAPT 0x200u
 /* with ANS_MODE_HST and ANS_MODE_HST_LINKED: HST started through the V.42
  * XID on a V.22bis call (V90M_OPT_HST_XID; ans_hst.c ans_start_hst_xid) */
 #define ANS_MODE_HST_XID 0x10000000u

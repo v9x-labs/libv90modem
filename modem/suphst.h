@@ -41,4 +41,12 @@ int     suphst_failed(hst_t *h, int r);
  * last sample */
 int     suphst_back(hst_t *h, int st, int d);
 
+/* (#51, V90M_OPT_HST_ADAPT) holding forward, each sample with no reversal
+ * under way, when hst_t.ad: our ceiling (link.cap_fwd_code) from the
+ * endpoint's LT counts (link.tx_lt, tx_retx; hst.h HST_AD_*). 0 nothing;
+ * SUPHST_LIFT the ceiling lifted to 14400; SUPHST_FALL put back at 9600 */
+#define SUPHST_LIFT 1
+#define SUPHST_FALL 2
+int     suphst_fwd(hst_t *h);
+
 #endif

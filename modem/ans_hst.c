@@ -233,6 +233,7 @@ void ans_start_hst_xid(answer_t *a)
     h->xs = HST_XS_CUT; h->xt = 0;
     h->code = h->next = HST_XID_OPEN_CODE;
     h->lane = h->link.back300 ? 1 : 0;
+    h->ad = (a->cfg.v8_opts & (ANS_OPT_HST_ADAPT | ANS_OPT_HST_FWD_FULL)) == ANS_OPT_HST_ADAPT;
     suphst_start(h);                      /* the rules' state (suphst.c) */
     h->la_seen = 1;                       /* no post-LA retrain: the XID agreed the rates */
     h->cut = 0;
@@ -248,6 +249,7 @@ void ans_start_hst(answer_t *a, int det)
     int cap;
     h->code = h->next = HST_OPEN_CODE;
     h->lane = det == HST_DET_300 ? 1 : 0;
+    h->ad = (a->cfg.v8_opts & (ANS_OPT_HST_ADAPT | ANS_OPT_HST_FWD_FULL)) == ANS_OPT_HST_ADAPT;
     suphst_start(h);                      /* the rules' state (suphst.c) */
     h->link.offer_rates = rates_under(a->max_down);       /* decision 20 */
     cap = best_code(rates_under(a->max_up));
@@ -494,6 +496,17 @@ static void fwd_retrain(answer_t *a, int why)
     h->ones = 0;
     short_train(h, h->code);
     a->retraining = 1; ans_rt_count(a, why);
+}
+
+/* holding forward, connected, no reversal in progress, with
+ * V90M_OPT_HST_ADAPT: our ceiling the supervisor's (suphst_fwd), noted.
+ * A far end's 0x2R or 0x3R above it is carried out at it (rate_fwd) */
+static void fwd_ceiling(answer_t *a)
+{
+    hst_t *h = &a->u.hst;
+    int d = suphst_fwd(h);
+    if (d == SUPHST_LIFT) supnote(&h->note, SUPR_HST_CAP, SUPA_RATE_UP, CEV_RATE_UP, 2400 * 6);
+    else if (d == SUPHST_FALL) supnote(&h->note, SUPR_HST_CAP, SUPA_RATE_DOWN, CEV_TX_AGAIN, 2400 * HST_FWD_MAX_CODE);
 }
 
 /* holding forward, connected, no reversal in progress: the far end's
@@ -940,6 +953,7 @@ static int16_t tick_hst(answer_t *a, int16_t rx)
                 a->bitrate = h->link.tx_bps = 2400 * h->code;
                 h->link.fwd_code = h->code;
             }
+            if (h->ad && h->rev == HST_REV_NONE && h->link.agreed_rates) fwd_ceiling(a);
             if (h->rev == HST_REV_NONE && h->link.agreed_rates) rate_fwd(a);
             /* the back channel is continuous: 5 s without it is a caller gone.
              * Its carrier is a receiver's lock, not the carrier detect: the
