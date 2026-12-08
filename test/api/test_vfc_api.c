@@ -32,6 +32,20 @@ static void test_cfg(void)
     int err;
     printf("the numbers and the rules\n");
     CHECK_EQ_I(V90M_MOD_VFC, 0x4000);
+    {
+        /* no call yet: nothing valid */
+        v90m_vfc f;
+        v90m_t *m0;
+        v90m_cfg_default(&c);
+        c.modulations |= V90M_MOD_VFC;
+        m0 = v90m_create(&c, &err);
+        CHECK(m0 != NULL);
+        if (m0) {
+            CHECK_EQ_I(v90m_get_vfc(m0, &f, sizeof f), (int)sizeof f);
+            CHECK_EQ_I(f.valid, 0); CHECK_EQ_I(f.idle_bits, -1); CHECK_EQ_I(f.onset_ms, -1); CHECK_EQ_I(f.c[0], 0);
+            v90m_destroy(m0);
+        }
+    }
     CHECK_EQ_I(V90M_CONN_VFC, V90M_CONN_V23 + 1);
     CHECK(strcmp(v90m_conn_name(V90M_CONN_VFC), "V.FC") == 0);
     CHECK(strcmp(v90m_conn_name((v90m_conn)(V90M_CONN_VFC + 1)), "?") == 0);
@@ -51,6 +65,43 @@ static void test_cfg(void)
     err = 99; m = v90m_create(&c, &err); CHECK(m == NULL); CHECK_EQ_I(err, V90M_ENOTSUP);
     c.modulations = V90M_MOD_VFC;
     err = 99; m = v90m_create(&c, &err); CHECK(m == NULL); CHECK_EQ_I(err, V90M_ENOTSUP);
+}
+
+static void print_bits(uint32_t b) { int i; for (i = 0; i < 25; i++) putchar('0' + (int)((b >> i) & 1u)); }
+
+/* v90m_get_vfc: the caller's frames, ours, as a call log would print them */
+static void check_frames(void)
+{
+    static const int a_of_c[5] = { 0, -1, 3, 4, 6 };
+    v90m_vfc f;
+    v90m_status st;
+    int i;
+    CHECK_EQ_I(v90m_get_vfc(an, &f, sizeof f), (int)sizeof f);
+    CHECK_EQ_I(f.size, sizeof f);
+    printf("  V.FC frames: onset %d ms, idle %d bits, echoed %02X, other %d\n", f.onset_ms, f.idle_bits, (unsigned)f.a_echoed, f.c_other);
+    for (i = 0; i < 5; i++) {
+        printf("    C%d ", i); print_bits(f.c[i]); printf(" x%d\n", f.c_copies[i]);
+        CHECK_EQ_I(f.c[i], cl.c_cf[i]);
+        CHECK(f.c_copies[i] >= 3);
+        if (a_of_c[i] >= 0) CHECK_EQ_I(f.a[a_of_c[i]], cl.c_cf[i]);
+    }
+    for (i = 0; i < 7; i++) { printf("    A%d ", i); print_bits(f.a[i]); printf("\n"); }
+    CHECK_EQ_I(f.valid, 1);
+    CHECK_EQ_I(f.a_echoed, 0x59);
+    CHECK_EQ_I(f.c_other, 0);
+    CHECK(f.onset_ms > 300 && f.onset_ms < 700);
+    CHECK(f.idle_bits >= 0 && f.idle_bits % 2 == 0);
+    /* v90m_status.vfc: the same */
+    CHECK_EQ_I(v90m_get_status(an, &st, sizeof st), (int)sizeof st);
+    CHECK(memcmp(&st.vfc, &f, sizeof f) == 0);
+    /* a short size: the prefix; NULLs refused */
+    memset(&f, 0xAA, sizeof f);
+    CHECK_EQ_I(v90m_get_vfc(an, &f, sizeof f.size + sizeof f.valid), (int)sizeof f);
+    CHECK_EQ_I(f.size, sizeof f.size + sizeof f.valid); CHECK_EQ_I(f.valid, 1);
+    CHECK_EQ_I(f.c[0], 0xAAAAAAAAu);
+    CHECK_EQ_I(v90m_get_vfc(NULL, &f, sizeof f), V90M_EINVAL);
+    CHECK_EQ_I(v90m_get_vfc(an, NULL, sizeof f), V90M_EINVAL);
+    CHECK_EQ_I(v90m_get_vfc(an, &f, sizeof f.size - 1), V90M_EINVAL);
 }
 
 static void test_call(void)
@@ -90,6 +141,7 @@ static void test_call(void)
     CHECK_EQ_I(s.tx_bps, 14400); CHECK_EQ_I(s.rx_bps, 14400);
     CHECK_EQ_I(saw_tone, 1); CHECK_EQ_I(saw_train, 1);
     CHECK_EQ_I(connects, 1);
+    check_frames();
     /* a line each way */
     CHECK_EQ_I((int)v90m_async_write(cl_a, (const uint8_t *)to_an, strlen(to_an)), (int)strlen(to_an));
     CHECK_EQ_I((int)v90m_async_write(an_a, (const uint8_t *)to_cl, strlen(to_cl)), (int)strlen(to_cl));
@@ -110,6 +162,12 @@ static void test_call(void)
     CHECK_EQ_I(gone, 1);
     CHECK(strcmp(v90m_err_name(d.error), "VFCA_ERR_LOST") == 0);
     CHECK_EQ_I(d.selected, V90M_CONN_VFC); CHECK_EQ_I(d.data_reached, 1);
+    {
+        /* kept after the end */
+        v90m_vfc f;
+        (void)v90m_get_vfc(an, &f, sizeof f);
+        CHECK_EQ_I(f.valid, 1); CHECK_EQ_I(f.a_echoed, 0x59);
+    }
     v90m_destroy(an);
     v90m_async_destroy(an_a); v90m_async_destroy(cl_a);
 }

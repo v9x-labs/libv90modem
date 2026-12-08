@@ -10,8 +10,8 @@ this library's own answering modem, never against a real modem or server.
 
 ## Unreleased (0.9.0)
 
-V.FC (issue #43), answering at 14400 bit/s, EXPERIMENTAL and not yet
-usable with a real modem. From our own spec of the USR Courier's V.FC
+V.FC (issue #43), answering at 14400 bit/s, EXPERIMENTAL: not yet tried
+against a real V.FC caller. From our own spec of the USR Courier's V.FC
 (`vfc/README.md`; clean room: no other implementation read).
 - `V90M_MOD_VFC` (0x4000), answering only (calling: `V90M_ENOTSUP`), off by
   default; `V90M_CONN_VFC` (14, appended), `v90m_conn_name` "V.FC". The
@@ -22,15 +22,25 @@ usable with a real modem. From our own spec of the USR Courier's V.FC
   sequences, then data at 14400 both ways (`CONNECTED`, `tx_bps` and
   `rx_bps` 14400); the caller's carrier gone for 1 s, `V90M_END_LOST`.
   Every other caller is answered as before.
-- STUB: the PN and "ROCK" ID under the answer tone, which make a real V.FC
-  caller send its 800 Hz, and the 800-baud start-up and frames after it
-  send nothing yet (their spec awaits a live test). The rest is tested in
-  simulation (`vfc/test/test_ans`, `test_answer_vfc`, api `test_vfc_api`:
-  0 bits wrong both ways) and on two recorded Courier calls (`make -C vfc
-  replay`: its data decoded with no error).
+- With it the answer tone carries V.FC's ID from its first sample (a PN
+  with "ROCK" frames, 800 baud on 2000 Hz, -21.2 dBm0): every caller
+  hears it, V.FC or not. After the tone, the 800-baud start-up (marker,
+  probe, our 2400 Hz channel with its message and frames A0-A6); the
+  caller's frames C0-C4 are decoded off its 1025 Hz channel and echoed in
+  A0, A3, A4 and A6 (A1, A2 and A5 fixed); A0 298 ms after the caller's
+  onset. Each rule verified live against a Courier (vfc_p10, p9); ours
+  checked against the spec's reference waveforms (64.5 and 78.7 dB) and
+  three recorded Courier calls (`make -C vfc replay`: the frames decoded,
+  the data with no error). The ID under V.8's ANSam is untried (p10 used
+  the plain tone). Simulation: `vfc/test/test_s800`, `test_ans`,
+  `test_answer_vfc`, api `test_vfc_api`, 0 bits wrong both ways.
+- `v90m_get_vfc` and `v90m_status.vfc` (`v90m_vfc`, appended after
+  `echo`, versioned by size): the caller's frames and ours, for the call
+  log; `v90m-replay -C` offers V.FC and prints them. ABI: `v90m_status`
+  grows from 408 to 504 octets on x86-64 (`v90m_vfc` is 96).
 - No retrain, rate change or far-echo canceller; our near echo (12 ms) is
   cancelled.
-- `answer_t`'s union gains `vfc_ans_t` (5752 octets on x86-64), smaller
+- `answer_t`'s union gains `vfc_ans_t` (6136 octets on x86-64), smaller
   than its largest member: `answer_t` and `v90m_mem_size()` do not change
   (measured: 106456 and 107208).
 

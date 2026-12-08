@@ -2,11 +2,13 @@
  * 800 Hz, heard under our answer tone, to data mode both ways.
  *
  *   VFCA_ANS   our answer tone (V.8's, carried on) and the PN with the
- *              "ROCK" ID under it, while the caller's 800 Hz lasts and
- *              116 ms after (spec 2, 3.1)
- *   VFCA_S800  the 800-baud start-up: silence, marker, probe, the 2400 Hz
- *              channel with the message, idle and the frames A0-A6; the
- *              caller's 1025 Hz onset sets A0 (spec 3, 4)
+ *              "ROCK" ID under it (begun with the tone: vfc_ans_id), while
+ *              the caller's 800 Hz lasts and 116 ms after (spec 2, 3.1)
+ *   VFCA_S800  the 800-baud start-up (vfc_s800.h): silence, marker, probe,
+ *              the 2400 Hz channel with the message, idle and the frames
+ *              A0-A6; the caller's 1025 Hz onset places A0 (+298.25 ms),
+ *              and its frames C0, C2, C3 and C4, decoded, become our A0,
+ *              A3, A4 and A6 (spec 3, 4)
  *   VFCA_T1    our training 1 (GPA), ones then zeros, cut 20.7 ms after the
  *              caller's S is heard (spec 5)
  *   VFCA_WAIT  silent while the caller trains; our receiver trains on its
@@ -17,43 +19,20 @@
  *   VFCA_DATA  14400 bit/s both ways (spec 7): ours from our symbol 2267,
  *              the caller's from the symbol after its E
  *
- * STUB: the 800-baud parts (the PN and ID under the answer tone, the
- * start-up after it, the frames, and the decoding of the caller's C
- * frames) are not built: vfc_s800_* below send nothing. Spec 2-4 give
- * their rules, marked "live test pending" by vfc-id; until they are built
- * a real caller hears no ID and so never sends its 800 Hz, and this
- * answerer is reached only by a caller that sends it anyway (our tests,
- * the replay of a recorded call). Every other part follows the spec.
- *
  * Integer only, no allocation. One sample in, one out. */
 #ifndef V90D_VFC_ANS_H
 #define V90D_VFC_ANS_H
 #include <stdint.h>
 #include "vfc.h"
+#include "vfc_s800.h"
 #include "../modem/ansam.h"
 #include "../modem/tonedet.h"
 #include "../modem/ec.h"
 
-/* ---- STUB: the 800-baud start-up (spec 2, 3, 4) ---------------------- */
-#define VFC_S800_STUB 1             /* 1 while the functions below are stubs */
-typedef struct { uint32_t n; } vfc_s800_t;
-/* the PN and the ID frames under the answer tone, from its onset (spec 2) */
-void    vfc_s800_id_init(vfc_s800_t *s);
-int16_t vfc_s800_id_tx(vfc_s800_t *s);              /* STUB: 0 */
-/* after the answer tone: silence, marker, probe, gap, the 800-baud channel
- * (alternation, message, idle), then from vfc_s800_frames on the frames
- * A0-A6 (spec 3.2-3.5, 4.2) */
-void    vfc_s800_start(vfc_s800_t *s);
-void    vfc_s800_frames(vfc_s800_t *s);
-int16_t vfc_s800_tx(vfc_s800_t *s);                 /* STUB: 0 */
-/* the caller's 1025 Hz channel heard: its C frames, which A0, A1, A3, A4
- * and A6 echo (spec 4.2) */
-void    vfc_s800_rx(vfc_s800_t *s, int16_t rx);     /* STUB: nothing decoded */
-
 /* ---- the answerer ---------------------------------------------------- */
 enum { VFCA_ANS, VFCA_S800, VFCA_T1, VFCA_WAIT, VFCA_SEQ2, VFCA_DATA, VFCA_FAILED };
 enum { VFCA_OK = 0, VFCA_ERR_800,       /* the 800 Hz did not end within VFCA_800_MAX_MS */
-       VFCA_ERR_ONSET,                  /* no 1025 Hz channel within 3.47 s (spec 9) */
+       VFCA_ERR_ONSET,                  /* no 1025 Hz channel by our training 1 (spec 4.3) */
        VFCA_ERR_NO_S,                   /* no caller S over our zeros (0.96 s, spec 9) */
        VFCA_ERR_NO_SBAR,                /* the caller's S heard but not its S-bar */
        VFCA_ERR_NO_E,                   /* the caller's E not found in its sequence 2 */
@@ -74,13 +53,27 @@ typedef struct {
 
 typedef struct {
     uint8_t  state, err;
-    uint8_t  heard800, onset, s_heard, synced;    /* onset: 1 heard, 2 A0 sent */
+    uint8_t  heard800, s_heard, synced;
     int32_t  t;                     /* samples in this state */
     int32_t  t_end;                 /* the state's next event, samples into it (-1 none) */
     int16_t  gain;                  /* our transmit level, Q12 of the spec's */
     ansam_t  ans;
-    vfc_s800_t s800;
     vfc_tone_t t800, t1425;
+    /* the 800-baud start-up (vfc_s800.h): the ID under the answer tone,
+     * our start-up after it (sample a8.n), the caller's frames */
+    vfc_id_t id;
+    vfc_a8_t a8;
+    vfc_f8rx_t f8;
+    int32_t  onset_at;              /* the 1025 Hz onset, a8's sample; -1 none */
+    int32_t  t1_at;                 /* our training 1's first sample, a8's; -1 not yet */
+    /* the caller's frames as decoded, for the log (v90m_get_vfc): C0-C4's
+     * bits 15-39 (bit i = frame bit 15 + i), the copies of that value heard
+     * in a row (0: none), frames with another step code; a_echo bit f: our
+     * frame f took the caller's (else the spec's fixed bits) */
+    uint32_t cf[5];
+    uint8_t  cf_n[5];
+    uint8_t  cf_other;
+    uint8_t  a_echo;
     /* training 1, sequence 2 and data mode */
     vfc_mod_t mod;
     vfc_trn_t trn;
@@ -115,9 +108,13 @@ typedef struct {
 
 /* the engine, idle; gain_q12: 4096 sends the spec's -17.3 dBm0 */
 void    vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn put, void *user);
-/* the 800 Hz watch while V.8's answer tone runs (spec 3.1): 1 once it
- * has been heard (then vfc_ans_start, with the tone's state) */
-void    vfc_ans_watch_init(vfc_ans_t *v);
+/* While V.8's answer tone runs (from before its first sample): the ID
+ * under it (vfc_ans_id, one sample a sample of the tone, from its first;
+ * add it to the tone) and the 800 Hz watch (spec 2, 3.1): 1 once the 800
+ * Hz has been heard (then vfc_ans_init with the same gain, keeping id and
+ * t800, and vfc_ans_start with the tone's state) */
+void    vfc_ans_watch_init(vfc_ans_t *v, int gain_q12);
+int16_t vfc_ans_id(vfc_ans_t *v);
 int     vfc_ans_watch(vfc_ans_t *v, int16_t rx);
 /* VFCA_ANS from now: the answer tone carried on from ans (its phase and
  * reversals), the 800 Hz heard */

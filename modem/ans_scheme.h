@@ -40,6 +40,8 @@ extern const ans_scheme_t ans_v8, ans_v8bis, ans_p2, ans_k56rt, ans_hst, ans_qc,
 /* ANS_VFC from here (modem/ans_vfc.c): u.vfc's engine, its 800 Hz watch
  * having heard the caller's tone during V.8's ANSam */
 void ans_start_vfc(answer_t *a);
+/* V.FC's transmit gain (vfc_ans_init's gain_q12) for our level */
+int  ans_vfc_gain(const answer_t *a);
 /* ANS_HST's scheme while the XID switch runs (modem/ans_hst.c): set by
  * ans_start_hst_xid in place of the phase's own, which takes over again once
  * the back lane is locked */

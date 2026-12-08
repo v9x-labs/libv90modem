@@ -9,14 +9,22 @@
 /* the engine's level at gain 4096 (the spec's -17.3 dBm0), RMS */
 #define VFC_RMS 2153
 
+int ans_vfc_gain(const answer_t *a)
+{
+    int64_t g = (int64_t)a->cfg.level * 4096 / VFC_RMS;
+    return (int)(g > 32767 ? 32767 : g);
+}
+
 void ans_start_vfc(answer_t *a)
 {
     vfc_ans_t *v = &a->u.vfc;
-    int64_t g = (int64_t)a->cfg.level * 4096 / VFC_RMS;
-    /* the watch's state carries over: the engine goes on timing the tone */
+    /* the watch's and the ID's state carry over: the engine goes on timing
+     * the tone, and the ID under it goes on */
     vfc_tone_t keep = v->t800;
-    vfc_ans_init(v, (int)(g > 32767 ? 32767 : g), a->cfg.getbit, a->cfg.putbit, a->cfg.user);
+    vfc_id_t id = v->id;
+    vfc_ans_init(v, ans_vfc_gain(a), a->cfg.getbit, a->cfg.putbit, a->cfg.user);
     v->t800 = keep;
+    v->id = id;
     vfc_ans_start(v, &a->v8.ansam);
     ans_enter(a, ANS_VFC); a->t = 0;
 }

@@ -261,17 +261,26 @@ static int16_t tick_v8(answer_t *a, int16_t rx)
         ans_enter(a, ANS_V32_SIL); a->t = 0;
         return 0;
     }
-    /* V.FC (ANS_V8_OPT_VFC): the caller's 800 Hz under our answer tone,
-     * before any CM (vfc/vfc_ans.h, spec 3.1); the tone goes on from where
-     * V.8's is */
+    /* V.FC (ANS_V8_OPT_VFC): the PN and the "ROCK" ID under our answer
+     * tone from its first sample, and the caller's 800 Hz, before any CM
+     * (vfc/vfc_ans.h, spec 2, 3.1); the tone goes on from where V.8's is */
     if (a->cfg.v8_opts & ANS_V8_OPT_VFC) {
-        if (a->t == 1) vfc_ans_watch_init(&a->u.vfc);
+        if (a->t == 1) vfc_ans_watch_init(&a->u.vfc, ans_vfc_gain(a));
         if (a->v8.state == V8A_ANSAM && vfc_ans_watch(&a->u.vfc, rx)) {
             ans_start_vfc(a);
             return a->s->tick(a, rx);
         }
     }
-    if (v8ans_tick(&a->v8, rx, &tx) != V8A_DONE) return tx;
+    {
+        int tone = a->v8.state == V8A_ANSAM;
+        if (v8ans_tick(&a->v8, rx, &tx) != V8A_DONE) {
+            if (tone && (a->cfg.v8_opts & ANS_V8_OPT_VFC)) {
+                int32_t y = (int32_t)tx + vfc_ans_id(&a->u.vfc);
+                tx = (int16_t)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
+            }
+            return tx;
+        }
+    }
     if (a->v8.result == V8A_RES_NO_CM) {           /* pre-V.8 caller (or V90M_OPT_NO_V8) */
         ans_start_no_v8(a);
         return tx;

@@ -1,8 +1,9 @@
 /* v90d/vfc: the answerer (vfc_ans) in a whole call over sim/v32line, both
  * directions to data mode, against sim/vfccall (the test caller: its 800 Hz
- * under our answer tone, a 1425 Hz tone in place of its 800-baud start-up,
- * then its training 1, sequence 2 and data). Data both ways is checked bit
- * for bit. */
+ * under our answer tone and ID, its 1025 Hz channel with its frames C0-C4,
+ * then its training 1, sequence 2 and data). Our start-up must decode its
+ * frames and echo C0, C2, C3 and C4 in A0, A3, A4 and A6 (spec 4.2), as
+ * the test caller decodes them; data both ways is checked bit for bit. */
 #include "test.h"
 #include "vfc_ans.h"
 #include "v32line.h"
@@ -41,7 +42,9 @@ static int compare(const uint8_t *got, uint32_t n_got, uint32_t seed, uint32_t n
 }
 
 /* echo_db: our hybrid's echo; c_echo_db the caller's (sim/vfccall has no canceller) */
-typedef struct { const char *name; double echo_db, c_echo_db, noise, foff, ppm; int mulaw, delay; } call_case;
+typedef struct { const char *name; double echo_db, c_echo_db, noise, foff, ppm; int mulaw, delay, off3429; } call_case;
+
+static void print_bits(uint32_t b) { int i; for (i = 0; i < 25; i++) putchar('0' + (int)((b >> i) & 1u)); }
 
 static void test_call(const call_case *cc)
 {
@@ -59,6 +62,9 @@ static void test_call(const call_case *cc)
            cc->name, cc->echo_db, cc->c_echo_db, cc->noise, cc->foff, cc->ppm, cc->mulaw ? "mu-law" : "linear", cc->delay);
     cio.g.s = 0xCA11u; cio.g.n = 0; cio.s.b = got_c; cio.s.n = 0; cio.s.max = NBITS;
     vfccall_init(&c, io_get, io_put, &cio);
+    /* 3429 off: C0's frame bits 28 and 36 flip (spec 4.2); and a C2 as the
+     * Courier sent it in vfc-p10 (frame bits 19 and 35 flipped) */
+    if (cc->off3429) { c.c_cf[0] ^= 1u << (28 - 15) | 1u << (36 - 15); c.c_cf[2] ^= 1u << (19 - 15) | 1u << (35 - 15); }
     io.g.s = 0x5EED1u; io.g.n = 0; io.s.b = got_a; io.s.n = 0; io.s.max = NBITS;
     vfc_ans_init(&v, 4096, io_get, io_put, &io);
     memset(&cfg, 0, sizeof cfg);
@@ -73,6 +79,7 @@ static void test_call(const call_case *cc)
         int16_t a_rx = v32line_tick(&line, a_tx, caller_tick, &c);
         if (!started) {
             ansam_run(&ans, &a_tx, 1);
+            a_tx = (int16_t)(a_tx + vfc_ans_id(&v));
             if (vfc_ans_watch(&v, a_rx)) { vfc_ans_start(&v, &ans); started = 1; }
             continue;
         }
@@ -83,6 +90,32 @@ static void test_call(const call_case *cc)
     printf("  answerer: state %d err %d, caller's R %04X E %04X, data at %.2f s, %.1f dB; %u shell errors, %u trellis violations\n",
            v.state, v.err, (unsigned)v.r_far, (unsigned)v.e_far, data_n / (double)FS, vfc_ans_snr_db10(&v) / 10.0,
            (unsigned)v.rx.shell_bad, (unsigned)v.rx.viol);
+    {
+        /* the frames: what we decoded, what we sent, what the caller heard */
+        static const int a_of_c[5] = { 0, -1, 3, 4, 6 };
+        int i, k;
+        printf("  onset at %d, A0 at %d (n_idle %d), training 1 at %d; frames with another step %d\n",
+               (int)v.onset_at, (int)vfc_a8_a0(&v.a8), (int)v.a8.n_idle, (int)v.t1_at, v.cf_other);
+        for (i = 0; i < 5; i++) {
+            printf("  C%d ", i); print_bits(v.cf[i]); printf(" x%d", v.cf_n[i]);
+            if (a_of_c[i] >= 0) printf(" -> A%d%s", a_of_c[i], (v.a_echo >> a_of_c[i]) & 1u ? "" : " (not echoed)");
+            printf("\n");
+            CHECK_EQ_I(v.cf[i], c.c_cf[i]);
+            CHECK(v.cf_n[i] >= 3);
+            if (a_of_c[i] >= 0) { CHECK_EQ_I(v.a8.a[a_of_c[i]], c.c_cf[i]); CHECK((v.a_echo >> a_of_c[i]) & 1u); }
+        }
+        CHECK_EQ_I(v.a_echo, 0x59);
+        CHECK_EQ_I(v.a8.a[1], vfc_a8_fixed[1]); CHECK_EQ_I(v.a8.a[2], vfc_a8_fixed[2]); CHECK_EQ_I(v.a8.a[5], vfc_a8_fixed[5]);
+        /* the caller heard A0-A5 x 4 and at least 3 of A6, in order */
+        for (i = 0, k = 0; i < 7; i++) {
+            int got = 0;
+            while (k < c.n_heard && c.heard[k] == v.a8.a[i]) { k++; got++; }
+            CHECK(got >= (i == 6 ? 3 : 4));
+        }
+        /* A0 298.25 ms (+- a symbol) after the onset our detector saw */
+        CHECK(vfc_a8_a0(&v.a8) - (v.onset_at + 2386) >= -5 && vfc_a8_a0(&v.a8) - (v.onset_at + 2386) <= 5);
+        CHECK_EQ_I(v.t1_at, vfc_a8_a0(&v.a8) + 5628);
+    }
     CHECK_EQ_I(v.state, VFCA_DATA);
     CHECK(data_n > 0);
     bad_a = compare(got_a, io.s.n, 0xCA11u, NBITS, &chk_a);
@@ -97,10 +130,11 @@ static void test_call(const call_case *cc)
 int main(void)
 {
     static const call_case calls[] = {
-        { "clean",   300, 300, -70, 0.0,   0, 0,  40 },
-        { "a line",   25,  25, -50, 2.0, -20, 1, 120 },
-        /* an echo only 12 dB down: our canceller (vfc_ans_t.ec) */
-        { "echo",     12,  25, -50, 0.0,   0, 1, 120 },
+        { "clean",   300, 300, -70, 0.0,   0, 0,  40, 0 },
+        { "a line",   25,  25, -50, 2.0, -20, 1, 120, 0 },
+        /* an echo only 12 dB down: our canceller (vfc_ans_t.ec); and
+         * other C frames to echo */
+        { "echo",     12,  25, -50, 0.0,   0, 1, 120, 1 },
     };
     unsigned i;
     for (i = 0; i < sizeof calls / sizeof calls[0]; i++) test_call(&calls[i]);

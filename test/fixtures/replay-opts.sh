@@ -174,7 +174,10 @@ rm -f long.raw huge.raw
 "$R" -W v21a.raw > l.out 2> l.err; rc=$?
 if [ $rc -ne 2 ] || ! grep -q '^-W: the recording.s receive is not linear' l.err; then bad "-W on a companded recording: exit $rc, want 2 and its message"; else echo "  -W: a companded recording is refused"; fi
 "$R" -Z v21a.raw > l.out 2> l.err; rc=$?
-if [ $rc -ne 2 ] || ! grep -q -- '-B\] \[-H\] \[-M\] \[-F\]' l.err; then bad "the usage message does not list -B, -H, -M, -F"; fi
+if [ $rc -ne 2 ] || ! grep -q -- '-B\] \[-H\] \[-C\] \[-M\] \[-F\]' l.err; then bad "the usage message does not list -B, -H, -C, -M, -F"; fi
+# -C (V.FC offered): a caller without 800 Hz gets no "vfc:" line
+"$R" -C v21a.raw > l.out 2> l.err || bad "-C on v21a"
+if grep -q '^vfc:' l.out || ! grep -q '^modulation' l.out; then bad "-C: a vfc line for a caller with no 800 Hz"; else echo "  -C: no V.FC frames for v21a"; fi
 
 [ $fail -eq 0 ] && echo "replay options: pass"
 [ $fail -eq 0 ] || { echo "REPLAY OPTIONS FAILED"; exit 1; }

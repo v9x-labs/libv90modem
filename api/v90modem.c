@@ -1516,6 +1516,40 @@ int v90m_get_echo(const v90m_t *m, v90m_echo *e, size_t size)
     return (int)sizeof t;
 }
 
+/* V.FC's frames (vfc/vfc_ans.h): the engine's own record, there while the
+ * answerer's union holds it: its phase now, or the last before the end */
+static void vfc_of(const v90m_t *m, v90m_vfc *f)
+{
+    const vfc_ans_t *v = &m->u.a.u.vfc;
+    int i;
+    memset(f, 0, sizeof *f);
+    f->size = sizeof *f;
+    f->idle_bits = f->onset_ms = -1;
+    if (ORIGINATING(m) || (m->u.a.phase != ANS_VFC && m->diag.iphase != ANS_VFC)) return;
+    f->valid = 1;
+    for (i = 0; i < 5; i++) { f->c[i] = v->cf[i]; f->c_copies[i] = v->cf_n[i]; }
+    f->c_other = v->cf_other;
+    for (i = 0; i < 7; i++) f->a[i] = v->a8.a[i];
+    f->a_echoed = v->a_echo;
+    if (v->state != VFCA_ANS) {
+        f->idle_bits = v->a8.n_idle;
+        if (v->onset_at >= 0) f->onset_ms = v->onset_at / 8;
+    }
+}
+
+int v90m_get_vfc(const v90m_t *m, v90m_vfc *f, size_t size)
+{
+    v90m_vfc t;
+    size_t n;
+    if (!m || !f || size < sizeof t.size) return V90M_EINVAL;
+    vfc_of(m, &t);
+    n = size < sizeof t ? size : sizeof t;
+    t.size = n;
+    memcpy(f, &t, n);
+    if (size > n) memset((uint8_t *)f + n, 0, size - n);
+    return (int)sizeof t;
+}
+
 int v90m_link_report(v90m_t *m, const v90m_link_counts *c)
 {
     v90m_link_counts t;
@@ -1622,6 +1656,7 @@ int v90m_get_status(const v90m_t *m, v90m_status *s, size_t size)
     t.line = m->line.n;
     sym_rates_of(m, &t.tx_sym_rate, &t.rx_sym_rate);
     echo_of(m, &t.echo);
+    vfc_of(m, &t.vfc);
     n = size < sizeof t ? size : sizeof t;
     t.size = n;
     memcpy(s, &t, n);

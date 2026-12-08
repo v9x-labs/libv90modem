@@ -1,10 +1,28 @@
 call clean: echo 300 / 300 dB, noise -70 dBm0, 0.0 Hz, 0 ppm, linear, delay 40
-  answerer: state 5 err 0, caller's R 88C5 E 004A, data at 8.04 s, 37.7 dB; 0 shell errors, 0 trellis violations
+  answerer: state 5 err 0, caller's R 88C5 E 004A, data at 9.12 s, 37.7 dB; 0 shell errors, 0 trellis violations
+  onset at 3680, A0 at 6063 (n_idle 186), training 1 at 11691; frames with another step 0
+  C0 0000111101111100100000111 x8 -> A0
+  C1 1010101001111010010001111 x4
+  C2 0100100001111110100000101 x4 -> A3
+  C3 1100000001110000000000111 x4 -> A4
+  C4 1110111101111110000001001 x10 -> A6
   caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
 call a line: echo 25 / 25 dB, noise -50 dBm0, 2.0 Hz, -20 ppm, mu-law, delay 120
-  answerer: state 5 err 0, caller's R 88C5 E 004A, data at 8.09 s, 21.3 dB; 0 shell errors, 0 trellis violations
+  answerer: state 5 err 0, caller's R 88C5 E 004A, data at 9.16 s, 21.5 dB; 0 shell errors, 0 trellis violations
+  onset at 3520, A0 at 5903 (n_idle 154), training 1 at 11531; frames with another step 0
+  C0 0000111101111100100000111 x8 -> A0
+  C1 1010101001111010010001111 x4
+  C2 0100100001111110100000101 x4 -> A3
+  C3 1100000001110000000000111 x4 -> A4
+  C4 1110111101111110000001001 x10 -> A6
   caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
 call echo: echo 12 / 25 dB, noise -50 dBm0, 0.0 Hz, 0 ppm, mu-law, delay 120
-  answerer: state 5 err 0, caller's R 88C5 E 004A, data at 8.08 s, 21.3 dB; 0 shell errors, 0 trellis violations
+  answerer: state 5 err 0, caller's R 88C5 E 004A, data at 9.16 s, 20.7 dB; 0 shell errors, 0 trellis violations
+  onset at 3680, A0 at 6063 (n_idle 186), training 1 at 11691; frames with another step 0
+  C0 0000111101111000100001111 x9 -> A0
+  C1 1010101001111010010001111 x4
+  C2 0100000001111110100010101 x4 -> A3
+  C3 1100000001110000000000111 x4 -> A4
+  C4 1110111101111110000001001 x9 -> A6
   caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
-vfc test_ans: 21 checks, 0 failures
+vfc test_ans: 114 checks, 0 failures

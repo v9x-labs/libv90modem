@@ -229,10 +229,9 @@ typedef enum {
 #define ANS_V8_OPT_RETRAIN_CLEAN 0x40u
 /* ... and V.FC (issue #43; V90M_MOD_VFC, experimental): the caller's 800 Hz
  * listened for under our answer tone (V.8's ANSam, the caller not yet
- * answering it with CM); heard, ANS_VFC takes over (vfc/vfc_ans.h). The
- * PN and "ROCK" ID that make a real V.FC caller send it are not built yet
- * (vfc_ans.h, STUB): until they are, only a caller that sends 800 Hz anyway
- * reaches V.FC, and any other call goes as without the option */
+ * answering it with CM), with V.FC's ID added to the tone that asks for
+ * it (vfc_ans_id); heard, ANS_VFC takes over (vfc/vfc_ans.h). Any other
+ * call goes as without the option, the ID under its tone aside */
 #define ANS_V8_OPT_VFC 0x80u
 /* with ANS_MODE_HST and ANS_MODE_HST_LINKED: HST started through the V.42
  * XID on a V.22bis call (V90M_OPT_HST_XID; ans_hst.c ans_start_hst_xid) */
