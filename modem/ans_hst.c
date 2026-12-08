@@ -324,6 +324,7 @@ static void rc_clear(hst_t *h)
     h->rc_late = 0;                       /* an LNA still owed us belongs to the old role (m1) */
     h->link.rate_order = 0;
     h->link.ln_req = 0;
+    h->link.ln_own = 0; h->own_order = 0;
     h->link.ln_acted = 0;
     h->link.recover = 0;
     h->fq = 0;
@@ -517,7 +518,15 @@ static void fwd_ceiling(answer_t *a)
     hst_t *h = &a->u.hst;
     int d = suphst_fwd(h);
     if (d == SUPHST_LIFT) supnote(&h->note, SUPR_HST_CAP, SUPA_RATE_UP, CEV_RATE_UP, 2400 * 6);
-    else if (d == SUPHST_FALL) supnote(&h->note, SUPR_HST_CAP, SUPA_RATE_DOWN, CEV_TX_AGAIN, 2400 * HST_FWD_MAX_CODE);
+    else if (d == SUPHST_FALL) {
+        int r = best_code(h->link.agreed_rates & ((1u << (HST_FWD_MAX_CODE + 1)) - 1));
+        supnote(&h->note, SUPR_HST_CAP, SUPA_RATE_DOWN, CEV_TX_AGAIN, 2400 * HST_FWD_MAX_CODE);
+        /* above it now: our own 0x2R at it, as holder (the endpoint carries
+         * it out once its LN is out: rate_order, rate_fwd) */
+        if (h->code > HST_FWD_MAX_CODE && r && h->rc == HST_RC_NONE && !a->retraining && !h->link.ln_req) {
+            h->link.ln_req = h->link.ln_own = h->own_order = 0x20 | r;
+        }
+    }
 }
 
 /* holding forward, connected, no reversal in progress, with
@@ -532,7 +541,7 @@ static void level_watch(answer_t *a)
 {
     hst_t *h = &a->u.hst;
     int d;
-    if (h->link.role != HST_ROLE_FWD || h->rc != HST_RC_NONE || a->retraining || h->link.rate_order) return;
+    if (h->link.role != HST_ROLE_FWD || h->rc != HST_RC_NONE || a->retraining || h->own_order || h->link.rate_order) return;
     d = suphst_lvl(h);
     if (!d) return;
     h->lvl = suphst_level_db(a->cfg.level, h->lv_db);
@@ -554,6 +563,8 @@ static void rate_fwd(answer_t *a)
     case HST_RC_NONE:
         if (h->link.rate_order && !a->retraining) {
             h->rc_order = h->link.rate_order;
+            h->rc_own = h->own_order && h->link.rate_order == h->own_order;   /* ours (fwd_ceiling) */
+            if (h->rc_own) h->own_order = 0;
             h->link.rate_order = 0;
             /* above our ceiling: at it (by marks, at the code in force, no
              * change; V90M_OPT_HST_FWD_FULL) */
@@ -592,7 +603,7 @@ static void rate_fwd(answer_t *a)
             h->next = r;
             h->ones = 0;
             short_train(h, r);
-            a->retraining = 1; ans_rt_count(a, WHY_FAR);  /* the far end's 0x2R / 0x3R */
+            a->retraining = 1; ans_rt_count(a, h->rc_own ? WHY_OURS : WHY_FAR);  /* the far end's 0x2R / 0x3R, or ours */
             h->cut = 0;
             h->rc = HST_RC_TRAIN;
         }

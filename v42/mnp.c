@@ -676,6 +676,14 @@ int mnp_tx_frame(mnp_t *m, uint8_t *f)
         h.type = MNP_LN;
         h.ns = m->vsa;
         h.code = m->ln_code;
+        if (m->own_rc == 1) {
+            /* (#51) our own 0x2R as holder: carried out once this LN's
+             * closing flag is out, as a grant's LNA (v42_mnp.c); a repeat
+             * at T401 is not carried out again */
+            m->own_rc = 2;
+            m->rate_grant = m->ln_code;
+            m->rev_lna_out = 1;
+        }
         return build(f, m->layout, &h);           /* standard unless streamlined */
     }
     if (m->lna_due) {
@@ -937,6 +945,8 @@ static void hst_attention(mnp_t *m, hst_link_t *L, size_t queued)
         code = 0x10 | (L->cap_fwd_code && L->fwd_code > L->cap_fwd_code ? L->cap_fwd_code : L->fwd_code);
     }
     if (code != 0 && mnp_send_ln(m, code & 0xFF) == 0) {
+        if (L->ln_own && code == L->ln_own && m->hst_role == HST_ROLE_FWD) m->own_rc = 1;   /* (#51) */
+        L->ln_own = 0;
         hst_hold(m);
         L->ln_acted = 0;                     /* evidence is for the LN it was seen for */
     }
@@ -982,6 +992,18 @@ void mnp_hst_poll(mnp_t *m, hst_link_t *L, unsigned ms, size_t queued)
          * other than its R (a retrain or a rate change of another's) */
         if (m->attn_cmp && ((m->attn_rx >> 4) == 1 || (m->attn_rx & 15) != L->fwd_code)) m->attn_cmp = 0;
         m->la_due = 1;          /* the LAs in flight at the switch are lost: acknowledge anew [OURS] */
+        if (m->own_rc == 2) {
+            /* (#51) our own 0x2R as holder carried out: done with, as the
+             * holder's own are (ln_carried_out); V(SA) moves on only for a
+             * far end that acknowledges them */
+            if (m->ln_code >= 0 && (m->ln_code >> 4) == 2) {
+                if (m->rate_lna) m->vsa++;
+                m->ln_code = -1;
+                m->ln_send = 0;
+                m->ln_t = 0;
+            }
+            m->own_rc = 0;
+        }
         if (m->ln_code >= 0) ln_carried_out(m, L);
         if (L->tx_bps > 0 && L->rx_bps > 0) mnp_set_rates(m, L->tx_bps, L->rx_bps);
         if (m->cap_due == 1 && m->hst_role == HST_ROLE_BACK) m->cap_due = 2;

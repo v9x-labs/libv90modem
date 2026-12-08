@@ -231,7 +231,11 @@ typedef struct {
     int la_told;                 /* the mailbox has la_rx */
     int attn_hold, attn_hold_ms; /* no LT until the epoch changes; ms held */
     int rev_grant;               /* we granted a 0x1R: its LNA not yet out */
-    int rate_grant;              /* we granted a 0x2R/0x3R (its code): its LNA not yet out */
+    int rate_grant;              /* we granted a 0x2R/0x3R (its code): its LNA not yet out; or (#51)
+                                    our own as holder: its LN not yet out */
+    int own_rc;                  /* (#51) holding forward, our own 0x2R as holder (the pump's
+                                    ln_req): 1 its LN not yet sent, 2 sent (carried out once its
+                                    closing flag is out, rate_grant; done with at the epoch) */
     int rev_lna_out;             /* that LNA (either grant's) has just been framed (for the endpoint) */
     int rev_wait;                /* the endpoint waits for that LNA's closing flag */
     unsigned long rev_frame0;    /* the HDLC frame count when it was framed */

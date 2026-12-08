@@ -3078,6 +3078,62 @@ static void courier_level(void)
 }
 #undef G9_OK
 
+/* courier_fall (#51): V90M_OPT_HST_ADAPT, the caller holding back loses
+ * every 5th of our LTs while its receiver is above 9600 (lose_above). The
+ * retrain after the LRs is at 14400, as without the option; 10 s of 20 %
+ * sent again put the ceiling back at 9600 (a decision, hst_cap,
+ * rate_down, cause tx_again, to 9600) and we send our own 0x24 as holder:
+ * once it is out, our short training at 9600 (counted ours), the caller's
+ * receiver in data there; no lift until the hold is over. The data both
+ * ways intact */
+static void courier_fall(void)
+{
+    hstcall_cfg hc;
+    our_cfg oc = hst_ours();
+    v90m_decision d;
+    v90m_restarts rs;
+    long fall_ms = -1, lift_ms = -1, i24, kt = -1;
+    int nfall = 0, k, lost;
+    hc_defaults(&hc);
+    hc.bpre_syms = 17; hc.courier_train = !HST_LONG_V17;
+    hc.lose_above = 5;
+    oc.opts = V90M_OPT_HST_ADAPT;
+    printf("courier_fall: V90M_OPT_HST_ADAPT; the caller loses every 5th of our LTs above 9600\n");
+    our_init(&O, &oc);
+    line_init(0, 3911u);
+    cal_init_hst(&hc, 2048, 30000, 3911u);
+    rv_init();
+    run_start();
+    while (now_ms < 90000L && !data_done()) {
+        run_ms(now_ms + 1, NULL);
+        while (v90m_get_decision(O.m, &d, sizeof d) > 0) {
+            if (verbose) printf("  (%ld ms: decision %s %s %s, to %d)\n", now_ms, v90m_rule_name(d.rule),
+                                v90m_action_name(d.action), v90m_cause_name(d.cause), d.rx_bps_to);
+            if (d.rule == V90M_RULE_HST_CAP && d.action == V90M_ACT_RATE_UP && lift_ms < 0) lift_ms = now_ms;
+            if (d.rule == V90M_RULE_HST_CAP && d.action == V90M_ACT_RATE_DOWN && d.cause == V90M_CAUSE_TX_AGAIN && d.rx_bps_to == 9600 && !nfall++)
+                fall_ms = now_ms;
+        }
+    }
+    lost = HC.mnp.rx_lost;
+    run_ms(now_ms + 3000L, NULL);
+    v90m_get_restarts(O.m, &rs);
+    i24 = rc_ln_index(0x24, 0);
+    for (k = 0; k < RC.ntr; k++) if (i24 >= 0 && RC.tr_ms[k] >= RC.ln_ms[i24] && RC.tr_code[k] == 4 && kt < 0) kt = k;
+    printf("  falls %d; a lift %s; our LNs %d, the first 0x%02X; our training at 9600 after it %s; retrains ours %u,"
+           " the far end's %u; LTs lost %d\n", nfall,
+           lift_ms < 0 ? "none" : lift_ms - fall_ms >= HST_AD_HOLD_MS ? "after the hold" : "too soon", RC.nln,
+           RC.nln ? RC.ln[0] : 0, kt >= 0 ? "made" : "none", rs.retrain_ours, rs.retrain_far, lost);
+    rc_data_line();
+    if (verbose) printf("  (the fall at %ld ms; our 0x24 at %ld ms; our training at %ld ms)\n", fall_ms, i24 >= 0 ? RC.ln_ms[i24] : -1L,
+                        kt >= 0 ? RC.tr_ms[kt] : -1L);
+    bound("20 % sent again at 14400: the ceiling back at 9600, one fall (hst_cap, rate_down, tx_again, 9600), no lift in the hold",
+          nfall == 1 && fall_ms > 0 && (lift_ms < 0 || lift_ms - fall_ms >= HST_AD_HOLD_MS));
+    bound("our own 0x24, then our short training at 9600 (RATES tx 9600), counted ours", RC.nln == 1 && i24 == 0 && kt >= 0
+          && RC.ln_ms[i24] >= fall_ms - 1 && rates_at(RC.tr_ms[kt], 9600, 0) >= 0 && rs.retrain_ours >= 2 && rs.retrain_far == 0);
+    bound("the caller's receiver in data at 9600 (where none is lost)", hc_frx_state(&HC.frx) == HC_FRX_DATA && HC.frx.d.code == 4);
+    bound("the data both ways intact", C.bad == 0 && O.bad == 0 && C.r == O.to_send && O.r == C.to_send && O.end_ms < 0);
+}
+
 /* courier_take (the bench, 2026-12-04, hst-facts `Reversal`, [REC]): the
  * Courier as in `courier`, holding back, our forward channel at 14400. Its
  * 0x35 is a plain upshift's LN: carried out by marks, nothing else (no
@@ -3247,7 +3303,7 @@ static void courier_take_ln(void)
     courier_take_run(450, 480, 3911u);
 }
 
-#define NCASES 60
+#define NCASES 61
 /* The program is built as several (make: api_test_answer_hst_<k>, from
  * this file with -DHST_PART=k), so that none runs much over 30 s on
  * x86-64 (the whole set took 187 s; the final review's m7). With no case
@@ -3282,7 +3338,7 @@ static int in_part(int c)
     case 2: return c == RATES_45;
     case 3: return c == RATES_6;
     case 4: return (c >= 2 && c <= 11) || c == 41 || c == 42;
-    case 5: return (c >= 12 && c <= 24) || c == 40 || c == 58 || c == 59 || c == 60;
+    case 5: return (c >= 12 && c <= 24) || c == 40 || c == 58 || c == 59 || c == 60 || c == 61;
     case 6: return (c >= 25 && c <= 39) || c == 43 || c == 44 || c == 45 || c == 46 || c == 47 || c == 48 || c == 49 || c == 56 || c == 57;
     default: return 1;
     }
@@ -3455,6 +3511,7 @@ static void run_case(int c)
     case 58: rev_ping(); break;
     case 59: courier_lift(); break;
     case 60: courier_level(); break;
+    case 61: courier_fall(); break;
     default: break;
     }
 }
@@ -3463,7 +3520,7 @@ int main(int argc, char **argv)
 {
     /* the whole set's order; the BinModem profile's (its own, below) */
     static const int order[] = { RATES_23, RATES_45, RATES_6, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
-                                 18, 40, 58, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 33, 35, 38, 36, 37, 39, 43, 44, 45, 46, 47, 48, 49, 56, 57, 59, 60, 41, 42 };
+                                 18, 40, 58, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 33, 35, 38, 36, 37, 39, 43, 44, 45, 46, 47, 48, 49, 56, 57, 59, 60, 61, 41, 42 };
     static const int order_bm[] = { RATES_23, RATES_45, RATES_6, 12, 33, 34, 19, 23 };
     int only;
     size_t i;

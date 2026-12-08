@@ -153,5 +153,12 @@ courier_level: V90M_OPT_HST_ADAPT at 9600 at most; the caller loses every 10th o
   as bad again, at the bound: a step louder (hst_louder): pass
   each carried by our short training (retrains ours, the far end's none): pass
   the data both ways intact: pass
-v90m_get_status against the getters: 738 moments, 0 off
-test_answer_hst: 295 checks, 0 failures
+courier_fall: V90M_OPT_HST_ADAPT; the caller loses every 5th of our LTs above 9600
+  falls 1; a lift after the hold; our LNs 1, the first 0x24; our training at 9600 after it made; retrains ours 3, the far end's 0; LTs lost 7
+  retrains 3, reversals 0; LNs ours 1, last 0x24, the caller's last 0x00, violations 0; data 30000 to the caller, 2048 to us, 0 wrong
+  20 % sent again at 14400: the ceiling back at 9600, one fall (hst_cap, rate_down, tx_again, 9600), no lift in the hold: pass
+  our own 0x24, then our short training at 9600 (RATES tx 9600), counted ours: pass
+  the caller's receiver in data at 9600 (where none is lost): pass
+  the data both ways intact: pass
+v90m_get_status against the getters: 822 moments, 0 off
+test_answer_hst: 306 checks, 0 failures

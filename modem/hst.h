@@ -1052,6 +1052,8 @@ typedef struct {
                                          that did not help, to HST_LV_MAX_MS */
     uint32_t      lv_lt, lv_retx, lv_epoch;   /* its start, as ad_* */
     int32_t       lvl;                /* our level now (hst_ftx, hst_btx), 0: suphst_level's */
+    int32_t       own_order;          /* our own 0x2R as holder asked (fwd_ceiling), not yet carried out */
+    int32_t       rc_own;             /* the change rate_fwd carries out is that one (a retrain of ours) */
 } hst_t;
 
 #endif
