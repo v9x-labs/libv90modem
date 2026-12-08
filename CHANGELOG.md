@@ -361,7 +361,9 @@ docs/api.md, "The training watch".
   against `-o 64`): all 14 profiles the same, trial for trial (280
   pairs). The retrain in a burst over the same 10 seeds (RMS 175 to 275,
   the burst ending 0 to 2 s after the retrain's data): back to 31200 in
-  20 of 20 against 2 of 20, 8.6 to 17.8 s after the burst.
+  20 of 20 against 2 of 20, 8.6 to 17.8 s after the burst. The cancellers
+  zeroed or re-adapted in data mode instead of a retrain: back only on a
+  line with no echo; with an echo 12000 to 24000 (docs/api.md).
 - API: rule `noisy_training` (appended). `build/bearer-trial -o 64`
   turns it on at both ends. `v90m_mem_size()` unchanged (narrowed ints).
 

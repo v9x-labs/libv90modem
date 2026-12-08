@@ -1221,6 +1221,16 @@ V.34 side alike (28800, 37.7 dB). A burst that does not end gives no
 record and no retrain. Bursts every 6.8 s give the same counts (bits
 checked and wrong, retrains, renegotiations) as without the option.
 
+Why a retrain and not the cancellers alone: the noisy start-up's delay
+search leaves the window at a delay where there is no echo (V.34 d472),
+and only a delay search finds the real one again. Measured at the
+burst's end (RMS 250), against the watch's retrain (back 16.4 s V.34,
+17.8 s V.90; data stopped 6.0 / 7.6 s; 31200 with or without an echo):
+the cancellers zeroed came back in 11.7 / 10.6 s on a line with no echo,
+but with an echo (gain 0.1, 40 or 300 samples) fell to 12000 / 14400 for
+good; zeroed and adapted in data mode (NLMS at 2^-6 to 2^-12, the far end
+talking) ended at 12000 to 24000 with an echo.
+
 `v90m_mem_size()` unchanged: the state lives in the bytes of ints
 narrowed for it.
 
