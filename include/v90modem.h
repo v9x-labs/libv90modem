@@ -455,7 +455,7 @@ typedef enum {
  * and PPP came up first time; at -24 dBm0 10 % again
  * (docs/history/hst-facts.md `Level`, [REC] 2026-12-08). Calling:
  * ignored. */
-#define V90M_OPT_HST_FULL_LEVEL 0x2000u
+#define V90M_OPT_HST_FULL_LEVEL 0x0800u
 
 /* the modulation of a connection (v90m_state.modulation) */
 typedef enum {

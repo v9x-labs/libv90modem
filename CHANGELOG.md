@@ -13,7 +13,7 @@ this library's own answering modem, never against a real modem or server.
 HST transmits 6 dB under the configured level by default (half its RMS):
 both channels, every HST signal; not the V.22bis start-up of the XID path
 before the switch, and no other modulation. `V90M_OPT_HST_FULL_LEVEL`
-(new, 0x2000) keeps the configured level. The bench against a Courier
+(new, 0x0800) keeps the configured level. The bench against a Courier
 V.Everything on 685bd63, by level: -6 dBm0 failed (it took none of our
 blocks); -12 dBm0 (the port's default) 25 to 35 % resent, one call of four
 with no PPP; -18 dBm0 clean (1 to 3 % of ours again, PPP first time,
