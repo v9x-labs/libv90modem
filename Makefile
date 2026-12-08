@@ -34,6 +34,8 @@
 #                        (calling the library's own answerer; make check runs it)
 #   make crd-scan        K56flex's CRd detector over recorded calls (RECS=<dir>): no detection
 #   make hst-scan        HST's back-channel detector over recorded calls (RECS=<dir>): none
+#   make v32-scan        V.32bis's start-up in recorded calls, with our receiver (tools/v32_scan.c): its self-test,
+#                        and with RECS=<dir> (CALLED=1: we called) each recording's rate signals
 #   make qc-scan         V.92's QC1a in recorded calls (RECS=<dir>): the list (real V.92
 #                        callers send one; not an error)
 #   make v8bis-scan      V.8bis messages in recorded calls (RECS=<dir>): the list (an MS for
@@ -480,7 +482,7 @@ endif
 test-times:
 	@tools/par-run.sh --merge $(BUILD)/test-times.txt tools/test-times.txt && echo "tools/test-times.txt: from $(BUILD)/test-times.txt"
 
-check: test-all test-api test-examples test-fixtures check-symbols check-soname check-version check-headers check-diag-names check-hst-bm check-3429-force check-deps
+check: test-all test-api test-examples test-fixtures check-symbols check-soname check-version check-headers check-diag-names check-hst-bm check-3429-force check-deps check-v32-scan
 	@echo "ALL HOST CHECKS PASS"
 # The bench's 3429 A/B build (0.9.0; never a release): INFO1d's 3429 gate
 # off and P2D_3429_FORCE on (modem/p2d.h), a test build only:
@@ -675,6 +677,24 @@ hst-scan: $(BUILD)/hst-scan
 	   grep 'back channel detected' $(BUILD)/hst-scan.out; \
 	   d=$$((d + $$(grep -c 'back channel detected' $(BUILD)/hst-scan.out))); n=$$((n + 1)); done; \
 	echo "hst-scan: $$n recordings, $$d back-channel detections"; [ $$d -eq 0 ]
+# V.32bis's start-up on each side of a recorded call, read with our own
+# receiver (tools/v32_scan.c): the tones, S, S-bar, TRN, every rate signal
+# (R1, R2, R3, E: the 16 bits, the rates we know in them, the reserved B13
+# and B14) and the points of the data after E; for V.32terbo's bench
+# captures (issue #42, docs/v32terbo.md). make v32-scan runs its self-test (a
+# simulated call: the rate words and the points against what the
+# independent calling peer sent), and with RECS=<dir> of recordings (*.raw;
+# CALLED=1 if we were the caller) the lines of each one's rate signals.
+# check-v32-scan is the self-test alone, in make check. Host only.
+$(BUILD)/v32-scan: tools/v32_scan.c tools/rec.h v32/test/calltest.h $(DEV) $(LIB_HDR) $(HDRS)
+	@mkdir -p $(BUILD)
+	$(CC) $(T_CFLAGS) -o $@ tools/v32_scan.c $(DEV) $(LDLIBS)
+.PHONY: v32-scan check-v32-scan
+check-v32-scan: $(BUILD)/v32-scan
+	@$(abspath $(BUILD))/v32-scan -t
+v32-scan: check-v32-scan
+	@if [ -n "$(RECS)" ]; then n=0; for f in $(RECS)/*.raw; do $(abspath $(BUILD))/v32-scan $(if $(CALLED),-c) "$$f" | grep -E ' (R[123]|rate signal|E) at | E names '; n=$$((n + 1)); done; \
+	echo "v32-scan: $$n recordings"; fi
 # V.92's QC1a (modem/v8rx v8rx_tick_qc, modem/v8ans) in what the answerer
 # heard in recorded calls (tools/qc_scan.c): RECS=<dir> of v90m-replay
 # recordings (*.raw, and *.raw.xz unpacked to $(BUILD)/tmp one at a time);

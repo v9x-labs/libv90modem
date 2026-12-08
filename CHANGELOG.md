@@ -688,6 +688,13 @@ V.32terbo (issue #42), work in progress, phase 0: no behaviour yet.
   on only when `V90M_MOD_V32TERBO` was asked for, where the V.32bis engine
   drops them. No call changes: every golden, `bench-hashes` and the replay
   of every recording is as before.
+- `tools/v32_scan.c` (`make v32-scan`, host only): V.32bis's start-up on each
+  side of a recorded call, read with our own receiver: every rate signal
+  (R1, R2, R3, E) as its 16 bits with B13 and B14 shown, what E names, the
+  descrambler's state at E's end, and the first points of the data against
+  the ones predicted from that state (for V.32terbo's bench captures: the
+  bits and E words nobody has documented print as they are). A self-test on
+  a simulated V.32bis call (`make v32-scan`, and in `make check`).
 
 ## 0.8.2 (2026-12-03)
 
