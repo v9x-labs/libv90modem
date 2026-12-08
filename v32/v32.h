@@ -11,10 +11,9 @@
 
 /* data signalling rates: index 0..6, 2 + index bits per symbol. 0..4 are
  * V.32bis's. 5 and 6 are V.32terbo's (16800 and 19200 bit/s, issue #42,
- * docs/v32terbo-spec.md): their rate-signal bits are B13 and B14; no
- * constellation yet and no way to be enabled (v32_init and v32_init_call
- * take them out of cfg.rates) until there are tables, and v32_constel has
- * none for them */
+ * docs/v32terbo-spec.md): their rate-signal bits are B13 and B14, their
+ * 256- and 512-point maps v32_tabs_terbo.c's (v32_point_q); no way to be
+ * enabled yet (v32_init and v32_init_call take them out of cfg.rates) */
 #define V32_NRATES      7
 #define V32_NRATES_BIS  5       /* the rates that have tables: V.32bis's */
 #define V32_R4800    (1u << 0)
@@ -52,8 +51,13 @@ int  v32_encode(v32_enc_t *e, int rate, int q, int *x, int *y);
 /* the convolutional encoder alone (Figure 1): next state for state st
  * (a<<2 | b<<1 | c, c = Y0) and input y12 = Y1<<1|Y2 */
 int  v32_trellis_next(int st, int y12);
-/* the signal point for a label */
+/* the signal point for a label, in the scale of Figure 2-1 (integers): rates
+ * 0..4 only, V.32terbo's points are not on that grid (0, 0 for them) */
 void v32_point(int rate, int label, int *x, int *y);
+/* the signal point for a label at any rate 0..6, V32_PQ units per unit of
+ * Figure 2-1's scale; 0, 0 for a rate or label out of range */
+#define V32_PQ 64
+void v32_point_q(int rate, int label, int *x, int *y);
 /* synchronising states: 0 = A, 1 = B, 2 = C, 3 = D (each +90 degrees) */
 void v32_state_point(int abcd, int *x, int *y);
 

@@ -56,6 +56,8 @@ against the independent caller `../sim/v32call.c`.
     v32_rn.c         rate renegotiation, either mode (8.1, 8.2); data mode's policy
     v32_tabs.c       generated: constellations, pulse shapes, receive filter bank
     tools/gen_tabs.py  generator (constellations are read out of the PDF's figures)
+    v32_tabs_terbo.c generated: V.32terbo's 256- and 512-point constellations
+    tools/gen_terbo.py generator (from ../docs/v32terbo-spec.md, our own measured spec)
     test/            test_code test_viterbi test_tx test_ec test_rx test_startup
                      test_call test_v8 test_acdet test_caller test_policy
                      test_soak test_bench, calltest.h
@@ -89,13 +91,18 @@ bytes, of which 32 KB are the far echo canceller's 2 s of transmit history.
     for every sample:  tx = v32_tick(&m, rx);
 
 `V32_NRATES` is 7: the rate indexes 5 and 6 (`V32_R16800`, `V32_R19200`,
-`V32_RTERBO` together) are V.32terbo's (issue #42), names only so far. They
-have no constellation (`v32_constel(5)` and `(6)` are NULL, `v32_point`
-gives 0, 0), no bit in any rate word (`v32_rate_word` and `v32_word_rates`
-carry V.32bis's five, and B13 and B14 stay 0), no mean-square-error
-threshold, and `v32_init` / `v32_init_call` take them out of `cfg.rates`
-(`V32_RALL`, V.32bis's five, is every caller's "all"). `V32_NRATES_BIS` (5)
-is the count of rates that have tables, for a loop over them.
+`V32_RTERBO` together) are V.32terbo's (issue #42), from our own spec,
+`../docs/v32terbo-spec.md`, measured from our USR Courier recordings (no
+ITU text exists). Their rate-signal bits are B13 and B14 (`v32_rate_word`,
+`v32_word_rates`); their 256- and 512-point maps are `v32_tabs_terbo.c`
+(`tools/gen_terbo.py`: each label's lattice site from the spec, warped
+radially by its section 5), in `V32_PQ` (64) units per unit of Figure 2-1's
+scale, since the points are not on that grid: `v32_point_q` gives any
+rate's point in those units, `v32_point` and `v32_constel` stay V.32bis's
+(0, 0 and NULL at 5 and 6). They have no mean-square-error threshold yet,
+and `v32_init` / `v32_init_call` take them out of `cfg.rates` (`V32_RALL`,
+V.32bis's five, is every caller's "all"). `V32_NRATES_BIS` (5) is the
+count of V.32bis's rates, for a loop over them.
 
 * `m.connected` becomes 1 when both directions are in data mode;
   `m.bitrate` is then 4800 ... 14400 (the same both ways). `getbit` is

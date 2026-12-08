@@ -24,10 +24,9 @@ int v32_descramble(v32_scr_t *s, int answer, int ds) { return scr(s, answer, ds,
 const uint8_t v32_abcd_label[4] = { 0, 1, 3, 2 };
 const uint8_t v32_label_abcd[4] = { 0, 1, 3, 2 };
 
-/* the constellation of a rate index: V.32bis's five. V.32terbo's two (5, 6)
- * and anything else: NULL, no table (not another rate's: a silent wrong
- * table is worse than none). The callers are never given those rates while
- * v32_init and v32_init_call keep them out of cfg.rates */
+/* the Figure 2-1-scale constellation of a rate index: V.32bis's five.
+ * V.32terbo's two (5, 6) and anything else: NULL (not another rate's: a
+ * silent wrong table is worse than none); terbo's are v32_constel_q's */
 const int8_t (*v32_constel(int rate))[2]
 {
     switch (rate) {
@@ -40,11 +39,32 @@ const int8_t (*v32_constel(int rate))[2]
     }
 }
 
+const int16_t (*v32_constel_q(int rate))[2]
+{
+    switch (rate) {
+    case 5:  return v32_c16800;
+    case 6:  return v32_c19200;
+    default: return NULL;
+    }
+}
+
+/* labels at a rate: 4 at 4800, 2^(3 + rate) coded */
+static int npoints(int rate) { return rate == 0 ? 4 : 1 << (3 + rate); }
+
 void v32_point(int rate, int label, int *x, int *y)
 {
     const int8_t (*c)[2] = v32_constel(rate);
     if (!c) { *x = *y = 0; return; }
     *x = c[label][0]; *y = c[label][1];
+}
+
+void v32_point_q(int rate, int label, int *x, int *y)
+{
+    const int8_t (*c)[2] = v32_constel(rate);
+    const int16_t (*t)[2] = v32_constel_q(rate);
+    if ((!c && !t) || label < 0 || label >= npoints(rate)) { *x = *y = 0; return; }
+    if (c) { *x = c[label][0] * V32_PQ; *y = c[label][1] * V32_PQ; }
+    else   { *x = t[label][0];          *y = t[label][1]; }
 }
 
 void v32_state_point(int abcd, int *x, int *y)

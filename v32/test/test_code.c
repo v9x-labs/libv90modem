@@ -236,6 +236,75 @@ static void test_terbo_words(void)
     CHECK_EQ_I(v32_word_rates(0xF993) & V32_RALL, 0);
 }
 
+/* V.32terbo's 256- and 512-point maps (v32_tabs_terbo.c, generated from
+ * docs/v32terbo-spec.md by tools/gen_terbo.py) against the spec's rows as
+ * sim/v32spec.h has them: the model point of every label's site, the point
+ * measured on the Courier's signal, the rules of section 4.1 */
+static void test_terbo_tables(void)
+{
+    int rate, label, i, x, y;
+    for (rate = 5; rate < V32_NRATES; rate++) {
+        const v32spec_tpoint *sp = rate == 5 ? v32spec_16800 : v32spec_19200;
+        double s = rate == 5 ? V32SPEC_S16800 : V32SPEC_S19200, a = rate == 5 ? V32SPEC_A16800 : V32SPEC_A19200;
+        int n = 1 << (3 + rate), qb = rate, nearest_ok = 0, distinct = 1;
+        double pw = 0, worst_m = 0, ss_m = 0, dmin = 1e9, smin = 1e9;
+        for (label = 0; label < n; label++) {
+            const v32spec_tpoint *p = &sp[label];
+            double g = 1 + a * s * s * (p->i * p->i + p->j * p->j), mx = s * p->i * g, my = s * p->j * g;
+            double d, best = 1e9;
+            int sub = label >> qb, bl = -1, t, tx, ty, k;
+            CHECK_EQ_I(p->label, label);
+            CHECK_EQ_I(((p->i % 4) + 4) % 4, v32spec_coset[sub][0]);
+            CHECK_EQ_I(((p->j % 4) + 4) % 4, v32spec_coset[sub][1]);
+            v32_point_q(rate, label, &x, &y);
+            /* the model, rounded to the table's 1/64 unit */
+            CHECK(fabs(x - mx * V32_PQ) <= 0.5 + 1e-9); CHECK(fabs(y - my * V32_PQ) <= 0.5 + 1e-9);
+            pw += ((double)x * x + (double)y * y) / (V32_PQ * V32_PQ);
+            /* the measured point decodes to its own label, and lies near the model */
+            for (k = 0; k < n; k++) {
+                int u, v;
+                v32_point_q(rate, k, &u, &v);
+                d = hypot(p->mx - (double)u / V32_PQ, p->my - (double)v / V32_PQ);
+                if (d < best) { best = d; bl = k; }
+                if (k > label) {
+                    d = hypot((double)(x - u) / V32_PQ, (double)(y - v) / V32_PQ);
+                    if (d == 0) distinct = 0;
+                    if (d < dmin) dmin = d;
+                    if ((k >> qb) == sub && d < smin) smin = d;
+                }
+            }
+            nearest_ok += bl == label;
+            if (best > worst_m) worst_m = best;
+            ss_m += best * best;
+            /* a quarter turn: Q3 .. Qn kept, the subset permuted (section 4.1) */
+            t = v32spec_turn[sub] << qb | (label & ((1 << qb) - 1));
+            v32_point_q(rate, t, &tx, &ty);
+            CHECK_EQ_I(tx, -y); CHECK_EQ_I(ty, x);
+        }
+        printf("  %5d bit/s: %3d points, mean power %.2f, least distance %.3f units (in a subset %.3f, ratio^2 %.2f);\n"
+               "               measured points: %d of %d nearest their own label, %.3f units rms and %.3f at most from it\n",
+               V32_BITRATE(rate), n, pw / n, dmin, smin, smin * smin / (dmin * dmin), nearest_ok, n, sqrt(ss_m / n), worst_m);
+        CHECK(distinct);
+        CHECK_EQ_I(nearest_ok, n);
+        CHECK(worst_m < 0.2);                      /* section 5: 0.18 units at most */
+        CHECK_NEAR(pw / n, 40.0, 0.25);            /* TRN's power (section 4.4) */
+        CHECK(smin * smin >= 7.9 * dmin * dmin);   /* the trellis code's 8 (warped a little) */
+        CHECK_NEAR(dmin, s * 1.41421356, 0.01);    /* two sites at the centre */
+    }
+    /* V.32bis's rates in the same units, and nothing for no table */
+    for (rate = 0; rate < V32_NRATES_BIS; rate++)
+        for (label = 0; label < (rate ? 1 << (3 + rate) : 4); label++) {
+            int u, v;
+            v32_point(rate, label, &u, &v); v32_point_q(rate, label, &x, &y);
+            CHECK_EQ_I(x, u * V32_PQ); CHECK_EQ_I(y, v * V32_PQ);
+        }
+    for (i = 0; i < 4; i++) {
+        static const int bad[4][2] = { { 7, 0 }, { -1, 0 }, { 5, 256 }, { 6, 512 } };
+        x = y = 99; v32_point_q(bad[i][0], bad[i][1], &x, &y);
+        CHECK_EQ_I(x, 0); CHECK_EQ_I(y, 0);
+    }
+}
+
 int main(void)
 {
     test_scrambler();
@@ -246,5 +315,6 @@ int main(void)
     test_rate_words();
     test_seven_rates();
     test_terbo_words();
+    test_terbo_tables();
     T_REPORT("test_code");
 }
