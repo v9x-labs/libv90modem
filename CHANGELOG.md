@@ -671,6 +671,13 @@ V.32terbo (issue #42), work in progress, phase 0: no behaviour yet.
   and `rx_bps`. `0x1000` in `modulations` was `V90M_EINVAL` and is the flag
   now; `0x2000` is the next free bit. No struct size moves, `v90m_mem_size()`
   included (measured).
+- V.32bis's reserved rate-signal bits B13 and B14 (Table 5, Note 2: "set to
+  zero when transmitting and ignored during the reception") are now a
+  tested promise: `v32/test/test_reserved.c` has a peer set them in R2 and
+  E (and an answerer set them in R1, R3 and E) and checks that our
+  answerer and our caller, V.32terbo off, still connect at 14400, and
+  never send them. No change to the code: the receiver already masks them.
+  `sim/v32call` gained `v32call_set_reserved()` for it.
 
 ## 0.8.2 (2026-12-03)
 

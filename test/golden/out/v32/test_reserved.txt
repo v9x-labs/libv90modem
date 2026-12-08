@@ -1,0 +1,5 @@
+  answering, all rates: answerer connected, 14400 bit/s
+  answering, up to 9600 each: answerer connected, 9600 bit/s
+  calling, all rates: caller connected, 14400 bit/s
+  calling, the answerer up to 9600: caller connected, 9600 bit/s
+test_reserved: 62 checks, 0 failures

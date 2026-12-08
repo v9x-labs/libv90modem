@@ -584,6 +584,8 @@ void v32call_init(v32call_t *c, const vc_cfg *cfg)
     start(c);
 }
 
+void v32call_set_reserved(v32call_t *c, unsigned bits) { c->rsv = bits & 0xFFFFu; }
+
 int v32call_retrain(v32call_t *c)
 {
     if (c->state != VCS_DATA) return -1;
@@ -631,7 +633,7 @@ static void tx_control(v32call_t *c)
         if (c->seg > c->trn_run) {
             c->erle_db = 10 * log10((c->ec_in + 1e-9) / (c->ec_out + 1e-9));
             c->mu = 0;
-            t->rword = rate_word(c->cfg.rates & word_rates(c->r1));
+            t->rword = rate_word(c->cfg.rates & word_rates(c->r1)) | c->rsv;
             vc_tx_set(t, VC_RATE); go(c, VCS_R2); c->seg = 1;
             c->s_run = 0;
         }
@@ -643,7 +645,7 @@ static void tx_control(v32call_t *c)
             c->rate = -1;
             for (k = 0; k < 5; k++) if (common & (1u << k)) c->rate = k;
             if (c->rate < 0) { vc_tx_set(t, VC_SILENCE); go(c, VCS_FAILED); break; }
-            t->rword = rate_word(1u << c->rate) | 0xF000u;
+            t->rword = rate_word(1u << c->rate) | 0xF000u | c->rsv;
             go(c, VCS_E); c->seg = 1;
         }
         break;

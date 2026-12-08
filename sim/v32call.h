@@ -125,9 +125,17 @@ typedef struct {
     long trn_run;                 /* length of our TRN: the configured one plus the round trip */
     double   erle_db;
     double   zr, zi;                 /* last equalised point */
+    unsigned rsv;                    /* ORed into every rate word it sends (v32call_set_reserved) */
 } v32call_t;
 
 void   v32call_init(v32call_t *c, const vc_cfg *cfg);
+/* After v32call_init (which clears it): `bits` (16-bit word, B0 the most
+ * significant bit) are set in every rate word the peer sends from now on, R2
+ * and E. 0x0006 is B13 and B14, which V.32bis (Table 5, Note 2) reserves:
+ * "set to zero when transmitting and ignored during the reception", so that
+ * a strict V.32bis peer, which this is by default, never sets them. A test
+ * of what a modem does with a far end that does (v32/test/test_reserved.c) */
+void   v32call_set_reserved(v32call_t *c, unsigned bits);
 double v32call_tick(v32call_t *c, double rx);
 /* data mode: start a retrain (7.1) */
 int    v32call_retrain(v32call_t *c);
