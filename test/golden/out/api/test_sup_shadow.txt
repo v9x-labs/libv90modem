@@ -1,0 +1,61 @@
+a clean line at its highest rate
+noise: ladder, judge, hold-off, repeat
+     5.21 s: sup_noise, rate_down (rx_errors), rx 26400 -> 24000
+    17.21 s: sup_noise, retrain (rx_errors), rx 26400 -> 0
+    31.21 s: sup_noise, rate_down (rx_errors), rx 26400 -> 24000
+  the retrain did not hold: its hold-off 120 s, the rung under it instead
+    43.21 s: sup_noise, rate_down (rx_errors), rx 26400 -> 24000
+    85.21 s: sup_noise, rate_down (rx_errors), rx 26400 -> 24000
+   107.21 s: sup_noise, rate_down (rx_errors), rx 26400 -> 24000
+   124.21 s: sup_noise, rate_down (rx_errors), rx 26400 -> 24000
+   137.27 s: sup_noise, retrain (rx_errors), rx 26400 -> 0
+  the retrain again 120.1 s after the last (hold-off 120 s)
+   461.27 s: sup_noise, rate_down (rx_errors), rx 26400 -> 24000
+noise every 20 s: the hold-off doubling to 16 min, then give up
+    25.21 s: sup_noise, retrain (rx_errors), rx 26400 -> 0
+   145.21 s: sup_noise, retrain (rx_errors), rx 26400 -> 0
+   385.21 s: sup_noise, retrain (rx_errors), rx 26400 -> 0
+   865.21 s: sup_noise, retrain (rx_errors), rx 26400 -> 0
+  1825.21 s: sup_noise, retrain (rx_errors), rx 26400 -> 0
+  1845.21 s: sup_noise, give_up (rx_errors), rx 26400 -> 0
+  93 decisions, 5 retrains; between them 120 s 240 s 480 s 960 s; the end at 1845.2 s
+unknown causes: never a rate drop first
+     5.21 s: sup_unknown, reneg_same (rx_errors), rx 26400 -> 0
+    47.21 s: sup_step, reneg_same (rx_errors), rx 26400 -> 0
+    89.21 s: sup_slip, reneg_same (rx_frames), rx 26400 -> 0
+   136.21 s: sup_noise, rate_down (rx_errors), rx 26400 -> 0
+unknown causes, with a coast rung
+     5.21 s: sup_unknown, coast (rx_errors), rx 26400 -> 0
+    17.21 s: sup_unknown, reneg_same (rx_errors), rx 26400 -> 0
+    59.21 s: sup_hole, coast (rx_lost), rx 26400 -> 0
+nothing received: retrain, then give up
+     5.21 s: sup_dead, retrain (rx_lost), rx 26400 -> 0
+    19.21 s: sup_dead, give_up (rx_lost), rx 26400 -> 0
+trouble left alone in data mode: a rung up each 5 s
+     5.21 s: sup_noise, rate_down (rx_errors), rx 26400 -> 0
+    10.21 s: sup_noise, retrain (rx_errors), rx 26400 -> 0
+    15.21 s: sup_noise, rate_down (rx_errors), rx 26400 -> 0
+room for a higher rate: raise, hold-off
+    15.00 s: sup_room, rate_up (rate_up), rx 16800 -> 28800
+    26.21 s: sup_noise, rate_down (rx_errors), rx 16800 -> 0
+   135.00 s: sup_room, rate_up (rate_up), rx 16800 -> 28800
+  the next raise 120.0 s after the first (hold-off 120 s)
+   255.00 s: sup_room, rate_up (rate_up), rx 16800 -> 28800
+   315.00 s: sup_room, rate_up (rate_up), rx 16800 -> 28800
+long under the call's best: retrain
+    32.21 s: sup_noise, rate_down (rx_errors), rx 26400 -> 0
+    37.21 s: sup_noise, retrain (rx_errors), rx 26400 -> 0
+    42.21 s: sup_noise, rate_down (rx_errors), rx 26400 -> 0
+    47.21 s: sup_noise, rate_down (rx_errors), rx 26400 -> 0
+    52.21 s: sup_noise, rate_down (rx_errors), rx 26400 -> 0
+    57.21 s: sup_noise, rate_down (rx_errors), rx 26400 -> 0
+    62.21 s: sup_long, retrain (rx_errors), rx 26400 -> 0
+    67.21 s: sup_long, none (rx_errors), rx 26400 -> 0
+  the long-run retrain 30.2 s after the rate began failing
+K56flex: no rungs, nothing
+x2: retrain and give up only
+     5.21 s: sup_step, retrain (rx_errors), rx 28800 -> 0
+through the API: a V.34 call, the noise raised 20 dB
+  shadow 1 at 25.40 s: sup_step, reneg_same (rx_errors); rx 31200 -> 0; margin -19 step 71 evid 001
+  1 shadow records, 2 of the modem's, 3 events
+sup_shadow: 143 checks, 0 failures

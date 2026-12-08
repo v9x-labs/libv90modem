@@ -45,6 +45,17 @@ enum {
     SUPR_V22_NO_SYNC, SUPR_V22_NO_ANSWER, SUPR_V22_LOST,
     /* HST (answering: a rate change or retrain it asks for) */
     SUPR_HST_ASK,
+    /* the supervisor's own judgement (sup.c, stage 2, shadow records only):
+     * the cause it named, in its order (SUPC_*: SUPR_SUP_DEAD + SUPC_x - 1) */
+    SUPR_SUP_DEAD,          /* nothing received */
+    SUPR_SUP_LOST,          /* the signal gone */
+    SUPR_SUP_SLIP,          /* the frames out of step, or the host's slip with the rate failing */
+    SUPR_SUP_HOLE,          /* the rate failing after a hole or the host's fill */
+    SUPR_SUP_STEP,          /* ... after a step (the cause unknown: echo or noise) */
+    SUPR_SUP_LONG,          /* ... long under the call's best (the long-run watch) */
+    SUPR_SUP_UNKNOWN,       /* ... a collapse with no other evidence */
+    SUPR_SUP_NOISE,         /* ... the mean fallen with no step: noise */
+    SUPR_SUP_ROOM,          /* room for a higher rate */
     SUPR_COUNT
 };
 

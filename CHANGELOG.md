@@ -334,6 +334,58 @@ report nothing changes, sample for sample.
   is the answering engine's and does not move (106568 on x86-64, 106256
   on armv5 and armv7).
 
+### Added, either role: the supervisor in shadow (the link supervisor's stage 2)
+
+`modem/sup.c` (#25): every 10 ms of a connection, after its measurements,
+the supervisor names a cause and picks the cheapest action the modulation
+in force has for it, and records what it would have done as a decision
+record with `shadow` 1 (the member stage 1 reserved). It acts on nothing:
+the pumps decide as before, and their own records still come. The causes,
+as new `v90m_rule` values (appended; shadow records only): `sup_dead`,
+`sup_lost` (retrain, then give up), `sup_slip` (the frame watch, or the
+host's slip with the rate failing: repair in place, the same rates until
+stage 3 brings repair), `sup_hole` (coast), `sup_step` (the same rates),
+`sup_long` (30 s 6 dB under the call's best: retrain), `sup_unknown`
+(coast), `sup_noise` (a lower rate), `sup_room` (a higher rate, after 10
+s of room, only after a drop below the call's highest). An unknown cause
+and a step never start at a rate drop. Per cause it climbs a rung when the
+same cause comes back within 30 s (#23's judge), takes the same rung
+within 5 min, and starts afresh after; a retrain's hold-off runs 1 to 16
+min, doubled by each retrain that does not hold, and a retrain failing at
+16 min gives up; a raise's own hold-off doubles when trouble follows it
+within 30 s. The time constants are named in one place (`modem/sup.h`,
+`SUP_*_MS`, `SUP_*_S`), to be tuned on ISP traffic and the bearer harness against
+0.8.0's rules before a supervisor acts (#23). docs/api.md, "The supervisor
+in shadow", has the table.
+
+- API: `v90m_decision.shadow` 1 marks them, and they are numbered on a
+  `seq` of their own (a gap within either is records lost). One
+  `V90M_EV_DECISION` each with the option. `v90m-replay` prints them as
+  "decision N (shadow)" lines. `v90m_rule_name` names the new rules.
+- Not here: the echo search (ecfind) run in shadow on a step and the
+  transmit-slip inference that #25 lists are in Will Sowerbutts's unsent
+  voip-fixes series (690d636, 9e5b9f6), not in this tree; they come with
+  their port (#26). Until then `echo_move` is 0 and `V90M_EVID` has no
+  bits for them; `sup.h` names the hook. HST is not judged (not measured
+  until #51), nor K56flex and V.22bis (no action to pick). V.32bis and the
+  V.90 / V.92 caller have no fit, so no shadow raise.
+- Nothing the modem sends changes. Of the real call fixtures' traces only
+  `ht802-move`'s moves: it gains one line, `sup_step, reneg_same` at
+  13.033 s, 0.72 s before the modem's own resync (re-recorded, that line
+  alone); `test_decision` prints a shadow line in each of its two calls
+  (re-recorded, those lines alone); `test_api`'s size pins move (below).
+  `test_sup_shadow` (new): the policy on scripted measurements
+  (the ladder, the judge, the repeat, the retrain's hold-off doubling to
+  16 min and the give up, the raise's doubled and reset,
+  every cause, a pump without rungs, x2's two), and the records
+  through a V.34 call whose noise rises 20 dB (the step named first, at the
+  same rates, 0.57 s before the modem's own resync).
+- Memory: `v90m_mem_size()` grows by 96 octets (x86-64 107208 to 107304,
+  32-bit ARM 106904 to 107000): the policy keeps its memory in seconds and
+  16-bit counts, so that `test_api`'s promise of 11500 octets under 0.5.0's
+  holds (11520 on x86-64, 11512 on ARM),
+  within `V90M_MEM_SIZE`.
+
 ### Added, either role: the echo cancellers' report (the link supervisor's stage 1)
 
 `v90m_get_echo`, and `v90m_echo echo` appended to `v90m_status` after
