@@ -9,4 +9,11 @@
   14400 bit/s level  2000 snr 30: S at 472, S-bar at 1398, R at 5871 (word 0ff9 x17), E f999; mse after TRN 101, in data 75; timing 26; 119706 bits, 0 errors
    9600 bit/s level  2000 snr 24: S at 472, S-bar at 1398, R at 5871 (word 0ff9 x17), E fb91; mse after TRN 430, in data 361; timing 18; 79804 bits, 0 errors
    4800 bit/s level  2000 snr 15: S at 475, S-bar at 1398, R at 5871 (word 0ff9 x17), E fd91; mse after TRN 3545, in data 2649; timing 116; 39948 bits, 0 errors
-test_rx: 115 checks, 0 failures
+  16800 bit/s level  2000 snr  0: S at 472, S-bar at 1398, R at 5871 (word 0fff x17), E f995; mse after TRN 0, in data 0; timing 9; 41657 bits, 0 errors
+  19200 bit/s level  2000 snr  0: S at 472, S-bar at 1398, R at 5871 (word 0fff x17), E f993; mse after TRN 0, in data 0; timing -208; 47608 bits, 0 errors
+  19200 bit/s level   160 snr  0: S at 484, S-bar at 1398, R at 5871 (word 0fff x17), E f993; mse after TRN 1, in data 0; timing -205; 47608 bits, 0 errors
+  19200 bit/s level  8000 snr  0: S at 472, S-bar at 1398, R at 5871 (word 0fff x17), E f993; mse after TRN 0, in data 0; timing -208; 47608 bits, 0 errors
+  19200 bit/s level  2000 snr  0: S at 472, S-bar at 1398, R at 14938 (word 0fff x17), E f993; mse after TRN 0, in data 0; timing -100; 47608 bits, 0 errors
+  19200 bit/s level  2000 snr 37: S at 472, S-bar at 1398, R at 5871 (word 0fff x17), E f993; mse after TRN 11, in data 9; timing -63; 159608 bits, 0 errors
+  16800 bit/s level  2000 snr 34: S at 472, S-bar at 1398, R at 5871 (word 0fff x17), E f995; mse after TRN 33, in data 31; timing 101; 139657 bits, 0 errors
+test_rx: 188 checks, 0 failures

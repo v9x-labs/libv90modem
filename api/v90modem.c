@@ -123,11 +123,11 @@ struct v90m {
 
 #define ORIGINATING(m) ((m)->cfg.role == V90M_ROLE_ORIGINATE)
 #define V90M_MOD_ALL  (V90M_MOD_V21 | V90M_MOD_V22 | V90M_MOD_V32BIS | V90M_MOD_V34 | V90M_MOD_V90 | V90M_MOD_V92 \
-                       | V90M_MOD_BELL103 | V90M_MOD_BELL212A | V90M_MOD_X2 | V90M_MOD_K56 | V90M_MOD_HST | V90M_MOD_V23)
+                       | V90M_MOD_BELL103 | V90M_MOD_BELL212A | V90M_MOD_X2 | V90M_MOD_K56 | V90M_MOD_HST | V90M_MOD_V23 | V90M_MOD_V32TERBO)
 /* the defaults: all but V.92, Bell (which would change what a caller
- * without V.8 hears from us after 4 s), x2, K56flex, HST and V.23 */
+ * without V.8 hears from us after 4 s), x2, K56flex, HST, V.23 and V.32terbo */
 #define V90M_MOD_DEFAULT (V90M_MOD_ALL & ~(V90M_MOD_V92 | V90M_MOD_BELL103 | V90M_MOD_BELL212A | V90M_MOD_X2 | V90M_MOD_K56 \
-                                          | V90M_MOD_HST | V90M_MOD_V23))
+                                          | V90M_MOD_HST | V90M_MOD_V23 | V90M_MOD_V32TERBO))
 /* what the calling side can do: all but HST (V.90 and V.92 as their
  * analogue modem; x2 and K56flex as their client, 0.8.0) */
 #define V90M_MOD_ORIG (V90M_MOD_ALL & ~V90M_MOD_HST)
@@ -187,6 +187,8 @@ static int check_cfg(const v90m_cfg *c)
     if ((c->modulations & V90M_MOD_X2) && !(c->modulations & V90M_MOD_V34)) return V90M_ENOTSUP;
     /* K56flex's upstream is V.34 too, in either role */
     if ((c->modulations & V90M_MOD_K56) && !(c->modulations & V90M_MOD_V34)) return V90M_ENOTSUP;
+    /* V.32terbo is V.32bis's start-up with two more rates, in either role */
+    if ((c->modulations & V90M_MOD_V32TERBO) && !(c->modulations & V90M_MOD_V32BIS)) return V90M_ENOTSUP;
     /* no V.8 answering needs a start-up of a caller without V.8 to answer */
     if (c->role == V90M_ROLE_ANSWER && (c->options & V90M_OPT_NO_V8)
         && !(c->modulations & (V90M_MOD_V21 | V90M_MOD_V22 | V90M_MOD_V32BIS | V90M_MOD_BELL103 | V90M_MOD_V23 | V90M_MOD_HST)))
@@ -293,6 +295,7 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
         if (cfg->modulations & V90M_OPT_K56_ALAW) oc.opts |= K56C_OPT_ALAW;
         if (cfg->modulations & V90M_OPT_K56_58_60) oc.opts |= K56C_OPT_58_60;
         if (cfg->modulations & V90M_OPT_V34_NO_3429) oc.opts |= ORIG_OPT_V34_NO_3429;
+        if (cfg->modulations & V90M_MOD_V32TERBO) oc.opts |= ORIG_OPT_V32TERBO;
         oc.getbit = cfg->getbit;
         oc.putbit = cfg->putbit;
         oc.user = cfg->user;
@@ -317,6 +320,7 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
         if (cfg->options & V90M_OPT_NO_V8) ac.v8_opts |= ANS_V8_OPT_NO_V8;
         if (cfg->options & V90M_OPT_HST_FWD_FULL) ac.v8_opts |= ANS_OPT_HST_FWD_FULL;
         if (cfg->options & V90M_OPT_HST_FULL_LEVEL) ac.v8_opts |= ANS_OPT_HST_FULL_LEVEL;
+        if (cfg->modulations & V90M_MOD_V32TERBO) ac.v8_opts |= ANS_V8_OPT_V32TERBO;
         if (cfg->modulations & V90M_OPT_X2_SERVER_RETRAIN) ac.modes |= ANS_MODE_X2_SERVER_RT;
         if (cfg->modulations & V90M_OPT_X2_ALAW) ac.modes |= ANS_MODE_X2_ALAW;
         if (cfg->modulations & V90M_OPT_V34_NO_3429) ac.modes |= ANS_MODE_V34_NO_3429;

@@ -56,6 +56,8 @@ against the independent caller `../sim/v32call.c`.
     v32_rn.c         rate renegotiation, either mode (8.1, 8.2); data mode's policy
     v32_tabs.c       generated: constellations, pulse shapes, receive filter bank
     tools/gen_tabs.py  generator (constellations are read out of the PDF's figures)
+    v32_tabs_terbo.c generated: V.32terbo's 256- and 512-point constellations
+    tools/gen_terbo.py generator (from ../docs/v32terbo-spec.md, our own measured spec)
     test/            test_code test_viterbi test_tx test_ec test_rx test_startup
                      test_call test_v8 test_acdet test_caller test_policy
                      test_soak test_bench, calltest.h
@@ -69,8 +71,10 @@ against the independent caller `../sim/v32call.c`.
 objects), `make cost-arm` (instructions per sample), `make tables`.
 
 Size on the ARM target: 14.7 KB of code, 7.9 KB of tables in this directory
-(plus the sine table of `../modem/sintab.h`, 2 KB); `sizeof(v32_t)` is 36264
-bytes, of which 32 KB are the far echo canceller's 2 s of transmit history.
+and V.32terbo's 3 KB (plus the sine table of `../modem/sintab.h`, 2 KB);
+`sizeof(v32_t)` is 37152 bytes (ARMv5; the transmitter's symbols are 16-bit
+since V.32terbo), of which 32 KB are the far echo canceller's 2 s of transmit
+history.
 
 ## API
 
@@ -78,7 +82,7 @@ bytes, of which 32 KB are the far echo canceller's 2 s of transmit history.
 
     v32_cfg cfg;
     cfg.level  = 3000;            /* transmit RMS, 16-bit sample units */
-    cfg.rates  = V32_RALL;        /* V32_R4800 | ... | V32_R14400 */
+    cfg.rates  = V32_RALL;        /* V32_R4800 | ... | V32_R14400; | V32_RTERBO for V.32terbo */
     cfg.getbit = my_getbit;       /* int  (*)(void *user): next data bit to send */
     cfg.putbit = my_putbit;       /* void (*)(void *user, int bit): received bit */
     cfg.user   = my_ctx;
@@ -87,6 +91,22 @@ bytes, of which 32 KB are the far echo canceller's 2 s of transmit history.
     v32_init(&m, &cfg);           /* starts sending AC at once */
 
     for every sample:  tx = v32_tick(&m, rx);
+
+`V32_NRATES` is 7: the rate indexes 5 and 6 (`V32_R16800`, `V32_R19200`,
+`V32_RTERBO` together) are V.32terbo's (issue #42), from our own spec,
+`../docs/v32terbo-spec.md`, measured from our USR Courier recordings (no
+ITU text exists). Their rate-signal bits are B13 and B14 (`v32_rate_word`,
+`v32_word_rates`); their 256- and 512-point maps are `v32_tabs_terbo.c`
+(`tools/gen_terbo.py`: each label's lattice site from the spec, warped
+radially by its section 5), in `V32_PQ` (64) units per unit of Figure 2-1's
+scale, since the points are not on that grid: `v32_point_q` gives any
+rate's point in those units, `v32_point` and `v32_constel` stay V.32bis's
+(0, 0 and NULL at 5 and 6). `v32_init` / `v32_init_call` keep them when
+asked for by name (`V32_RALL`, V.32bis's five, stays every caller's "all":
+V.32terbo is off unless `cfg.rates` has `V32_RTERBO` or one of its two
+bits). Their R3 and retrain thresholds were set from `test_call`'s noise
+rows (`v32.c`, and the spec's section 8). `V32_NRATES_BIS` (5) is the
+count of V.32bis's rates, for a loop over them.
 
 * `m.connected` becomes 1 when both directions are in data mode;
   `m.bitrate` is then 4800 ... 14400 (the same both ways). `getbit` is
@@ -125,7 +145,8 @@ bytes, of which 32 KB are the far echo canceller's 2 s of transmit history.
 * The policy: every 10 ms of data mode (unless `cfg.no_auto_retrain`),
   `v32_set_policy(&m, fn, ctx)`'s function, else `v32_policy_default`
   (its state in `m.pol`), gets a `v32_meas` (the rate, the rates both ends
-  are known to have and those it may try for a raise, the error now and
+  are known to have and those it may try for a raise (answering, not
+  V.32terbo's two when the caller's R2 had neither), the error now and
   averaged, the margin to where the rate is given up in 0.1 dB, the
   highest rate the error allows with and without 3 dB to spare, whether
   the far end may be asked, and what happened since the last call:
@@ -203,15 +224,16 @@ the calls above and, for callers without V.8, `v32_aadet_init/tick`.
 |---|---|
 | `test_code` | scrambler sequences against vectors worked by hand from the polynomials; Table 1 (as mod-4 addition) and Table 2 against the hand-typed tables; every constellation point against the hand-typed rows of Figures 2-1 to 2-5; point counts, symmetry, mean power; the trellis encoder's state table; rate words of Table 5 |
 | `test_viterbi` | decoder against the encoder at each trellis rate: no noise, all four 90 degree rotations, and Gaussian noise at a level where plain decisions make about 3.5 % symbol errors |
-| `test_tx` | line level, spectrum at 600 / 3000 Hz and out of band, and every transmit signal demodulated by an ideal receiver and compared with the Recommendation's states: AC, CA, AA, CC, S, S-bar, TRN (both scramblers, 5.2.3 and Table 4), rate sequences, data at 14400 |
+| `test_tx` | line level, spectrum at 600 / 3000 Hz and out of band, and every transmit signal demodulated by an ideal receiver and compared with the Recommendation's states: AC, CA, AA, CC, S, S-bar, TRN (both scramblers, 5.2.3 and Table 4), rate sequences, data at 14400; V.32terbo's 16800 and 19200 too (level, spectrum, and every label of the encoder decoded back from the line) |
 | `test_ec` | echo canceller alone on synthetic hybrids: convergence in 1280 symbols, far echo with the bulk delay right and wrong, long delay, behaviour in double talk |
-| `test_rx` | receiver alone against a double-precision signal built from the tables: S, S-bar, TRN, R, E, data at every rate, levels from 160 to 8000 RMS, a long TRN, noise |
-| `test_startup` | whole calls against the test peer with every segment's length asserted: AC >= 128 T and even, the 64 +- 2 T turn-round at the line (both ends), MT and NT against the line's true round trip, 16 T of silence, S 256 T, S-bar 16 T, TRN within 1280..8192, silence >= MT after the caller's S, second S / S-bar / TRN, R3 in whole sequences, E 8 T, B1 128 T, the contents of R1 R2 R3 E; one-way delays of 8, 53 and 303 ms; restricted rate sets at either end |
-| `test_call` | end-to-end bit error counts, both directions, each rate: clean line, G.711 mu-law (through `sim/channel`), hybrid echo, -30 dBm0, +-100 ppm clock offset, +2 / -7 Hz carrier offset, white noise from 32 down to 9 dB SNR; retrain from each end; the line turning noisy: our renegotiation down, which this caller does not answer, then a retrain by itself (8 Note 3); a renegotiation of ours unanswered; driver buffering; carrier loss; no common rate |
+| `test_rx` | receiver alone against a double-precision signal built from the tables: S, S-bar, TRN, R, E, data at every rate, levels from 160 to 8000 RMS, a long TRN, noise; V.32terbo's 16800 and 19200 from the spec's model points (sim/v32spec.h): clean, 19200 at 160 and 8000 RMS and after a long TRN, 19200 at 37 dB and 16800 at 34 dB |
+| `test_startup` | whole calls against the test peer with every segment's length asserted: AC >= 128 T and even, the 64 +- 2 T turn-round at the line (both ends), MT and NT against the line's true round trip, 16 T of silence, S 256 T, S-bar 16 T, TRN within 1280..8192, silence >= MT after the caller's S, second S / S-bar / TRN, R3 in whole sequences, E 8 T, B1 128 T, the contents of R1 R2 R3 E; one-way delays of 8, 53 and 303 ms; restricted rate sets at either end; V.32terbo offered by both ends (19200), and with 16800 the top rate in common; a terbo end against a V.32bis one, either way round (14400) |
+| `test_call` | end-to-end bit error counts, both directions, each rate: clean line, G.711 mu-law (through `sim/channel`), hybrid echo, -30 dBm0, +-100 ppm clock offset, +2 / -7 Hz carrier offset, white noise from 32 down to 9 dB SNR; retrain from each end; the line turning noisy: our renegotiation down, which this caller does not answer, then a retrain by itself (8 Note 3); a renegotiation of ours unanswered; driver buffering; carrier loss; no common rate; V.32terbo's 19200 and 16800 through the same lines (clean, mu-law, echo, -30 dBm0, clock and carrier offsets), its noise rows (where errors begin: the rows that set its thresholds) and every rate offered from 44 down to 25 dB; a 19200 call whose line turns noisy: renegotiation down unanswered, retrain to a lower rate |
 | `test_v8` | V.8 (`modem/v8ans` against `sim/v8call`) handing over to V.32bis; the AA detector; a caller without V.8 |
+| `test_reserved` | V.32bis's reserved rate-signal bits B13, B14 (Table 5, Note 2): a peer that sets them in R1, R2, R3 and E (the simulated peer, `v32call_set_reserved`) against our answerer and our caller, V.32terbo off: still 14400 bit/s, the bits seen by the receiver but never acted on, never sent by us, and data with no errors |
 | `test_acdet` | call mode's AC / CA detector alone, under our own AA echo: the reversal latency over all sampling phases (`V32_AC_LAT`), weak AC, and what is not AC (our echo alone, tones from 1200 to 3300 Hz, S, data, noise) |
-| `test_caller` | call mode (`v32_init_call`) against the answering mode over `sim/v32line`: the 64 +- 2 T turn-round at both ends, NT against the line's round trip, every segment the caller sends, R1 R2 R3 E; data both ways at the agreed rate on clean, impaired and long-delay lines; rate sets of the caller; retrain from each end; the answerer going silent; no rate in common; R3 calling for a cleardown; no answerer; rate renegotiation (8) begun by either end and by both at once, down and back up, every segment's length, both rate signals, data checked before, straight through (nothing lost or added, on six flat lines from 5 ms to a satellite hop; reported only on a loop filter and the band edge's group delay) and after; R5 holding a request lower (8 Note 1), R5 reaching at least the lowest rate of R4 (8.2), nothing in common: refused before it begins, and (made to) 8 Note 2; the policy: a line turning noisy renegotiated down with no retrain, back up only after the hold-off, a raise the far R5 refuses doubling the hold-off; callers with one or few rates (a drop only to a rate they have, else a retrain, never a cleardown); a far end that hears our preamble and never completes (a retrain counted as one, no more of ours, no loop) |
-| `test_policy` | the default policy alone on made-up measurements: drops to a rate both ends have, a retrain when none, a refused drop retrained, failed renegotiations counted as retrains up to the give-up, the hold-off doubled by a raise refused, failed or undone within 30 s and halved by one that holds |
+| `test_caller` | call mode (`v32_init_call`) against the answering mode over `sim/v32line`: the 64 +- 2 T turn-round at both ends, NT against the line's round trip, every segment the caller sends, R1 R2 R3 E; data both ways at the agreed rate on clean, impaired and long-delay lines; rate sets of the caller; retrain from each end; the answerer going silent; no rate in common; R3 calling for a cleardown; no answerer; rate renegotiation (8) begun by either end and by both at once, down and back up, every segment's length, both rate signals, data checked before, straight through (nothing lost or added, on six flat lines from 5 ms to a satellite hop; reported only on a loop filter and the band edge's group delay) and after; R5 holding a request lower (8 Note 1), R5 reaching at least the lowest rate of R4 (8.2), nothing in common: refused before it begins, and (made to) 8 Note 2; the policy: a line turning noisy renegotiated down with no retrain, back up only after the hold-off, a raise the far R5 refuses doubling the hold-off; callers with one or few rates (a drop only to a rate they have, else a retrain, never a cleardown); a far end that hears our preamble and never completes (a retrain counted as one, no more of ours, no loop); V.32terbo at both ends (19200), at one end only either way (14400), 16800 the top, and on the impaired line (its rate by the error); renegotiation to and from 16800 and 19200 by either end and both at once, and against an end without terbo (held at 14400 by its R5); the policy raising 16800 to 19200 after the hold-off, and a terbo answerer never asking a V.32bis caller for a raise |
+| `test_policy` | the default policy alone on made-up measurements: drops to a rate both ends have, a retrain when none, a refused drop retrained, failed renegotiations counted as retrains up to the give-up, the hold-off doubled by a raise refused, failed or undone within 30 s and halved by one that holds; V.32terbo's rates down to fit and up after the hold-off |
 | `test_soak` | 30 min of data at 4800 on a clean line, the policy off: false far-preamble starts at either end (none seen), how often the receivers held their bits for a suspected one, every bit checked |
 | `test_bench` | not a test: records a call for `make cost-arm` and proves the ARM build produces the host's transmit samples bit for bit |
 

@@ -24,8 +24,8 @@ static void run(int rate, double level, double snr_db, int trn, int nsym_data)
     rng_t rng;
     long n, seg = 0;
     int phase = 0, e_sent = 0;
-    unsigned word = 0x0991u | 1u << 10 | 1u << 6 | 1u << 9 | 1u << 5 | 1u << 3;
-    static const unsigned bit[5] = { 1u << 10, 1u << 6, 1u << 9, 1u << 5, 1u << 3 };
+    unsigned word = 0x0991u | 1u << 10 | 1u << 6 | 1u << 9 | 1u << 5 | 1u << 3 | (rate >= V32_NRATES_BIS ? 6u : 0u);   /* (B13, B14: terbo) */
+    static const unsigned bit[7] = { 1u << 10, 1u << 6, 1u << 9, 1u << 5, 1u << 3, 1u << 2, 1u << 1 };
     double sigma = snr_db > 0 ? level / pow(10, snr_db / 20) : 0;
     uint32_t t_s = 0, t_train = 0, t_dd = 0, t_rate = 0;
     int32_t mse_trn = 0;
@@ -36,6 +36,7 @@ static void run(int rate, double level, double snr_db, int trn, int nsym_data)
     rng_seed(&rng, 9);
     vc_tx_init(&tx, 0, level, getbit, 0);
     v32rx_init(&rx, 1, putbit, 0);
+    rx.e_rates = 0x7F;                  /* every rate, V.32terbo's too, as an engine with them sets it */
     for (n = 0; n < 400000; n++) {
         double s;
         if (vc_tx_symbol_due(&tx)) {
@@ -84,7 +85,7 @@ static void run(int rate, double level, double snr_db, int trn, int nsym_data)
 int main(void)
 {
     int rate;
-    for (rate = 0; rate < V32_NRATES; rate++) run(rate, 2000, 0, 1280, 6000);
+    for (rate = 0; rate < V32_NRATES_BIS; rate++) run(rate, 2000, 0, 1280, 6000);
     run(4, 160, 0, 1280, 6000);          /* -40 dBm0 */
     run(4, 8000, 0, 1280, 6000);
     run(4, 2000, 0, 4000, 6000);         /* a long TRN */
@@ -94,5 +95,18 @@ int main(void)
     CHECK(nerr < 20);
     run(0, 2000, 15, 1280, 20000);
     CHECK(nerr < 40);
+    /* V.32terbo, 16800 and 19200 bit/s from the double-precision peer (its
+     * points from the spec's rows, sim/v32spec.h): clean; 19200 at -40 dBm0,
+     * at the top level, after a long TRN; and with noise (about 7 and 4 dB
+     * more than 14400's row: the least distances are 0.64 and 0.91 units
+     * against 1.41) */
+    for (rate = V32_NRATES_BIS; rate < V32_NRATES; rate++) run(rate, 2000, 0, 1280, 6000);
+    run(6, 160, 0, 1280, 6000);
+    run(6, 8000, 0, 1280, 6000);
+    run(6, 2000, 0, 4000, 6000);
+    run(6, 2000, 37, 1280, 20000);
+    CHECK(nerr < 20);
+    run(5, 2000, 34, 1280, 20000);
+    CHECK(nerr < 20);
     T_REPORT("test_rx");
 }

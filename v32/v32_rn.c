@@ -103,6 +103,11 @@ static unsigned rates_try(const v32_t *m)
 {
     unsigned a = m->cfg.rates;
     if (m->call && m->r1_word) a &= v32_word_rates(m->r1_word);
+    /* V.32terbo: a caller whose R2 had neither B13 nor B14 has neither
+     * (V.32bis sends them 0); a raise to one would only be held at 14400 by
+     * its R5, again at every hold-off. A terbo caller that left them out for
+     * its receiver's sake raises by its own policy (it knows our R1) */
+    if (!m->call && m->r2_rates && !(m->r2_rates & V32_RTERBO)) a &= ~V32_RTERBO;
     if (m->v32_only) a &= V32_R4800;
     return a | (m->rate >= 0 ? 1u << m->rate : 0u);
 }
@@ -502,9 +507,9 @@ int v32_snr_db10(const v32_t *m, int32_t mse)
 {
     /* the mean power of the points of each rate, signal space units squared
      * (v32/test/test_code); 4096 = one unit squared, as v32rx_t.mse */
-    static const int pw[V32_NRATES] = { 40, 40, 40, 42, 41 };
+    static const int pw[V32_NRATES] = { 40, 40, 40, 42, 41, 0, 0 };     /* (V.32terbo: none yet) */
     int v;
-    if (m->rate < 0) return -1;
+    if (m->rate < 0 || !pw[m->rate]) return -1;
     v = probe_db10_32((uint32_t)pw[m->rate] * 4096, (uint32_t)(mse > 0 ? mse : 1));
     return v < 0 ? 0 : v > 600 ? 600 : v;
 }

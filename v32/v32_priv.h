@@ -1,6 +1,7 @@
 /* V.32bis internals shared between the sources. */
 #ifndef V90D_V32_PRIV_H
 #define V90D_V32_PRIV_H
+#include <stddef.h>
 #include "v32.h"
 
 extern const int8_t  v32_c4800[4][2], v32_c7200[16][2], v32_c9600[32][2],
@@ -9,7 +10,20 @@ extern const int16_t v32_txh[10][V32_TXL][2], v32_ech[10][V32_TXL][2];
 extern const int32_t v32_tx_rms_q12;
 extern const int16_t v32_rxg[V32_RXP][V32_RXN][2];
 
+/* V.32terbo's (v32_tabs_terbo.c, tools/gen_terbo.py): V32_PQ units */
+extern const int16_t v32_c16800[256][2], v32_c19200[512][2];
+
+/* the Figure 2-1-scale table of a rate: V.32bis's five; NULL for any other
+ * (V.32terbo's points are not on that grid: v32_constel_q) */
 const int8_t (*v32_constel(int rate))[2];
+/* V.32terbo's tables, V32_PQ units: rates 5 and 6; NULL for any other */
+const int16_t (*v32_constel_q(int rate))[2];
+
+/* the widest rate's labels and bits fit where they are kept: a Viterbi
+ * history entry is label << 3 | state in 16 bits (a label is 3 + index
+ * bits), and a held symbol's bits (2 + index) are one octet */
+typedef char v32_check_hist[((1 << (3 + V32_NRATES - 1)) << 3) <= 65536 ? 1 : -1];
+typedef char v32_check_held[(2 + V32_NRATES - 1) <= 8 ? 1 : -1];
 
 /* Y1Y2 label of a synchronising state (Figure 2-5) and back */
 extern const uint8_t v32_abcd_label[4], v32_label_abcd[4];

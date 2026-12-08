@@ -74,9 +74,23 @@ static const v32spec_row *spec_rows(int rate)
     }
 }
 
-static void load_points(double pts[5][VC_NPTS][2])
+/* V.32terbo (docs/v32terbo-spec.md, section 5): the label's lattice site Z
+ * (Appendices A, B), at s.Z.(1 + a.r^2), r = s.|Z|, in double: this peer's
+ * points are the spec's model, not v32/'s rounded table */
+static void load_terbo(double pts[VC_NPTS][2], const v32spec_tpoint *tp, int n, double s, double a)
+{
+    int k;
+    for (k = 0; k < n; k++) {
+        double x = s * tp[k].i, y = s * tp[k].j, g = 1 + a * (x * x + y * y);
+        pts[tp[k].label][0] = x * g; pts[tp[k].label][1] = y * g;
+    }
+}
+
+static void load_points(double pts[VC_NRATES][VC_NPTS][2])
 {
     int rate;
+    load_terbo(pts[5], v32spec_16800, 256, V32SPEC_S16800, V32SPEC_A16800);
+    load_terbo(pts[6], v32spec_19200, 512, V32SPEC_S19200, V32SPEC_A19200);
     for (rate = 0; rate < 5; rate++) {
         const v32spec_row *row = spec_rows(rate);
         int nb = rate == 0 ? 2 : 3 + rate, sc = rate >= 3 ? 1 : 2, i;
@@ -160,7 +174,7 @@ void vc_tx_set(vc_tx *t, vc_txmode mode)
 static void tx_symbol(vc_tx *t)
 {
     double x = 0, y = 0;
-    int i, s = -1, d1, d2, q[6] = { 0, 0, 0, 0, 0, 0 }, n;
+    int i, s = -1, d1, d2, q[8] = { 0, 0, 0, 0, 0, 0, 0, 0 }, n;
     for (i = VC_TXL + VC_TXD - 1; i > 0; i--) { t->ar[i] = t->ar[i - 1]; t->ai[i] = t->ai[i - 1]; }
     switch (t->mode) {
     case VC_SILENCE: break;
@@ -295,8 +309,10 @@ static void rx_frame(v32call_t *c, unsigned w)
 {
     if ((w & 0xF111u) == 0xF111u) {
         int k, rate = -1;
-        static const unsigned bit[5] = { 1u << 10, 1u << 6, 1u << 9, 1u << 5, 1u << 3 };   /* B5 B9 B6 B10 B12 */
-        for (k = 0; k < 5; k++) if (w & bit[k]) rate = k;
+        /* B5 B9 B6 B10 B12, and V.32terbo's B13 B14 (docs/v32terbo-spec.md);
+         * of the rates this peer has */
+        static const unsigned bit[7] = { 1u << 10, 1u << 6, 1u << 9, 1u << 5, 1u << 3, 1u << 2, 1u << 1 };
+        for (k = 0; k < VC_NRATES; k++) if ((w & bit[k]) && (c->cfg.rates & (1u << k))) rate = k;
         c->e_word = w;
         if (rate < 0) return;
         c->rx_rate = rate;
@@ -353,7 +369,9 @@ static void rx_symbol(v32call_t *c)
         int hard;
         out = vit_step(c, pr, pi_, &hard);
         dx = c->tx.pts[c->rx_rate][hard][0]; dy = c->tx.pts[c->rx_rate][hard][1];
-        mu = 0.02; kp = 0.03; kf = 1e-4;
+        /* (V.32terbo: the equaliser finishes converging in data, at 512 points:
+         * 2.5 times V.32bis's step clears a -100 ppm line's first 100 symbols) */
+        mu = c->rx_rate >= 5 ? 0.05 : 0.02; kp = 0.03; kf = 1e-4;
     }
     er = pr - dx; ei = pi_ - dy;
     c->mse += (er * er + ei * ei - c->mse) / 32;
@@ -419,7 +437,15 @@ static void rx_timing(v32call_t *c, double p)
     if (fabs(xr) + fabs(xi) < 1e-9) return;
     e = atan2(xi, xr) / (2 * PI);                    /* cycles of the symbol clock */
     if (c->rxmode == 1) c->tnext -= 0.3 * e * SPS;
-    else {
+    else if (c->rxmode == 4 && c->rx_rate >= 5) {
+        /* V.32terbo's data: the band-edge detector's pattern noise walked
+         * the integrator (V.32bis's gains) far enough to break a 512-point
+         * decision for 25 symbols at a time on a clean line; a quarter of the
+         * gain and a tenth of the integral hold the timing still (the clock
+         * offset is learned before data: it only has to be held) */
+        c->t_integ += 1e-5 * e * SPS;
+        c->tnext -= 0.005 * e * SPS + c->t_integ;
+    } else {
         c->t_integ += 1e-4 * e * SPS;
         c->tnext -= 0.02 * e * SPS + c->t_integ;
     }
@@ -542,12 +568,15 @@ static unsigned rate_word(unsigned rates)
     if (rates & 4)  w |= 1u << 9;           /* B6: 9600 */
     if (rates & 8)  w |= 1u << 5;           /* B10: 12000 */
     if (rates & 16) w |= 1u << 3;           /* B12: 14400 */
+    if (rates & 32) w |= 1u << 2;           /* B13: 16800 (V.32terbo, docs/v32terbo-spec.md) */
+    if (rates & 64) w |= 1u << 1;           /* B14: 19200 (V.32terbo) */
     return w;
 }
 
 static unsigned word_rates(unsigned w)
 {
-    return ((w >> 10) & 1) | ((w >> 6) & 1) << 1 | ((w >> 9) & 1) << 2 | ((w >> 5) & 1) << 3 | ((w >> 3) & 1) << 4;
+    return ((w >> 10) & 1) | ((w >> 6) & 1) << 1 | ((w >> 9) & 1) << 2 | ((w >> 5) & 1) << 3 | ((w >> 3) & 1) << 4
+         | ((w >> 2) & 1) << 5 | ((w >> 1) & 1) << 6;
 }
 
 static void go(v32call_t *c, vc_state s) { c->state = s; c->seg = 0; c->t_state = 0; }
@@ -583,6 +612,8 @@ void v32call_init(v32call_t *c, const vc_cfg *cfg)
     c->rate = -1;
     start(c);
 }
+
+void v32call_set_reserved(v32call_t *c, unsigned bits) { c->rsv = bits & 0xFFFFu; }
 
 int v32call_retrain(v32call_t *c)
 {
@@ -631,7 +662,7 @@ static void tx_control(v32call_t *c)
         if (c->seg > c->trn_run) {
             c->erle_db = 10 * log10((c->ec_in + 1e-9) / (c->ec_out + 1e-9));
             c->mu = 0;
-            t->rword = rate_word(c->cfg.rates & word_rates(c->r1));
+            t->rword = rate_word(c->cfg.rates & word_rates(c->r1)) | c->rsv;
             vc_tx_set(t, VC_RATE); go(c, VCS_R2); c->seg = 1;
             c->s_run = 0;
         }
@@ -641,9 +672,9 @@ static void tx_control(v32call_t *c)
             unsigned common = word_rates(c->r3) & word_rates(c->r1) & c->cfg.rates;
             int k;
             c->rate = -1;
-            for (k = 0; k < 5; k++) if (common & (1u << k)) c->rate = k;
+            for (k = 0; k < VC_NRATES; k++) if (common & (1u << k)) c->rate = k;
             if (c->rate < 0) { vc_tx_set(t, VC_SILENCE); go(c, VCS_FAILED); break; }
-            t->rword = rate_word(1u << c->rate) | 0xF000u;
+            t->rword = rate_word(1u << c->rate) | 0xF000u | c->rsv;
             go(c, VCS_E); c->seg = 1;
         }
         break;

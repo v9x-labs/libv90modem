@@ -235,6 +235,21 @@ typedef enum {
  * V.8's menu in v90m_negotiation, V.23 half duplex, not a modulation flag;
  * V.23 duplex is V90M_V8_V23 there. The two words are never mixed.) */
 #define V90M_MOD_V23      0x0800u
+/* EXPERIMENTAL, either role, not in the defaults, only with V90M_MOD_V32BIS
+ * (without it: V90M_ENOTSUP, as V.92 without V.90): V.32terbo, V.32bis's
+ * two further rates, 16800 and 19200 bit/s (issue #42), from our own
+ * measurements of a real one (docs/v32terbo-spec.md). Answering: tested in
+ * simulation against an independent terbo caller, not yet against a real
+ * modem. Calling: offered as well, tested so far only against our own
+ * answerer. A far end without it, or a rate ceiling of 14400, gives
+ * V.32bis as before. The rates come in tx_bps and rx_bps (one rate both
+ * ways), and v90m_state.modulation stays V90M_CONN_V32BIS (terbo is V.32bis
+ * with two more rates; a renegotiation from 19200 to 14400 does not change
+ * the modulation, and is a V90M_EV_RATES).
+ * (0x1000 is also V90M_V8_V21 below, by chance: a bit of V.8's menu in
+ * v90m_negotiation, not a modulation flag; the two words are never
+ * mixed.) */
+#define V90M_MOD_V32TERBO 0x1000u
 /* Bits 0-15 of .modulations are modulations (V90M_MOD_*); bits 16 and up
  * are options (V90M_OPT_*), never modulations. Since 0.8.0 the options
  * have a field of their own, v90m_cfg.options, where they are meant to go
@@ -506,9 +521,9 @@ typedef void (*v90m_event_fn)(void *user, v90m_event ev);
 
 typedef struct {
     v90m_role      role;
-    unsigned       modulations;     /* V90M_MOD_*; default all but V.92, Bell, x2, K56flex, HST and V.23. Either role:
+    unsigned       modulations;     /* V90M_MOD_*; default all but V.92, Bell, x2, K56flex, HST, V.23 and V.32terbo. Either role:
                                        at least one (0 gives V90M_EINVAL), and V.92 only with
-                                       V.90 (else V90M_ENOTSUP) */
+                                       V.90, V.32terbo only with V.32bis (else V90M_ENOTSUP) */
     int            alaw;            /* the codec's law: 0 mu-law, 1 A-law */
     int            codec_linear_rx; /* answering: 1 = the codec receives in 16-bit linear, with no
                                        G.711 quantiser on the receive path (V.92 then designs the

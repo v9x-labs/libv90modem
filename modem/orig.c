@@ -72,13 +72,14 @@ static void start_v22(orig_t *o)
  * ways: the ceiling of our configuration. */
 static void start_v32(orig_t *o)
 {
-    static const int rate[V32_NRATES] = { 4800, 7200, 9600, 12000, 14400 };
+    static const int rate[V32_NRATES] = { 4800, 7200, 9600, 12000, 14400, 16800, 19200 };
     v32_cfg c;
-    int i;
+    /* V.32terbo's rates (5, 6) only when offered (the engine takes them out, until it has tables) */
+    int i, top = (o->cfg.opts & ORIG_OPT_V32TERBO) ? V32_NRATES : V32_NRATES_BIS;
     memset(&c, 0, sizeof c);
     c.level = o->cfg.level;
     c.rates = V32_R4800;
-    for (i = 1; i < V32_NRATES; i++) if (o->cfg.max_bps <= 0 || rate[i] <= o->cfg.max_bps) c.rates |= 1u << i;
+    for (i = 1; i < top; i++) if (o->cfg.max_bps <= 0 || rate[i] <= o->cfg.max_bps) c.rates |= 1u << i;
     c.getbit = o->cfg.getbit; c.putbit = o->cfg.putbit; c.user = o->cfg.user;
     v32_init_call(&o->e.leg.v32, &c);
 }

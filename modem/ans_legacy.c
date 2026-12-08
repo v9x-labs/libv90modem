@@ -98,13 +98,13 @@ void ans_start_v23(answer_t *a, int half, int listen_first)
  * V.32bis has one rate for both directions: the lower ceiling counts. */
 void ans_start_v32(answer_t *a)
 {
-    static const int rate[5] = { 4800, 7200, 9600, 12000, 14400 };
+    static const int rate[V32_NRATES] = { 4800, 7200, 9600, 12000, 14400, 16800, 19200 };
     v32_cfg c;
-    int cap = a->max_down, i;
+    int cap = a->max_down, i, top = (a->cfg.v8_opts & ANS_V8_OPT_V32TERBO) ? V32_NRATES : V32_NRATES_BIS;   /* V.32terbo's rates only when offered */
     if (a->max_up > 0 && (cap <= 0 || a->max_up < cap)) cap = a->max_up;
     c.level = a->cfg.level;
     c.rates = V32_R4800;
-    for (i = 1; i < 5; i++) if (cap <= 0 || rate[i] <= cap) c.rates |= 1u << i;
+    for (i = 1; i < top; i++) if (cap <= 0 || rate[i] <= cap) c.rates |= 1u << i;
     c.getbit = a->cfg.getbit; c.putbit = a->cfg.putbit; c.user = a->cfg.user;
     c.echo_delay = a->echo_delay < 0 ? 0 : a->echo_delay;
     c.no_auto_retrain = 0;

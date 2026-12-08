@@ -10,4 +10,6 @@ V.32bis data mode's default policy, made-up measurements
   the next undone by the far end's renegotiation down 20 s on: hold-off 240 s
   the next held 30 s: hold-off 120 s
   a raise of ours ending in a retrain: hold-off 240 s, retrains counted 0
-test_policy: 42 checks, 0 failures
+  V.32terbo: poor error at 19200, fit 16800: op 1 rate 5 after 2010 ms
+  V.32terbo: room for 19200 at 16800: op 1 rate 6 at 70000 ms
+test_policy: 48 checks, 0 failures

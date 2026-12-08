@@ -18,12 +18,21 @@
 #define T_NO_TONE  MS(20000)     /* AC with no AA in reply */
 
 /* mean-square error, 4096 per signal-space unit squared, below which a rate
- * is taken (see README: decisions 2.8 standard deviations from a boundary) */
-const int32_t v32_rate_mse[V32_NRATES] = { 0x7fffffff, 4177, 2088, 1044, 522 };
+ * is taken (see README: decisions 2.8 standard deviations from a boundary).
+ * V.32terbo's two (5, 6), which no Recommendation gives, from test_call's
+ * noise rows and the in-call fall-back (docs/v32terbo-spec.md, section 8):
+ * errors in data begin near an error of 430 at 16800 and 210 to 250 at
+ * 19200 (SNR 25 and 27.5 dB with mu-law, 23 and 26 dB linear). At R3 the
+ * error is about 0.8 of data's, so 250 and 125 take 16800 down to about
+ * 27 dB and 19200 to about 30.5 dB (mu-law), 1.2 to 1.4 dB short of where
+ * each is given up, as at 14400 (the formula above would give 214, 107) */
+const int32_t v32_rate_mse[V32_NRATES] = { 0x7fffffff, 4177, 2088, 1044, 522, 250, 125 };
 /* ... and where a rate in use is given up: set by trial a little short of
  * where each rate's errors begin in test_call's noise runs (about 21, 18,
- * 15, 12 and 10 dB of SNR) */
-const int32_t v32_retrain_mse[V32_NRATES] = { 12000, 7500, 4200, 2400, 850 };
+ * 15, 12 and 10 dB of SNR); V.32terbo's at the onset of errors on a linear
+ * line (the decision-directed error of 512 points stops growing past about
+ * 350, so 19200's cannot wait for mu-law's 250) */
+const int32_t v32_retrain_mse[V32_NRATES] = { 12000, 7500, 4200, 2400, 850, 430, 210 };
 
 void v32_go(v32_t *m, v32_state s)
 {
@@ -56,11 +65,13 @@ static void init(v32_t *m, const v32_cfg *cfg, int call)
 {
     int i;
     m->cfg = *cfg;
-    if (!(m->cfg.rates & V32_RALL)) m->cfg.rates = V32_RALL;
+    m->cfg.rates &= V32_RALL | V32_RTERBO;
+    if (!m->cfg.rates) m->cfg.rates = V32_RALL;
     v32tx_init(&m->tx, !call, cfg->level, cfg->getbit, cfg->user);
     v32ec_init(&m->ec);
     v32ec_set_near_delay(&m->ec, cfg->echo_delay);
     v32rx_init(&m->rx, !call, cfg->putbit, cfg->user);
+    m->rx.e_rates = (uint8_t)m->cfg.rates;
     m->error = V32_ERR_NONE;
     m->nsamp = 0;
     m->t_ca = m->t_ac2 = 0; m->mt = 0;
@@ -290,7 +301,7 @@ static void rx_control(v32_t *m)
     case V32S_RXTRAIN:
         if (r->mode == V32_RX_DD4 && r->rate_seen >= 2) {
             /* R2 */
-            m->r2_rates = v32_word_rates(r->rate_word);
+            m->r2_rates = v32_word_rates(r->rate_word) & m->cfg.rates;   /* (B13, B14: terbo, only when ours) */
             m->v32_only = !(r->rate_word & (1u << 11)) || !(r->rate_word & (1u << 7));   /* B4, B8 */
             v32_go(m, V32S_S2);
             v32tx_set_mode(&m->tx, V32_TX_S);

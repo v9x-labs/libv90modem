@@ -34,6 +34,8 @@
 #                        (calling the library's own answerer; make check runs it)
 #   make crd-scan        K56flex's CRd detector over recorded calls (RECS=<dir>): no detection
 #   make hst-scan        HST's back-channel detector over recorded calls (RECS=<dir>): none
+#   make v32-scan        V.32bis's start-up in recorded calls, with our receiver (tools/v32_scan.c): its self-test,
+#                        and with RECS=<dir> (CALLED=1: we called) each recording's rate signals
 #   make qc-scan         V.92's QC1a in recorded calls (RECS=<dir>): the list (real V.92
 #                        callers send one; not an error)
 #   make v8bis-scan      V.8bis messages in recorded calls (RECS=<dir>): the list (an MS for
@@ -187,7 +189,7 @@ SPLIT_TESTS := test_p34 test_orig_v92 test_orig_seeds test_orig_bell test_hstcal
 HST_PARTS := 1 2 3 4 5 6
 # test_answer_hst_xid likewise, three parts (-DHSTX_PART=k)
 HSTX_PARTS := 1 2 3
-API_TESTS := test_api test_ec_fields test_getters_compat test_sup test_decision test_reneg test_restarts test_data_end test_v34align test_slips test_line_events test_rideout test_bearer test_diag test_neg test_qc test_mnp_call test_ec_hstlink test_x2 test_v23_api test_call_pcm test_phase2 $(addprefix test_answer_hst_,$(HST_PARTS)) $(addprefix test_answer_hst_xid_,$(HSTX_PARTS))
+API_TESTS := test_api test_ec_fields test_getters_compat test_sup test_decision test_reneg test_v32terbo test_restarts test_data_end test_v34align test_slips test_line_events test_rideout test_bearer test_diag test_neg test_qc test_mnp_call test_ec_hstlink test_x2 test_v23_api test_call_pcm test_phase2 $(addprefix test_answer_hst_,$(HST_PARTS)) $(addprefix test_answer_hst_xid_,$(HSTX_PARTS))
 SUBS     := v34 v90 v92 v42 v32
 
 .PHONY: test-x2-courier test-k56-sm56 test-fixtures replay-extra test-examples all lib dev install uninstall clean check check-arm check-ubsan test test-arm test-all test-times test-api test-interop examples bench-v90 bench-v34 bench-v90a bench-v90c bench-v92c replay
@@ -371,7 +373,8 @@ API_INC := -Iinclude -Itest -Isim -Imodem -Iv90 -Iv92 -Iv34
 # The tests that reach inside the library (the engines' handles, the
 # modem's side of the HST link, api/v90modem_priv.h) or that call the
 # simulator's callers: the development archive alone. test_reneg: the
-# renegotiations; test_restarts: who began them (v90m_get_restarts);
+# renegotiations; test_v32terbo: V.32terbo back to back (its renegotiation
+# through orig_renegotiate); test_restarts: who began them (v90m_get_restarts);
 # test_data_end: how a call ended after data mode (v90m_get_data_end);
 # test_qc: V.92 Quick Connect against sim/v92call; test_mnp_call: MNP
 # calls against sim/v32call, sim/callpeer and sim/mnppeer; test_ec_hstlink:
@@ -380,7 +383,7 @@ API_INC := -Iinclude -Itest -Isim -Imodem -Iv90 -Iv92 -Iv34
 # sim/bert, test/callpair.h); test_slips: repeated slips and the rate
 # after them (the same harness); test_line_events: the host's gaps, slips and
 # hints (v90m_line_*; the same harness, and the fill watch's test switch)
-API_DEV_TESTS := test_getters_compat test_sup test_decision test_reneg test_restarts test_data_end test_v34align test_slips test_line_events test_qc test_mnp_call test_ec_hstlink test_rideout test_bearer test_call_pcm test_phase2
+API_DEV_TESTS := test_getters_compat test_sup test_decision test_reneg test_v32terbo test_restarts test_data_end test_v34align test_slips test_line_events test_qc test_mnp_call test_ec_hstlink test_rideout test_bearer test_call_pcm test_phase2
 $(addprefix $(BUILD)/api_,$(API_DEV_TESTS)): $(BUILD)/api_%: test/api/%.c $(DEV) $(LIB_HDR) $(HDRS)
 	$(CC) $(CFLAGS) -D_POSIX_C_SOURCE=200809L $(API_INC) -Iapi -o $@ $< $(DEV) $(LDLIBS)
 # the HST answering branch against sim/hstcall and the legacy callers,
@@ -480,7 +483,7 @@ endif
 test-times:
 	@tools/par-run.sh --merge $(BUILD)/test-times.txt tools/test-times.txt && echo "tools/test-times.txt: from $(BUILD)/test-times.txt"
 
-check: test-all test-api test-examples test-fixtures check-symbols check-soname check-version check-headers check-diag-names check-hst-bm check-3429-force check-deps
+check: test-all test-api test-examples test-fixtures check-symbols check-soname check-version check-headers check-diag-names check-hst-bm check-3429-force check-deps check-v32-scan
 	@echo "ALL HOST CHECKS PASS"
 # The bench's 3429 A/B build (0.9.0; never a release): INFO1d's 3429 gate
 # off and P2D_3429_FORCE on (modem/p2d.h), a test build only:
@@ -675,6 +678,25 @@ hst-scan: $(BUILD)/hst-scan
 	   grep 'back channel detected' $(BUILD)/hst-scan.out; \
 	   d=$$((d + $$(grep -c 'back channel detected' $(BUILD)/hst-scan.out))); n=$$((n + 1)); done; \
 	echo "hst-scan: $$n recordings, $$d back-channel detections"; [ $$d -eq 0 ]
+# V.32bis's start-up on each side of a recorded call, read with our own
+# receiver (tools/v32_scan.c): the tones, S, S-bar, TRN, every rate signal
+# (R1, R2, R3, E: the 16 bits, the rates we know in them, the reserved B13
+# and B14) and the points of the data after E; for V.32terbo's bench
+# captures (issue #42, docs/v32terbo-spec.md). make v32-scan runs its self-test (a
+# simulated call: the rate words and the points against what the
+# independent calling peer sent; -r 4 on it; -r 5 and 6 on synthetic
+# terbo-like signals), and with RECS=<dir> of recordings (*.raw;
+# CALLED=1 if we were the caller) the lines of each one's rate signals.
+# check-v32-scan is the self-test alone, in make check. Host only.
+$(BUILD)/v32-scan: tools/v32_scan.c tools/rec.h v32/test/calltest.h $(DEV) $(LIB_HDR) $(HDRS)
+	@mkdir -p $(BUILD)
+	$(CC) $(T_CFLAGS) -o $@ tools/v32_scan.c $(DEV) $(LDLIBS)
+.PHONY: v32-scan check-v32-scan
+check-v32-scan: $(BUILD)/v32-scan
+	@$(abspath $(BUILD))/v32-scan -t
+v32-scan: check-v32-scan
+	@if [ -n "$(RECS)" ]; then n=0; for f in $(RECS)/*.raw; do $(abspath $(BUILD))/v32-scan $(if $(CALLED),-c) "$$f" | grep -E ' (R[123]|rate signal|E) at | E names '; n=$$((n + 1)); done; \
+	echo "v32-scan: $$n recordings"; fi
 # V.92's QC1a (modem/v8rx v8rx_tick_qc, modem/v8ans) in what the answerer
 # heard in recorded calls (tools/qc_scan.c): RECS=<dir> of v90m-replay
 # recordings (*.raw, and *.raw.xz unpacked to $(BUILD)/tmp one at a time);

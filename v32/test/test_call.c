@@ -9,8 +9,10 @@ static call_t k;
 
 #ifdef TEST_SHORT
 #define SECS 2
+#define TEST_SHORT_OR(s, l) (s)     /* the short build's value, else the long one's */
 #else
 #define SECS 8
+#define TEST_SHORT_OR(s, l) (l)
 #endif
 
 #define A_LEVEL 3000            /* -14.4 dBm0 */
@@ -38,13 +40,14 @@ static res_t call(const char *name, v32line_cfg *lc, unsigned a_rates, unsigned 
     return r;
 }
 
-static const int bitrate[5] = { 4800, 7200, 9600, 12000, 14400 };
+static const int bitrate[V32_NRATES] = { 4800, 7200, 9600, 12000, 14400, 16800, 19200 };
 
-/* every rate on one line; the bit counts must be there and the errors at most `maxerr` */
-static void all_rates(const char *what, const v32line_cfg *base, long maxerr)
+/* rates hi down to lo, each alone, on one line; the bit counts must be there
+ * and the errors at most `maxerr` */
+static void rates(const char *what, const v32line_cfg *base, long maxerr, int hi, int lo)
 {
     int r;
-    for (r = 4; r >= 0; r--) {
+    for (r = hi; r >= lo; r--) {
         v32line_cfg lc = *base;
         char name[64];
         res_t x;
@@ -56,6 +59,9 @@ static void all_rates(const char *what, const v32line_cfg *base, long maxerr)
         CHECK(x.ae <= maxerr); CHECK(x.ce <= maxerr);
     }
 }
+
+/* V.32bis's five */
+static void all_rates(const char *what, const v32line_cfg *base, long maxerr) { rates(what, base, maxerr, 4, 0); }
 
 /* 7.2: a retrain from either end in data mode: back through the whole
  * start-up from AC / AA, data again afterwards */
@@ -213,6 +219,42 @@ static void auto_retrain(void)
     CHECK_EQ_I(k.m.retrains, 1); CHECK_EQ_I(k.m.reneg_ours, 1);
 }
 
+/* V.32terbo: the same at 19200, the noise up to 26 dB (where 19200's errors
+ * begin on this linear line): our renegotiation down (to 16800) goes
+ * unanswered, and the retrain comes back below 19200: R3 by the error,
+ * which here sits near 16800's threshold (14400 in this run) */
+static void auto_retrain_terbo(void)
+{
+    v32line_cfg lc;
+    long n, t0;
+    double rx_dbm0 = 20 * log10(A_LEVEL / v32line_rms(0)) - 6;
+    printf(" V.32terbo: the line turns noisy in data mode (linear, echo; SNR 40 dB, then 26 dB); the caller has no renegotiation\n");
+    line_defaults(&lc); lc.delay = 200;
+    lc.near_db = 15; lc.far_db = 20; lc.c_near_db = 15; lc.c_far_db = 20;
+    lc.noise_a_dbm0 = lc.noise_c_dbm0 = rx_dbm0 - 40;
+    call_init(&k, &lc, V32_RALL | V32_RTERBO, V32_RALL | V32_RTERBO, A_LEVEL, A_LEVEL);
+    CHECK(call_connect(&k, 8000L * 30));
+    call_run(&k, 8000L * 2);
+    CHECK_EQ_I(k.m.bitrate, 19200); CHECK_EQ_I(k.a_chk.errs, 0); CHECK_EQ_I(k.m.retrains, 0);
+    k.line.cfg.noise_a_dbm0 = k.line.cfg.noise_c_dbm0 = rx_dbm0 - 26;
+    t0 = k.n;
+    for (n = 0; n < 8000L * 10 && !k.m.retrains; n++) call_tick(&k);
+    CHECK_EQ_I(k.m.retrains, 1);
+    CHECK_EQ_I(k.m.reneg_ours, 1); CHECK_EQ_I(k.m.rn_why, V32_WHY_RX_ERRORS);
+    CHECK(v32_word_rates(k.m.r4_word) < V32_R19200);                 /* down */
+    printf("  19200 bit/s; noise up: %ld errors in %ld bits; R4 %04x unanswered, retrain %.2f s after the noise;",
+           k.a_chk.errs, k.a_chk.bits, k.m.r4_word, (k.n - t0) / 8000.0);
+    for (n = 0; n < 8000L && !(k.m.retraining && k.c.state != VCS_DATA); n++) call_tick(&k);
+    call_reset_data(&k);
+    CHECK(call_connect(&k, 8000L * 30));
+    call_run(&k, 8000L * SECS);
+    printf(" back at %d bit/s: c->a %ld bits %ld errors, a->c %ld bits %ld errors\n", k.m.bitrate, k.a_chk.bits, k.a_chk.errs, k.c_chk.bits, k.c_chk.errs);
+    CHECK(k.m.bitrate == 14400 || k.m.bitrate == 16800);
+    CHECK_EQ_I(v32_word_rates(k.m.r4_word) & V32_RTERBO, V32_R16800);    /* (its R4: 16800 and down) */
+    CHECK(k.a_chk.bits > (long)k.m.bitrate * (SECS - 1));
+    CHECK(k.a_chk.errs <= 5); CHECK(k.c_chk.errs <= 5);
+}
+
 /* v32_renegotiate against a caller that has no 8.2: its R4 is data to the
  * caller, which goes on; 1 s and the round trip later, a retrain */
 static void unanswered(void)
@@ -259,6 +301,81 @@ static void no_rate(void)
     for (i = 0; i < 4000; i++) { int16_t tx = v32_tick(&k.m, 0); if (i >= 400) pw += (double)tx * tx; }
     CHECK(pw == 0);
     printf("  answerer gave up after %.2f s with error %d (no rate), then silent\n", k.n / 8000.0, k.m.error);
+}
+
+/* V.32terbo (docs/v32terbo-spec.md): 19200 and 16800 through the same lines
+ * as V.32bis's rates, then noise, alone and with every rate offered */
+static void terbo(double rx_dbm0)
+{
+    v32line_cfg lc;
+    printf(" V.32terbo, one rate offered: clean, mu-law, echo, -30 dBm0, clock and carrier offsets\n");
+#ifndef TEST_SHORT
+    line_defaults(&lc);
+    rates("clean", &lc, 0, 6, 5);
+    line_defaults(&lc); lc.mulaw = 1;
+    rates("mu-law", &lc, 0, 6, 5);
+#endif
+    line_defaults(&lc); lc.mulaw = 1; lc.delay = 200;
+    lc.near_db = 15; lc.far_db = 20; lc.c_near_db = 15; lc.c_far_db = 20;
+    rates("echo", &lc, 0, 6, TEST_SHORT_OR(6, 5));
+#ifndef TEST_SHORT
+    lc.loss_db = 15.6;
+    rates("-30 dBm0", &lc, 0, 6, 5);
+    lc.loss_db = 6;
+    lc.ppm = 100;  rates("+100 ppm", &lc, 0, 6, 5);
+    lc.ppm = -100; rates("-100 ppm", &lc, 0, 6, 5);
+    line_defaults(&lc); lc.mulaw = 1; lc.delay = 200;
+    lc.near_db = 15; lc.c_near_db = 15;
+    lc.freq_offset = 2;  rates("+2 Hz", &lc, 0, 6, 5);
+    lc.freq_offset = -7; rates("-7 Hz", &lc, 0, 6, 5);
+#endif
+    printf(" V.32terbo, white noise (signal %.1f dBm0), mu-law, echo; one rate offered\n", rx_dbm0);
+    {
+        /* -1: reported only, past where the rate works: the rows that set
+         * v32_rate_mse and v32_retrain_mse (v32.c) for 16800 and 19200 */
+        static const struct { int r; double snr; long maxerr; } nz[] = {
+            { 6, 33, 0 }, { 6, 29, 0 }, { 6, 27, -1 }, { 6, 25, -1 },
+            { 5, 30, 0 }, { 5, 26, 0 }, { 5, 24, -1 }, { 5, 22, -1 },
+        };
+        unsigned i;
+        for (i = 0; i < sizeof nz / sizeof nz[0]; i++) {
+            char name[64]; res_t x;
+#ifdef TEST_SHORT
+            if (!(nz[i].r == 6 && nz[i].snr == 29)) continue;
+#endif
+            line_defaults(&lc); lc.mulaw = 1; lc.delay = 200;
+            lc.near_db = 15; lc.far_db = 20; lc.c_near_db = 15; lc.c_far_db = 20;
+            lc.noise_a_dbm0 = lc.noise_c_dbm0 = rx_dbm0 - nz[i].snr;
+            snprintf(name, sizeof name, "SNR %2.0f dB, %d", nz[i].snr, bitrate[nz[i].r]);
+            k.no_auto_retrain = 1;
+            x = call(name, &lc, 1u << nz[i].r, 1u << nz[i].r, SECS);
+            k.no_auto_retrain = 0;
+            if (nz[i].maxerr < 0) continue;
+            CHECK(x.ok);
+            CHECK(x.ae <= nz[i].maxerr); CHECK(x.ce <= nz[i].maxerr);
+        }
+    }
+    printf(" V.32terbo, the same with every rate offered\n");
+    {
+        static const struct { double snr; int rate; } any[] = {
+            { 44, 19200 }, { 36, 19200 }, { 32, 19200 }, { 28, 16800 }, { 25, 14400 },
+        };
+        unsigned i;
+        for (i = 0; i < sizeof any / sizeof any[0]; i++) {
+            char name[64]; res_t x;
+#ifdef TEST_SHORT
+            if (any[i].snr != 28) continue;
+#endif
+            line_defaults(&lc); lc.mulaw = 1; lc.delay = 200;
+            lc.near_db = 15; lc.far_db = 20; lc.c_near_db = 15; lc.c_far_db = 20;
+            lc.noise_a_dbm0 = lc.noise_c_dbm0 = rx_dbm0 - any[i].snr;
+            snprintf(name, sizeof name, "SNR %2.0f dB, any rate", any[i].snr);
+            x = call(name, &lc, V32_RALL | V32_RTERBO, V32_RALL | V32_RTERBO, SECS);
+            CHECK(x.ok);
+            CHECK_EQ_I(x.rate, any[i].rate);
+            CHECK(x.ae <= 20); CHECK(x.ce <= 20);
+        }
+    }
 }
 
 int main(void)
@@ -373,10 +490,12 @@ int main(void)
             CHECK(x.ae <= 20); CHECK(x.ce <= 20);
         }
     }
+    terbo(rx_dbm0);
     retrains();
 #ifndef TEST_SHORT
     io_delay();
     auto_retrain();
+    auto_retrain_terbo();
     unanswered();
 #endif
     carrier_loss();

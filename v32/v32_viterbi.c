@@ -16,6 +16,7 @@ void v32_vit_init(v32_vit_t *v, int rate)
 int v32_vit_step(v32_vit_t *v, int32_t zr, int32_t zi, int *hard)
 {
     const int8_t (*c)[2] = v32_constel(v->rate);
+    const int16_t (*cq)[2] = c ? NULL : v32_constel_q(v->rate);
     int npts = 1 << (3 + v->rate), sh = v->rate, i, s, y, best;
     int32_t bm[8], nm[8], lim = 16 * V32_UNIT, min;
     int bl[8];
@@ -25,11 +26,21 @@ int v32_vit_step(v32_vit_t *v, int32_t zr, int32_t zi, int *hard)
     if (zi > lim) zi = lim; else if (zi < -lim) zi = -lim;
     for (i = 0; i < 8; i++) { bm[i] = 0x7fffffff; bl[i] = 0; }
     /* nearest point of each subset Y0 Y1 Y2 */
-    for (i = 0; i < npts; i++) {
-        int32_t dx = zr - c[i][0] * V32_UNIT, dy = zi - c[i][1] * V32_UNIT;
-        int32_t d = (dx >> 2) * (dx >> 2) + (dy >> 2) * (dy >> 2);
-        int k = i >> sh;
-        if (d < bm[k]) { bm[k] = d; bl[k] = i; }
+    if (c) {
+        for (i = 0; i < npts; i++) {
+            int32_t dx = zr - c[i][0] * V32_UNIT, dy = zi - c[i][1] * V32_UNIT;
+            int32_t d = (dx >> 2) * (dx >> 2) + (dy >> 2) * (dy >> 2);
+            int k = i >> sh;
+            if (d < bm[k]) { bm[k] = d; bl[k] = i; }
+        }
+    } else {
+        /* V.32terbo's tables, V32_PQ units (the largest is 9.3 units: inside lim) */
+        for (i = 0; i < npts; i++) {
+            int32_t dx = zr - cq[i][0] * (V32_UNIT / V32_PQ), dy = zi - cq[i][1] * (V32_UNIT / V32_PQ);
+            int32_t d = (dx >> 2) * (dx >> 2) + (dy >> 2) * (dy >> 2);
+            int k = i >> sh;
+            if (d < bm[k]) { bm[k] = d; bl[k] = i; }
+        }
     }
     best = 0;
     for (i = 1; i < 8; i++) if (bm[i] < bm[best]) best = i;

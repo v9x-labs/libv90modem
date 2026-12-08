@@ -169,10 +169,52 @@ int main(void)
           for (q = 0, j = 0; j < 6; j++) q = q << 1 | v32_scramble(&s, 1, 1);
           v32_encode(&e, 4, q, &px, &py);
           demod(k, 3000, &x, &y);
-          if (fabs(x - px) > worst) worst = fabs(x - px);
-          if (fabs(y - py) > worst) worst = fabs(y - py);
+          if (fabs(x - (double)px / V32_PQ) > worst) worst = fabs(x - (double)px / V32_PQ);
+          if (fabs(y - (double)py / V32_PQ) > worst) worst = fabs(y - (double)py / V32_PQ);
       }
       printf("  14400 bit/s: worst deviation of a demodulated point %.3f units (points are 1.41 apart)\n", worst);
       CHECK(worst < 0.3); }
+    /* V.32terbo: the encoder's points at 16800 and 19200, not on Figure
+     * 2-1's grid (V32_PQ units), at the line; every label within reach */
+    for (rate = V32_NRATES_BIS; rate < V32_NRATES; rate++) {
+        v32_scr_t s = { 0 }; v32_enc_t e = { 0, 0 };
+        int px, py, j, q, n = 2 + rate, near = 0, seen[512];
+        double worst = 0, ss = 0, dmin = 1e9;
+        memset(seen, 0, sizeof seen);
+        for (i = 0; i < 1 << (3 + rate); i++) {
+            int u, v, a, b;
+            v32_point_q(rate, i, &u, &v);
+            for (j = i + 1; j < 1 << (3 + rate); j++) {
+                v32_point_q(rate, j, &a, &b);
+                if (hypot(u - a, v - b) / V32_PQ < dmin) dmin = hypot(u - a, v - b) / V32_PQ;
+            }
+        }
+        gen(&t, V32_TX_ONES, rate, 3000);
+        for (k = 0; k < 10000; k++) {
+            int l, best = -1; double bd = 1e9;
+            for (q = 0, j = 0; j < n; j++) q = q << 1 | v32_scramble(&s, 1, 1);
+            l = v32_encode(&e, rate, q, &px, &py);
+            seen[l] = 1;
+            demod(k, 3000, &x, &y);
+            if (k < 20) continue;               /* (the pulse's start-up) */
+            if (fabs(x - (double)px / V32_PQ) > worst) worst = fabs(x - (double)px / V32_PQ);
+            if (fabs(y - (double)py / V32_PQ) > worst) worst = fabs(y - (double)py / V32_PQ);
+            ss += (x - (double)px / V32_PQ) * (x - (double)px / V32_PQ) + (y - (double)py / V32_PQ) * (y - (double)py / V32_PQ);
+            for (j = 0; j < 1 << (3 + rate); j++) {
+                int u, v; double d;
+                v32_point_q(rate, j, &u, &v);
+                d = hypot(x - (double)u / V32_PQ, y - (double)v / V32_PQ);
+                if (d < bd) { bd = d; best = j; }
+            }
+            near += best == l;
+        }
+        for (j = 0, q = 0; j < 1 << (3 + rate); j++) q += seen[j];
+        printf("  %5d bit/s: worst deviation of a demodulated point %.3f units, %.3f rms (points are %.2f apart); "
+               "%d of %d nearest their own label; %d labels sent\n",
+               V32_BITRATE(rate), worst, sqrt(ss / (10000 - 20)), dmin, near, 10000 - 20, q);
+        CHECK(worst < 0.3);
+        CHECK_EQ_I(near, 10000 - 20);
+        CHECK_EQ_I(q, 1 << (3 + rate));
+    }
     T_REPORT("test_tx");
 }

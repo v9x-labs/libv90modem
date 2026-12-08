@@ -28,8 +28,8 @@ static int run(int rate, double sigma, int rot, int nsym, int *hard_err, int ski
         /* the two noise samples drawn in a fixed order (y's first, as gcc
          * happened to evaluate them as arguments; clang takes x's first) */
         ny = rng_gauss(&rng); nx = rng_gauss(&rng);
-        out = v32_vit_step(&v, (int32_t)lrint((x + sigma * nx) * V32_UNIT),
-                               (int32_t)lrint((y + sigma * ny) * V32_UNIT), &hard);
+        out = v32_vit_step(&v, (int32_t)lrint(((double)x / V32_PQ + sigma * nx) * V32_UNIT),
+                               (int32_t)lrint(((double)y / V32_PQ + sigma * ny) * V32_UNIT), &hard);
         if (rot == 0 && hard != label) herr++;
         if (out >= 0) {
             int q = v32_decode_bits(rate, out, &yprev), j = k - (V32_VDEPTH - 1), d;
@@ -52,10 +52,24 @@ int main(void)
      * symbols in a hundred, the decoder is nearly clean */
     for (rate = 1; rate < V32_NRATES; rate++) {
         /* minimum distance: sqrt(2) on the staggered grids, 2 on the square
-         * ones, in each figure's own scale (x2 for 7200 and 9600) */
+         * ones, in each figure's own scale (x2 for 7200 and 9600); V.32terbo's
+         * (16800, 19200): its table's, two sites at the centre */
         double dmin = (rate == 2) ? 2 * 1.41421356 : (rate == 4) ? 1.41421356 : (rate == 1) ? 4.0 : 2.0;
-        double sigma = dmin / 2 / 2.3;
-        int herr, errs = run(rate, sigma, 0, NSYM, &herr, 0);
+        double sigma;
+        int herr, errs;
+        if (rate >= V32_NRATES_BIS) {
+            int i, j, x, y, u, w;
+            dmin = 1e9;
+            for (i = 0; i < 1 << (3 + rate); i++)
+                for (j = i + 1; j < 1 << (3 + rate); j++) {
+                    v32_point_q(rate, i, &x, &y); v32_point_q(rate, j, &u, &w);
+                    if (hypot(x - u, y - w) / V32_PQ < dmin) dmin = hypot(x - u, y - w) / V32_PQ;
+                }
+        }
+        /* (terbo: the warp spreads the outer points, fewer neighbours lie at
+         * the least distance; a little more noise for the same few errors) */
+        sigma = dmin / 2 / (rate >= V32_NRATES_BIS ? 2.1 : 2.3);
+        errs = run(rate, sigma, 0, NSYM, &herr, 0);
         printf("  %5d bit/s, sigma %.3f: plain decisions %d symbol errors in %d, decoder %d bit errors in %d bits\n",
                V32_BITRATE(rate), sigma, herr, NSYM, errs, NSYM * (2 + rate));
         CHECK(herr > NSYM / 50);

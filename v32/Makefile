@@ -10,7 +10,7 @@ QEMU    ?= qemu-arm-static
 
 INC     := -I. -I../test -I../sim -I../modem -I../v34
 # with the sine table (v32_rx) and the V.34 scrambler (v32_code) of the tree
-LIB_SRC := v32_tabs.c v32_code.c v32_viterbi.c v32_tx.c v32_ec.c v32_rx.c v32.c v32_call.c v32_rn.c ../modem/sintab.c ../modem/probe.c
+LIB_SRC := v32_tabs.c v32_tabs_terbo.c v32_code.c v32_viterbi.c v32_tx.c v32_ec.c v32_rx.c v32.c v32_call.c v32_rn.c ../modem/sintab.c ../modem/probe.c
 LIB_HDR := v32.h v32_priv.h ../modem/sintab.h ../modem/probe.h ../modem/fixmath.h ../v34/v34.h
 # test side (double allowed): the calling peer, the line, and what they need
 SIM_SRC := ../sim/v32call.c ../sim/v32line.c ../sim/g711.c ../sim/noise.c ../sim/filt.c \
@@ -20,7 +20,7 @@ SIM_HDR := ../sim/v32call.h ../sim/v32line.h ../sim/v32spec.h ../test/test.h tes
 # (and what v8rx's QC1a tracker needs: modem/qc, its tables and G.711)
 V8_SRC  := ../modem/v21.c ../modem/ansam.c ../modem/v8msg.c ../modem/async.c ../modem/v8rx.c \
            ../modem/v8ans.c ../modem/qc.c ../modem/qc_tab.c ../v90/v90_pcm.c ../v90/v90_pcm_tab.c ../sim/v8call.c
-TESTS   := test_code test_viterbi test_tx test_ec test_rx test_startup test_call test_v8 test_acdet test_caller test_policy test_soak
+TESTS   := test_code test_viterbi test_tx test_ec test_rx test_startup test_call test_v8 test_acdet test_caller test_reserved test_policy test_soak
 
 .PHONY: all test test-arm cost-arm tables clean build-tests build-tests-arm print-tests print-tests-arm
 all: test
@@ -115,6 +115,7 @@ cost-arm: $(BUILD)/test_bench $(BUILD)/arm_test_bench
 
 tables:
 	python3 tools/gen_tabs.py
+	python3 tools/gen_terbo.py
 
 # the test programs built, not run; their paths (the top level's one pool)
 build-tests: $(addprefix $(BUILD)/,$(TESTS))

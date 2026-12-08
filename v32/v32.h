@@ -9,14 +9,22 @@
 #include <stdint.h>
 #include "../modem/supnote.h"
 
-/* data signalling rates: index 0..4, 2 + index bits per symbol */
-#define V32_NRATES   5
+/* data signalling rates: index 0..6, 2 + index bits per symbol. 0..4 are
+ * V.32bis's. 5 and 6 are V.32terbo's (16800 and 19200 bit/s, issue #42,
+ * docs/v32terbo-spec.md): their rate-signal bits are B13 and B14, their
+ * 256- and 512-point maps v32_tabs_terbo.c's (v32_point_q). Off unless
+ * cfg.rates asks for them (V32_RTERBO); V32_RALL is V.32bis's five */
+#define V32_NRATES      7
+#define V32_NRATES_BIS  5       /* V.32bis's rates: 0 .. 4 */
 #define V32_R4800    (1u << 0)
 #define V32_R7200    (1u << 1)
 #define V32_R9600    (1u << 2)
 #define V32_R12000   (1u << 3)
 #define V32_R14400   (1u << 4)
-#define V32_RALL     0x1Fu
+#define V32_R16800   (1u << 5)
+#define V32_R19200   (1u << 6)
+#define V32_RTERBO   (V32_R16800 | V32_R19200)
+#define V32_RALL     0x1Fu      /* V.32bis's rates, every caller's "all" */
 #define V32_BITRATE(idx) (2400 * (2 + (idx)))
 
 /* v32_t.rt_why, who began the last retrain: the values of modem/callev.h's
@@ -37,14 +45,21 @@ int v32_descramble(v32_scr_t *s, int answer, int ds);
 /* differential + trellis encoder state */
 typedef struct { int y; int st; } v32_enc_t;      /* y = Y1<<1|Y2 of the last symbol; st = delay elements */
 /* q = the symbol's data bits, Q1 (first in time) in the most significant
- * position; rate = index 0..4. Writes the signal point (scale of Figure 2-1)
- * and returns its label (Y0 Y1 Y2 Q3..; Y1 Y2 at 4800). */
+ * position; rate = index 0..6 (2 + rate bits). Writes the signal point
+ * (V32_PQ units of Figure 2-1's scale, v32_point_q) and returns its label
+ * (Y0 Y1 Y2 Q3 .. Qn; Y1 Y2 at 4800). V.32terbo's 16800 and 19200 use
+ * this encoder unchanged with the longer label (docs/v32terbo-spec.md, 3). */
 int  v32_encode(v32_enc_t *e, int rate, int q, int *x, int *y);
 /* the convolutional encoder alone (Figure 1): next state for state st
  * (a<<2 | b<<1 | c, c = Y0) and input y12 = Y1<<1|Y2 */
 int  v32_trellis_next(int st, int y12);
-/* the signal point for a label */
+/* the signal point for a label, in the scale of Figure 2-1 (integers): rates
+ * 0..4 only, V.32terbo's points are not on that grid (0, 0 for them) */
 void v32_point(int rate, int label, int *x, int *y);
+/* the signal point for a label at any rate 0..6, V32_PQ units per unit of
+ * Figure 2-1's scale; 0, 0 for a rate or label out of range */
+#define V32_PQ 64
+void v32_point_q(int rate, int label, int *x, int *y);
 /* synchronising states: 0 = A, 1 = B, 2 = C, 3 = D (each +90 degrees) */
 void v32_state_point(int abcd, int *x, int *y);
 
@@ -52,8 +67,12 @@ void v32_state_point(int abcd, int *x, int *y);
 #define V32_RW_BASE  0x0991u      /* B4 B7 B8 B11 B15 */
 #define V32_RW_SYNC  0xF111u      /* B0-B3 B7 B11 B15 */
 #define V32_RW_E     0xF000u
-uint16_t v32_rate_word(unsigned rates);          /* V32_R* mask -> 16-bit sequence */
-unsigned v32_word_rates(uint16_t w);             /* and back */
+/* V32_R* mask -> 16-bit sequence; and back. V.32terbo's 16800 and 19200 are
+ * B13 and B14, which V.32bis reserves ("set to zero when transmitting and
+ * ignored during the reception", Table 5 Note 2): a V.32bis-only modem
+ * keeps them out by its own rates (cfg.rates), never by these two */
+uint16_t v32_rate_word(unsigned rates);
+unsigned v32_word_rates(uint16_t w);
 
 /* ---------------- Viterbi decoder for the 8-state code ---------------- */
 #define V32_VDEPTH 24
@@ -94,8 +113,9 @@ typedef struct {
     v32_txmode mode;
     /* symbols, carrier rotation applied, newest first. The line signal is
      * built from the ones V32_TXD back; the echo canceller's reference from
-     * the newest, so that it leads the echo it has to model */
-    int8_t     br[V32_TXL_MAX + V32_TXD], bi[V32_TXL_MAX + V32_TXD];
+     * the newest, so that it leads the echo it has to model. V32_PQ units
+     * (V.32terbo's points are not on Figure 2-1's grid) */
+    int16_t    br[V32_TXL_MAX + V32_TXD], bi[V32_TXL_MAX + V32_TXD];
     const int16_t *pulse;         /* the line pulse: [10][pulse_len][2], v32_txh's layout */
     int        pulse_len;         /* symbols */
     int        acc;               /* pulse phase 0..9 (thirds of a sample) */
@@ -215,6 +235,10 @@ typedef struct {
     int        rate_seen;         /* consecutive identical sequences */
     int        frame_bit;         /* bits since the last frame boundary, -1 = unsynchronised */
     uint16_t   e_word;            /* E sequence received (0 = not yet) */
+    /* the rates (V32_R*) an E may name: the highest of these in E is the
+     * one taken. v32rx_init: V32_RALL; v32_init / v32_init_call: cfg.rates,
+     * so that B13 and B14 from a far end are ignored unless terbo is ours */
+    uint8_t    e_rates;
     /* data */
     int        rate;
     v32_vit_t  vit;
@@ -399,7 +423,7 @@ v32_act v32_policy_default(void *ctx, const v32_meas *meas);
 
 typedef struct {
     int           level;       /* transmit RMS, 16-bit sample units */
-    unsigned      rates;       /* V32_R* enabled */
+    unsigned      rates;       /* V32_R* enabled; V32_RTERBO (16800, 19200) only when named */
     v32_getbit_fn getbit;
     v32_putbit_fn putbit;
     void         *user;
@@ -430,7 +454,7 @@ typedef struct {
     int64_t   ec_best; uint32_t ec_block; int ec_stall;
     uint32_t  trn1_min;           /* TRN1: 1280 symbols plus the round trip (the far echo of TRN is back only then) */
     int32_t   erle_db10;       /* echo attenuation reached in training, 0.1 dB (diagnostic) */
-    unsigned  r2_rates;        /* what the caller offered */
+    unsigned  r2_rates;        /* what the caller offered, of our rates (cfg.rates) */
     int       rate;            /* rate index agreed (-1: none) */
     int       v32_only;        /* the far end's rate signal (R2 answering, R1 calling) had B4 or B8 clear */
     int       rx_e_seen;
