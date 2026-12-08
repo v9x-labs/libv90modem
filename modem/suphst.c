@@ -118,9 +118,9 @@ int suphst_back(hst_t *h, int st, int d)
     /* the upshift's window: each ms, good when the receiver is in data
      * under the next rate's threshold (docs/limits.md: read at the rate in
      * force, the receiver's error is the next rate's on the same line) */
-    nxt = code_up(h);
-    if ((++h->up_t & 7) == 0) {
+    if ((++h->up_t & 7) == 0) {           /* the next rate read only where it is used (cost) */
         h->up_all++;
+        nxt = code_up(h);
         if (nxt && st == HST_FRX_DATA && hst_frx_mse(&h->frx) < hst_good_mse[nxt]) h->up_good++;
     }
     if (st != HST_FRX_DATA) {
@@ -152,6 +152,7 @@ int suphst_back(hst_t *h, int st, int d)
         }
     }
     if (h->up_t >= MS(HST_UP_MS)) {
+        nxt = code_up(h);
         if (nxt && h->since_down >= MS(HST_UP_MS) && h->up_good * 100 >= h->up_all * HST_UP_PCT)
             return SUPHST_ASK(0x30 | nxt, WHY_OURS);
         h->up_t = h->up_all = h->up_good = 0;
