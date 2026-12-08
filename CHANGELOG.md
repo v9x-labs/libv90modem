@@ -426,9 +426,9 @@ supervisor (#27), unchanged: what they decide, and when, is as before.
 
 ### Added, either role: V.34's echo search (the link supervisor's stage 3)
 
-**Experimental**, off by default: on a line whose clock drifts steadily it
-can cost throughput (900 s soak, `drift+100`: 12.0 % delivered with the
-search on, 75.4 % off). Search-on tuning for drift is a follow-up.
+**Experimental**, off by default. On a line whose clock drifts steadily
+it now goes as with the search off (#59; 900 s soak, `drift+100`: 75.4 %
+delivered both ways, where with the search on it was 12.0 %).
 
 Will Sowerbutts's echo search (voip-fixes 690d636, 3ebd21f, 9e5b9f6's
 transmit slip; ce2735c's `v34_rx_skip`), ported onto the supervisor's
@@ -495,6 +495,25 @@ rules answer as without it. docs/api.md, "The echo search".
   `test_echo_search`'s three cases where the echo stays (noise that
   stays, noise with no far echo, an echo farther than it searches) now
   end as they do with the search off.
+- (#59) A search that has found the echo stayed, with no echo loud
+  enough to be the error at any of its verdicts, no longer leaves a
+  renegotiation unmeasured (nor, with it, the far end's restore): the
+  error is none of an echo's. On `drift+100` no echo is ever that loud
+  (1207 verdicts in the soak's call, none), yet the far end's resync
+  renegotiations went unmeasured and unrestored, and the call another
+  way: up, but flapping at 31200 (12.0 % delivered against 75.4 % off;
+  in bits delivered right it was 6.78 million against 6.52, the soak's
+  figure being over the rate the call ends at). `audiocodes` lost the
+  same measure at the far end's frames renegotiation (bearer A/B, 963
+  per mille against 983). Now, search on against off: the 900 s soak's
+  `drift+100` 75.4 % and `drift-100` 91.3 %, both as off; seven slip
+  phases of 900 s at each drift, 13 of 14 calls decision for decision as
+  off, the fourteenth at the same rates in the end (one `echo_wait`);
+  bearer A/B, 10 seeds, V.34, seven profiles: all 70 trials as off. The
+  far end's `echo_tx_slip` renegotiation after a jump our receiver had
+  too, where our echo is loud and stayed, stays unmeasured
+  (`test_echo_search` unchanged), and every recording replays with `-E`
+  as before.
 - Off, nothing changes, sample for sample. Memory: `v90m_mem_size()`
   grows by 16 octets on x86-64 (107304 to 107320) and 8 on 32-bit ARM
   (107000 to 107008), the search's pointer in the engines' configuration;

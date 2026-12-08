@@ -1053,9 +1053,11 @@ scripted measurements only).
 ### The echo search
 
 Added in 0.9.0 (#26), Will Sowerbutts's (voip-fixes), with
-`V90M_OPT_ECHO_SEARCH`; **experimental**, off by default: on a line whose
-clock drifts steadily it can cost throughput (900 s soak, `drift+100`:
-12.0 % delivered with the search on, 75.4 % off). Behind a VoIP adapter a jitter
+`V90M_OPT_ECHO_SEARCH`; **experimental**, off by default. On a line whose
+clock drifts steadily, where no echo is ever loud enough to be the error,
+it now leaves every decision to the rules (0.9.0, #59: the 900 s soak's
+`drift+100` at 75.4 % delivered with it on as off, where it was 12.0 %).
+Behind a VoIP adapter a jitter
 buffer that grows or shrinks moves our echo, and a packet lost on its way
 to us brings the echo forward and the far end's data with it. The
 cancellers in data mode no longer cancel it; without the search the error
@@ -1085,7 +1087,10 @@ An alarm of the error watch or the frame watch while it looks waits for it
 While a search our receiver's trouble began is running, a renegotiation
 does not lower our receive ceiling from the receiver's error (the move's,
 not the line's); one the far end's S began, and trouble that outlasted a
-resync of ours, are measured as without the search.
+resync of ours, are measured as without the search. So is one where the
+search has already found the echo stayed and no echo was loud enough to
+be the error at any of its verdicts: the error is none of an echo's, and
+the rules measure, and restore a drop of ours, as they would without it.
 
 The decision records carry `V90M_EVID_ECHO_MOVED` and `echo_move` (what
 it moved a canceller by, samples) and `V90M_EVID_TX_SLIP`, within a second.
@@ -1135,11 +1140,17 @@ later with no record of its own: a renegotiation that timed out. In
 simulation that happened on a bearer whose clock drifts 100 ppm
 (sim/impair `drift-100`) until the search stopped waiting where it had
 nothing to move: the wait put the renegotiation's E onto the next slip.
-There it now mostly goes as without the search: a search that moved
-nothing leaves the rest to the rules and the frame watch (bearer A/B, 10
-seeds: `drift-100` 795 per mille delivered, `drift+100` 227, both as with
-the search off; over seven slip phases of 900 s each, 9 of 14 calls
-go exactly as with it off, two better, three worse).
+There it now goes as without the search: a search that moved nothing
+leaves the rest to the rules and the frame watch, and one that found no
+echo loud enough to be the error leaves the renegotiation's measure in
+(#59). Bearer A/B, 10 seeds of 60 s, V.34, search off against on: `loss`,
+`late`, `dup`, `ht802v2`, `audiocodes`, `drift+100` and `drift-100` all
+70 trials decision for decision as with it off (`audiocodes` 983 per
+mille both ways, where it was 963 on). The 900 s soak: `drift+100` 75.4 %,
+`drift-100` 91.3 %, both as off. Over seven slip phases of 900 s at each
+drift, 13 of 14 calls go exactly as with it off; the fourteenth (the
+soak's own `drift+100`) waits once for the search at a frame watch's
+alarm and ends at the same rates, 75.4 % both ways.
 
 ### The slip watch
 
