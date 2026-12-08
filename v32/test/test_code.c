@@ -166,9 +166,9 @@ static void test_rate_words(void)
 }
 
 
-/* Seven rate indexes (V.32terbo, issue #42): 5 and 6 exist as names (16800
- * and 19200 bit/s, 2 + index bits per symbol), with no table, no rate word
- * and no way to be enabled until there are tables */
+/* Seven rate indexes (V.32terbo, issue #42): 5 and 6 are 16800 and 19200
+ * bit/s, 2 + index bits per symbol, with no table and no way to be enabled
+ * until there are tables */
 static v32_t M;
 static void test_seven_rates(void)
 {
@@ -187,21 +187,20 @@ static void test_seven_rates(void)
     CHECK(v32_constel(3) == v32_c12000); CHECK(v32_constel(4) == v32_c14400);
     for (i = 5; i < 8; i++) CHECK(v32_constel(i) == NULL);
     CHECK(v32_constel(-1) == NULL);
-    /* the rate words: the terbo bits are in none, and the reserved bits B13, B14 stay 0 */
-    CHECK_EQ_I(v32_rate_word(V32_RALL | V32_RTERBO), v32_rate_word(V32_RALL));
-    CHECK_EQ_I(v32_rate_word(V32_RTERBO), v32_rate_word(0));
-    CHECK_EQ_I(v32_rate_word(V32_RALL | V32_RTERBO) & 6, 0);
-    CHECK_EQ_I(v32_word_rates(v32_rate_word(V32_RALL) | 6), V32_RALL);           /* B13, B14 ignored */
-    CHECK_EQ_I(v32_word_rates(v32_rate_word(V32_R14400) | 6), V32_R14400);
-    CHECK_EQ_I(v32_word_rates(v32_rate_word(0) | 6), 0);
+    /* the rate words: V.32bis's five alone leave B13 and B14 at 0 (the terbo
+     * bits: test_terbo_words) */
+    CHECK_EQ_I(v32_rate_word(V32_RALL) & 6, 0);
     /* a terbo rate asked for is masked off in both roles; with nothing else asked, every V.32bis rate is */
     memset(&cfg, 0, sizeof cfg);
     cfg.level = 3000;
     cfg.rates = V32_RALL | V32_RTERBO;
     v32_init(&M, &cfg);       CHECK_EQ_I(M.cfg.rates, V32_RALL);
+    CHECK_EQ_I(M.rx.e_rates, V32_RALL);                 /* an E's B13, B14 then name nothing */
     v32_init_call(&M, &cfg);  CHECK_EQ_I(M.cfg.rates, V32_RALL);
+    CHECK_EQ_I(M.rx.e_rates, V32_RALL);
     cfg.rates = V32_R9600 | V32_R19200;
     v32_init(&M, &cfg);       CHECK_EQ_I(M.cfg.rates, V32_R9600);
+    CHECK_EQ_I(M.rx.e_rates, V32_R9600);
     v32_init_call(&M, &cfg);  CHECK_EQ_I(M.cfg.rates, V32_R9600);
     cfg.rates = V32_RTERBO;
     v32_init(&M, &cfg);       CHECK_EQ_I(M.cfg.rates, V32_RALL);
@@ -210,6 +209,31 @@ static void test_seven_rates(void)
     CHECK(sizeof v32_rate_mse / sizeof v32_rate_mse[0] == V32_NRATES);
     CHECK(sizeof v32_retrain_mse / sizeof v32_retrain_mse[0] == V32_NRATES);
     CHECK_EQ_I(v32_rate_mse[5], 0); CHECK_EQ_I(v32_rate_mse[6], 0);
+}
+
+/* V.32terbo's rate-signal bits (docs/v32terbo-spec.md: B13 names 16800, B14
+ * 19200) and its E words as the Courier sent them (captures n0, n9, n10) */
+static void test_terbo_words(void)
+{
+    unsigned r;
+    CHECK_EQ_I(v32_rate_word(V32_R16800), 0x0995);                 /* B13 */
+    CHECK_EQ_I(v32_rate_word(V32_R19200), 0x0993);                 /* B14 */
+    CHECK_EQ_I(v32_rate_word(V32_RALL | V32_RTERBO), 0x0FFF);
+    CHECK_EQ_I(v32_rate_word(V32_R14400 | V32_RTERBO), 0x099F);
+    CHECK_EQ_I(v32_rate_word(V32_RTERBO) & V32_RW_SYNC, 0x0111);   /* the synchronising bits untouched */
+    /* E: n0 at 14400, n9 at 16800, n10 at 19200 */
+    CHECK_EQ_I(v32_rate_word(V32_R14400) | V32_RW_E, 0xF999);
+    CHECK_EQ_I(v32_rate_word(V32_R16800) | V32_RW_E, 0xF995);
+    CHECK_EQ_I(v32_rate_word(V32_R19200) | V32_RW_E, 0xF993);
+    /* and back */
+    CHECK_EQ_I(v32_word_rates(0xF995), V32_R16800);
+    CHECK_EQ_I(v32_word_rates(0xF993), V32_R19200);
+    CHECK_EQ_I(v32_word_rates(0x0FFF), V32_RALL | V32_RTERBO);
+    CHECK_EQ_I(v32_word_rates(0x099F), V32_R14400 | V32_RTERBO);
+    for (r = 0; r < 128; r++) CHECK_EQ_I(v32_word_rates(v32_rate_word(r)), r);
+    /* a V.32bis-only modem's view of a terbo word, under its own rates */
+    CHECK_EQ_I(v32_word_rates(0x0FFF) & V32_RALL, V32_RALL);
+    CHECK_EQ_I(v32_word_rates(0xF993) & V32_RALL, 0);
 }
 
 int main(void)
@@ -221,5 +245,6 @@ int main(void)
     test_trellis();
     test_rate_words();
     test_seven_rates();
+    test_terbo_words();
     T_REPORT("test_code");
 }

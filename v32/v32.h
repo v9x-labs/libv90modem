@@ -10,10 +10,11 @@
 #include "../modem/supnote.h"
 
 /* data signalling rates: index 0..6, 2 + index bits per symbol. 0..4 are
- * V.32bis's. 5 and 6 are V.32terbo's (16800 and 19200 bit/s, issue #42):
- * names only so far, with no constellation, no rate-signal bits and no way
- * to be enabled (v32_init and v32_init_call take them out of cfg.rates)
- * until there are tables, and v32_constel has none for them */
+ * V.32bis's. 5 and 6 are V.32terbo's (16800 and 19200 bit/s, issue #42,
+ * docs/v32terbo-spec.md): their rate-signal bits are B13 and B14; no
+ * constellation yet and no way to be enabled (v32_init and v32_init_call
+ * take them out of cfg.rates) until there are tables, and v32_constel has
+ * none for them */
 #define V32_NRATES      7
 #define V32_NRATES_BIS  5       /* the rates that have tables: V.32bis's */
 #define V32_R4800    (1u << 0)
@@ -60,8 +61,12 @@ void v32_state_point(int abcd, int *x, int *y);
 #define V32_RW_BASE  0x0991u      /* B4 B7 B8 B11 B15 */
 #define V32_RW_SYNC  0xF111u      /* B0-B3 B7 B11 B15 */
 #define V32_RW_E     0xF000u
-uint16_t v32_rate_word(unsigned rates);          /* V32_R* mask -> 16-bit sequence */
-unsigned v32_word_rates(uint16_t w);             /* and back */
+/* V32_R* mask -> 16-bit sequence; and back. V.32terbo's 16800 and 19200 are
+ * B13 and B14, which V.32bis reserves ("set to zero when transmitting and
+ * ignored during the reception", Table 5 Note 2): a V.32bis-only modem
+ * keeps them out by its own rates (cfg.rates), never by these two */
+uint16_t v32_rate_word(unsigned rates);
+unsigned v32_word_rates(uint16_t w);
 
 /* ---------------- Viterbi decoder for the 8-state code ---------------- */
 #define V32_VDEPTH 24
@@ -223,6 +228,10 @@ typedef struct {
     int        rate_seen;         /* consecutive identical sequences */
     int        frame_bit;         /* bits since the last frame boundary, -1 = unsynchronised */
     uint16_t   e_word;            /* E sequence received (0 = not yet) */
+    /* the rates (V32_R*) an E may name: the highest of these in E is the
+     * one taken. v32rx_init: V32_RALL; v32_init / v32_init_call: cfg.rates,
+     * so that B13 and B14 from a far end are ignored unless terbo is ours */
+    uint8_t    e_rates;
     /* data */
     int        rate;
     v32_vit_t  vit;
@@ -438,7 +447,7 @@ typedef struct {
     int64_t   ec_best; uint32_t ec_block; int ec_stall;
     uint32_t  trn1_min;           /* TRN1: 1280 symbols plus the round trip (the far echo of TRN is back only then) */
     int32_t   erle_db10;       /* echo attenuation reached in training, 0.1 dB (diagnostic) */
-    unsigned  r2_rates;        /* what the caller offered */
+    unsigned  r2_rates;        /* what the caller offered, of our rates (cfg.rates) */
     int       rate;            /* rate index agreed (-1: none) */
     int       v32_only;        /* the far end's rate signal (R2 answering, R1 calling) had B4 or B8 clear */
     int       rx_e_seen;

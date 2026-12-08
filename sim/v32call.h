@@ -60,7 +60,7 @@ typedef enum {
 
 typedef struct {
     double   level;
-    unsigned rates;                  /* V32_R* style mask: bit 0 = 4800 .. bit 4 = 14400 */
+    unsigned rates;                  /* V32_R* style mask: bit 0 = 4800 .. bit 4 = 14400 (bits 5, 6: V.32terbo, no tables yet) */
     int      trn_len;                /* TRN symbols (>= 1280) */
     int      (*getbit)(void *);
     void     (*putbit)(void *, int);

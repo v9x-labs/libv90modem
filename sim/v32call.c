@@ -295,8 +295,10 @@ static void rx_frame(v32call_t *c, unsigned w)
 {
     if ((w & 0xF111u) == 0xF111u) {
         int k, rate = -1;
-        static const unsigned bit[5] = { 1u << 10, 1u << 6, 1u << 9, 1u << 5, 1u << 3 };   /* B5 B9 B6 B10 B12 */
-        for (k = 0; k < 5; k++) if (w & bit[k]) rate = k;
+        /* B5 B9 B6 B10 B12, and V.32terbo's B13 B14 (docs/v32terbo-spec.md);
+         * of the rates this peer has */
+        static const unsigned bit[7] = { 1u << 10, 1u << 6, 1u << 9, 1u << 5, 1u << 3, 1u << 2, 1u << 1 };
+        for (k = 0; k < 7; k++) if ((w & bit[k]) && (c->cfg.rates & (1u << k))) rate = k;
         c->e_word = w;
         if (rate < 0) return;
         c->rx_rate = rate;
@@ -542,12 +544,15 @@ static unsigned rate_word(unsigned rates)
     if (rates & 4)  w |= 1u << 9;           /* B6: 9600 */
     if (rates & 8)  w |= 1u << 5;           /* B10: 12000 */
     if (rates & 16) w |= 1u << 3;           /* B12: 14400 */
+    if (rates & 32) w |= 1u << 2;           /* B13: 16800 (V.32terbo, docs/v32terbo-spec.md) */
+    if (rates & 64) w |= 1u << 1;           /* B14: 19200 (V.32terbo) */
     return w;
 }
 
 static unsigned word_rates(unsigned w)
 {
-    return ((w >> 10) & 1) | ((w >> 6) & 1) << 1 | ((w >> 9) & 1) << 2 | ((w >> 5) & 1) << 3 | ((w >> 3) & 1) << 4;
+    return ((w >> 10) & 1) | ((w >> 6) & 1) << 1 | ((w >> 9) & 1) << 2 | ((w >> 5) & 1) << 3 | ((w >> 3) & 1) << 4
+         | ((w >> 2) & 1) << 5 | ((w >> 1) & 1) << 6;
 }
 
 static void go(v32call_t *c, vc_state s) { c->state = s; c->seg = 0; c->t_state = 0; }

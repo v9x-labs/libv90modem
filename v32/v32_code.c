@@ -97,6 +97,10 @@ uint16_t v32_rate_word(unsigned rates)
     if (rates & V32_R7200)  w |= 1u << 6;       /* B9 */
     if (rates & V32_R12000) w |= 1u << 5;       /* B10 */
     if (rates & V32_R14400) w |= 1u << 3;       /* B12 */
+    /* V.32terbo (docs/v32terbo-spec.md, G1): two of the bits V.32bis
+     * reserves (Table 5, Note 2) */
+    if (rates & V32_R16800) w |= 1u << 2;       /* B13 */
+    if (rates & V32_R19200) w |= 1u << 1;       /* B14 */
     return w;
 }
 
@@ -108,5 +112,7 @@ unsigned v32_word_rates(uint16_t w)
     if (w & (1u << 6))  r |= V32_R7200;
     if (w & (1u << 5))  r |= V32_R12000;
     if (w & (1u << 3))  r |= V32_R14400;
+    if (w & (1u << 2))  r |= V32_R16800;
+    if (w & (1u << 1))  r |= V32_R19200;
     return r;
 }

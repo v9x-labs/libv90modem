@@ -65,6 +65,7 @@ static void init(v32_t *m, const v32_cfg *cfg, int call)
     v32ec_init(&m->ec);
     v32ec_set_near_delay(&m->ec, cfg->echo_delay);
     v32rx_init(&m->rx, !call, cfg->putbit, cfg->user);
+    m->rx.e_rates = (uint8_t)m->cfg.rates;
     m->error = V32_ERR_NONE;
     m->nsamp = 0;
     m->t_ca = m->t_ac2 = 0; m->mt = 0;
@@ -294,7 +295,7 @@ static void rx_control(v32_t *m)
     case V32S_RXTRAIN:
         if (r->mode == V32_RX_DD4 && r->rate_seen >= 2) {
             /* R2 */
-            m->r2_rates = v32_word_rates(r->rate_word);
+            m->r2_rates = v32_word_rates(r->rate_word) & m->cfg.rates;   /* (B13, B14: terbo, only when ours) */
             m->v32_only = !(r->rate_word & (1u << 11)) || !(r->rate_word & (1u << 7));   /* B4, B8 */
             v32_go(m, V32S_S2);
             v32tx_set_mode(&m->tx, V32_TX_S);

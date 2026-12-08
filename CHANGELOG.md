@@ -696,6 +696,18 @@ V.32terbo (issue #42), work in progress, phase 0: no behaviour yet.
   bits and E words nobody has documented print as they are). A self-test on
   a simulated V.32bis call (`make v32-scan`, and in `make check`).
 
+V.32terbo, phase 1: from our own spec (`docs/v32terbo-spec.md`), which was
+measured from our own USR Courier recordings; nothing else.
+- Rate signals: `v32_rate_word` and `v32_word_rates` carry 16800 as B13 and
+  19200 as B14, so E is 0xF995 and 0xF993 (as the Courier sent them). A
+  V.32bis-only modem keeps them out with its own rates: the R2 an answerer
+  takes is now masked by `cfg.rates` (`v32_t.r2_rates`), and the receiver
+  reads an E only for the rates in `v32rx_t.e_rates` (V32_RALL from
+  `v32rx_init`, `cfg.rates` from `v32_init` / `v32_init_call`; a byte in
+  existing padding, no size moves). Without that mask a far end setting
+  the reserved bits in E (`test_reserved`) would be read as asking for
+  19200. No call changes while terbo cannot be enabled.
+
 ## 0.8.2 (2026-12-03)
 
 A pre-release patch: 0.8.1 plus this one change, nothing else from the

@@ -75,6 +75,7 @@ void v32rx_init(v32rx_t *r, int answer, v32_putbit_fn putbit, void *user)
     r->c4 = 0; r->sq = 0; r->s_run = 0;
     r->zr = r->zi = 0;
     r->putbit = putbit; r->user = user;
+    r->e_rates = V32_RALL;
     r->ac_p = r->ac_m = 0; r->ac_run = r->ac_pure = 0;
     r->ac_rev = 0; r->ac_rev_t = 0; r->ac_hold = 0;
     v32_vit_init(&r->vit, 1);
@@ -99,7 +100,7 @@ int v32rx_level(const v32rx_t *r)
 static void frame(v32rx_t *r, uint16_t w)
 {
     if ((w & V32_RW_SYNC) == V32_RW_SYNC) {             /* E: B0-B3 ones */
-        unsigned rates = v32_word_rates(w);
+        unsigned rates = v32_word_rates(w) & r->e_rates;
         int k, rate = -1;
         for (k = 0; k < V32_NRATES; k++) if (rates & (1u << k)) rate = k;
         r->e_word = w;
