@@ -347,7 +347,7 @@ retrain in a burst: V.34 21600 for good where the call had 31200, V.90's
 upstream 28800). Zeroing the cancellers at the burst's end alone brought
 both back to 31200: the cancellers, not the equaliser. With the option,
 a start-up measured 6 dB or more under the call's best is watched; once
-the receiver's mean is 6 dB over that start-up's and the rate still
+the receiver's mean is 3 dB over that start-up's and the rate still
 short of what the best supports for 10 s, a retrain (decision record
 `noisy_training`, `V90M_ACT_RETRAIN`, cause `rate_up`; ours in
 `v90m_get_restarts`), at most three a call, each wait twice the last.

@@ -514,7 +514,7 @@ typedef enum {
  * the burst is over (simulated: V.34 back only to 21600 at 28.8 dB on a
  * line that gave 31200 at 38 dB, V.90's upstream to 28800). With it, when
  * a start-up measured the line 6 dB or more under the call's best, and
- * the receiver's mean has since risen 6 dB over that measure (the noise
+ * the receiver's mean has since risen 3 dB over that measure (the noise
  * gone) but still fits a lower rate than the call's best, for 10 s in a
  * row: a retrain, whose start-up then trains on the clean line (a
  * decision with rule V90M_RULE_NOISY_TRAINING, action V90M_ACT_RETRAIN).
@@ -1008,7 +1008,7 @@ typedef enum {
                                or a start-up's B1 could not be decoded */
     V90M_CAUSE_RATE_UP      /* (appended, 0.9.0; decision records only) room for a higher
                                rate (v90m_get_restarts counts its renegotiation as "ours",
-                               and the training watch's retrain, V90M_RULE_NOISY_TRAINING,
+                               and the training watch's retrain, rule noisy_training,
                                as "ours" too) */
 } v90m_cause;
 typedef struct {

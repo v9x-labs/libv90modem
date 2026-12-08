@@ -31,7 +31,9 @@
 #include "v34up.h"
 
 #define SUP_NOISY_DB10  60      /* a start-up this far under the call's best trained in noise */
-#define SUP_CLEAN_DB10  60      /* the data's mean this far over that start-up's: the noise gone */
+#define SUP_CLEAN_DB10  30      /* the data's mean this far over that start-up's: the noise gone
+                                   (a burst that stays: within 1 dB of it; one gone after a
+                                   light burst, RMS 175: 6.0 dB, 60 a coin toss) */
 #define SUP_CLEAN_S     10      /* ... and the rate short of the best's this long (units of
                                    8192 samples, 1.024 s), doubled by each retrain of the watch */
 #define SUP_NOISY_RTS   3       /* the watch's retrains a call at most */

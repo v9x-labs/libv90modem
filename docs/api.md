@@ -1203,7 +1203,7 @@ With the option on, each start-up's measure of the line (V.34's Phase 4,
 the V.90 / V.92 upstream's TRN2d) is compared with the best of the call
 so far. One 6 dB or more under it marks the start-up as trained in noise
 (`SUP_NOISY_DB10`, `modem/suptrn.h`). In data mode after it, the watch
-waits for the noise to go: the receiver's mean measure 6 dB or more over
+waits for the noise to go: the receiver's mean measure 3 dB or more over
 that start-up's (`SUP_CLEAN_DB10`). If the rate is then still under what
 the call's best measure supports (at most the best rate the call has
 had), and stays so, with no other rule's event, for 10 s
