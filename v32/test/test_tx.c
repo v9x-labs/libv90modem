@@ -169,8 +169,8 @@ int main(void)
           for (q = 0, j = 0; j < 6; j++) q = q << 1 | v32_scramble(&s, 1, 1);
           v32_encode(&e, 4, q, &px, &py);
           demod(k, 3000, &x, &y);
-          if (fabs(x - px) > worst) worst = fabs(x - px);
-          if (fabs(y - py) > worst) worst = fabs(y - py);
+          if (fabs(x - (double)px / V32_PQ) > worst) worst = fabs(x - (double)px / V32_PQ);
+          if (fabs(y - (double)py / V32_PQ) > worst) worst = fabs(y - (double)py / V32_PQ);
       }
       printf("  14400 bit/s: worst deviation of a demodulated point %.3f units (points are 1.41 apart)\n", worst);
       CHECK(worst < 0.3); }

@@ -95,8 +95,9 @@ static void test_subsets(void)
 static void test_differential(void)
 {
     int i, rate;
-    /* Table 1, through the trellis rates' encoder */
-    for (rate = 1; rate < V32_NRATES_BIS; rate++)
+    /* Table 1, through the trellis rates' encoder (V.32terbo's too: spec
+     * section 3, the coding is V.32bis's) */
+    for (rate = 1; rate < V32_NRATES; rate++)
         for (i = 0; i < 16; i++) {
             const char *row = v32spec_table1[i];
             v32_enc_t e; int x, y, n = 2 + rate, label;
@@ -113,7 +114,7 @@ static void test_differential(void)
         v32_encode(&e, 0, (row[0] - '0') << 1 | (row[1] - '0'), &x, &y);
         CHECK_EQ_I(e.y, (row[5] - '0') << 1 | (row[6] - '0'));
         v32_state_point(row[8] - 'A', &sx, &sy);
-        CHECK_EQ_I(x, sx); CHECK_EQ_I(y, sy);
+        CHECK_EQ_I(x, sx * V32_PQ); CHECK_EQ_I(y, sy * V32_PQ);       /* (v32_encode's points: V32_PQ units) */
     }
 }
 
@@ -149,6 +150,25 @@ static void test_trellis(void)
           label = v32_encode(&e, 4, (l >> 16) & 63, &x, &y2);
           CHECK_EQ_I(label >> 6, c);
           CHECK_EQ_I(label & 15, (l >> 16) & 15);
+      } }
+    /* V.32terbo (spec section 3): the same encoder with a longer label, Y0 Y1
+     * Y2 Q3 .. Qn, n = 7 at 16800 and 8 at 19200, Q1 first in time; the point
+     * is the label's, in V32_PQ units, at every rate */
+    { int rate;
+      for (rate = 1; rate < V32_NRATES; rate++) {
+          v32_enc_t e = { 0, 0 }; int x, y2, k, n = 2 + rate; uint32_t l = 7u + (uint32_t)rate;
+          for (k = 0; k < 2000; k++) {
+              int c = e.st & 1, label, q, px, py;
+              l = l * 1103515245u + 12345u;
+              q = (l >> 12) & ((1 << n) - 1);
+              label = v32_encode(&e, rate, q, &x, &y2);
+              CHECK_EQ_I(label >> n, c);                                  /* Y0 */
+              CHECK_EQ_I((label >> (n - 2)) & 3, e.y);                     /* Y1 Y2 */
+              CHECK_EQ_I(label & ((1 << (n - 2)) - 1), q & ((1 << (n - 2)) - 1));   /* Q3 .. Qn */
+              CHECK(label >= 0 && label < 1 << (3 + rate));
+              v32_point_q(rate, label, &px, &py);
+              CHECK_EQ_I(x, px); CHECK_EQ_I(y2, py);
+          }
       } }
 }
 

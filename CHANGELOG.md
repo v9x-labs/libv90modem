@@ -719,6 +719,11 @@ measured from our own USR Courier recordings; nothing else.
   to its own label, 0.055 / 0.069 units rms (0.171 / 0.187 at most) from
   the table, mean power 40.08 / 40.01, a subset's least distance 8 times
   the map's squared.
+- The encoder and the Viterbi decoder at 16800 and 19200: V.32bis's Table 1
+  and Figure 1 unchanged with the longer label (the spec's section 3).
+  `v32_encode` now writes its point in `V32_PQ` units at every rate (its
+  callers divide by 64 where they want Figure 2-1's units); the decoder
+  scans the 256 or 512 points of the terbo tables as it scans V.32bis's.
 
 ## 0.8.2 (2026-12-03)
 

@@ -1270,6 +1270,7 @@ static void scan(const int16_t *x, long n, int rx_answer, const char *name, cons
                     int q = 0, b;
                     for (b = 0; b < 2 + prate; b++) q = (q << 1) | v32_scramble(&pscr, !rx_answer, 1);
                     pl = v32_encode(&penc, prate, q, &px, &py);
+                    px /= V32_PQ; py /= V32_PQ;     /* (Figure 2-1 units: V.32bis's rates, ptab) */
                     if (ptab) {
                         double e = hypot(zr - px, zi - py);
                         res->npred++;

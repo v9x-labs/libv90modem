@@ -105,7 +105,7 @@ int v32_encode(v32_enc_t *e, int rate, int q, int *x, int *y)
         label = (y0 << n) | (e->y << (n - 2)) | rest;
         e->st = v32_trellis_next(e->st, e->y);
     }
-    v32_point(rate, label, x, y);
+    v32_point_q(rate, label, x, y);
     return label;
 }
 

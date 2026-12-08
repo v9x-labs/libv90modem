@@ -88,6 +88,7 @@ static void next_symbol(v32tx_t *t)
         for (q = 0, i = 0; i < n; i++)
             q = (q << 1) | sbit(t, t->mode == V32_TX_DATA ? (t->getbit(t->user) & 1) : 1);
         v32_encode(&t->enc, t->rate, q, &x, &y);
+        x /= V32_PQ; y /= V32_PQ;           /* (V.32bis's points: whole units of Figure 2-1) */
         if (t->rate == 0) t->abcd = v32_label_abcd[t->enc.y];
         break;
     }

@@ -45,8 +45,10 @@ int v32_descramble(v32_scr_t *s, int answer, int ds);
 /* differential + trellis encoder state */
 typedef struct { int y; int st; } v32_enc_t;      /* y = Y1<<1|Y2 of the last symbol; st = delay elements */
 /* q = the symbol's data bits, Q1 (first in time) in the most significant
- * position; rate = index 0..4. Writes the signal point (scale of Figure 2-1)
- * and returns its label (Y0 Y1 Y2 Q3..; Y1 Y2 at 4800). */
+ * position; rate = index 0..6 (2 + rate bits). Writes the signal point
+ * (V32_PQ units of Figure 2-1's scale, v32_point_q) and returns its label
+ * (Y0 Y1 Y2 Q3 .. Qn; Y1 Y2 at 4800). V.32terbo's 16800 and 19200 use
+ * this encoder unchanged with the longer label (docs/v32terbo-spec.md, 3). */
 int  v32_encode(v32_enc_t *e, int rate, int q, int *x, int *y);
 /* the convolutional encoder alone (Figure 1): next state for state st
  * (a<<2 | b<<1 | c, c = Y0) and input y12 = Y1<<1|Y2 */
