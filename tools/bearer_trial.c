@@ -3,7 +3,7 @@
  * (tools/ab-run.sh): one line of result, exit 0 for a pass, 1 for a fail, 2
  * for a usage error.
  *
- *   build/bearer-trial [-s SECS] [-f FIRST] [-g PERMILLE] MOD PROFILE SEED
+ *   build/bearer-trial [-s SECS] [-f FIRST] [-g PERMILLE] [-o OPTIONS] MOD PROFILE SEED
  *
  *   MOD       V.32bis, V.22bis, V.34, V.90 (or 32bis, 22bis, 34, 90)
  *   PROFILE   one of sim/impair's (clean, loss, late, dup, drift+100,
@@ -12,6 +12,7 @@
  *             noise fill: each seed is another trial of the same fault
  *   -s SECS   data mode to run, 60 by default
  *   -f FIRST  the first events this many seconds into the call (15)
+ *   -o N      v90m_cfg.options for both ends, decimal (1024: V90M_OPT_ECHO_SEARCH)
  *   -g N      a pass needs the call up at the end and at least N per
  *             thousand of the data delivered right (900)
  *
@@ -26,7 +27,7 @@
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: bearer-trial [-s SECS] [-f FIRST] [-g PERMILLE] MOD PROFILE SEED\n");
+    fprintf(stderr, "usage: bearer-trial [-s SECS] [-f FIRST] [-g PERMILLE] [-o OPTIONS] MOD PROFILE SEED\n");
     return 2;
 }
 
@@ -34,6 +35,7 @@ int main(int argc, char **argv)
 {
     double secs = 60, first = 15;
     long good_min = 900;
+    unsigned opts = 0;
     int i = 1, pass;
     const br_mod_t *m;
     br_res_t r;
@@ -43,15 +45,16 @@ int main(int argc, char **argv)
         char o = argv[i][1];
         double v = strtod(argv[i + 1], &end);
         if (*end || v < 0) return usage();
-        if (o == 's') secs = v; else if (o == 'f') first = v; else if (o == 'g') good_min = (long)v; else return usage();
+        if (o == 's') secs = v; else if (o == 'f') first = v; else if (o == 'g') good_min = (long)v;
+        else if (o == 'o') opts = (unsigned)v; else return usage();
         i += 2;
     }
     if (argc - i != 3) return usage();
     m = br_mod(argv[i]);
     seed = strtoul(argv[i + 2], &end, 10);
     if (!m || *end) return usage();
-    if (br_run(m, argv[i + 1], (uint32_t)seed, (long)(first * 8000), secs, &r)) {
-        fprintf(stderr, "bearer-trial: no profile %s\n", argv[i + 1]);
+    if (br_run_opts(m, argv[i + 1], (uint32_t)seed, (long)(first * 8000), secs, opts, &r)) {
+        fprintf(stderr, "bearer-trial: no profile %s, or options 0x%x refused\n", argv[i + 1], opts);
         return 2;
     }
     pass = r.data && r.up && br_good_permille(&r) >= good_min;
