@@ -40,6 +40,9 @@
  *    marks ([OURS], `Rate changes`), or 20 ms later the training (as our
  *    reversal waits [OURS]: a receiver starting again on the training would
  *    lose the LNA's end, still in its decoder).
+ *  - Holding the back channel, an 0x2R from the answerer (the holder's own,
+ *    0.9.0, #51): its LNA, and its forward receiver expects a training at R
+ *    (unless `ignore_2r`).
  *  - Forced: at `force_rate_at_ms` (and each `force_more`) it sends LN
  *    (`force_kind` | code: 0x10, 0x20 or 0x30); on its LNA, for 0x2R it
  *    expects a training at the code, for 0x3R the marks (or, with
@@ -427,6 +430,10 @@ typedef struct {
     /* (0.9.0, #51) */
     int     lose_all;      /* > 0: holding back, every Nth of our LTs is lost (mnppeer's
                               rx_lose_every), at any rate */
+    int     lose_above;    /* > 0: holding back, every Nth of our LTs is lost while its forward
+                              receiver is above 9600 (mnppeer's rx_lose_every): a line that carries
+                              9600 and not 12000 or 14400, as the bench's did for a Courier
+                              V.Everything ([REC] 2026-12-05..08) */
 } hstcall_cfg;
 
 /* back 450, start 450, rates 0x7C (codes 2..6), flags 0x01, level -12 */

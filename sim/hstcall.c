@@ -1156,6 +1156,13 @@ static void ln_done(hstcall_t *c, int code)
 static void ln_take(hstcall_t *c, int code)
 {
     int r = code & 0x0F, kind = code & 0xF0;
+    if (c->role == HC_ROLE_BACK && kind == 0x20 && r >= 2 && r <= 6 && !c->cfg.ignore_2r) {
+        /* (#51) the holder's own 0x2R: its training at R follows (our
+         * LNA goes; nothing waits for it) */
+        hc_frx_set_code(&c->frx, r);
+        c->fwd_code = r;
+        return;
+    }
     if (c->role != HC_ROLE_FWD || r < 2 || r > 6) return;
     if (c->lns_ignored < c->cfg.ignore_ln) { c->lns_ignored++; return; }
     if (kind == 0x20 && c->cfg.ignore_2r) return;
@@ -1184,6 +1191,8 @@ static void every_ms(hstcall_t *c)
     if (c->phase == HC_TONE) return;
     if (c->cfg.lose_all > 0)              /* (#51) our LTs lost */
         m->cfg.rx_lose_every = c->role == HC_ROLE_BACK ? c->cfg.lose_all : 0;
+    if (c->cfg.lose_above > 0)            /* (#51) our LTs lost above 9600 */
+        m->cfg.rx_lose_every = c->role == HC_ROLE_BACK && c->frx.d.code > 4 ? c->cfg.lose_above : 0;
     if (c->phase == HC_XWAIT) {
         /* its back channel: on its timer, or on hearing our AB */
         if ((c->cfg.xid_gap_ms >= 0 && c->ms >= c->cfg.xid_gap_ms)

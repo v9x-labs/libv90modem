@@ -112,6 +112,9 @@ typedef struct {
     int      trained;         /* our first training has gone out */
     int      role, tx_bps, rx_bps, fwd_code;   /* the endpoint recomputes T401 (mnp_set_rates) when they change */
     int      ln_req;          /* attention the pump wants sent (0x1R/0x2R/0x3R), 0 = none; endpoint clears it */
+    int      ln_own;          /* (0.9.0, #51) holding forward, ln_req is our own 0x2R as holder: the
+                                 endpoint hands it back as rate_order once its LN is out, and is
+                                 done with it at the epoch; the endpoint clears it */
     int      ln_acted;        /* holding back: the pump saw the holder's training for the 0x2R/0x3R it
                                  asked (ln_req), outstanding: the far end has it; the endpoint clears
                                  it at every LN it sends (mnp.h, the supersede) */
