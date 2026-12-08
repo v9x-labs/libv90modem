@@ -1,0 +1,155 @@
+/* v90d/vfc - V.FC's caller at 14400 bit/s (spec 10; 2-7 for what it shares
+ * with the answerer): from the answerer's tone to data mode both ways.
+ *
+ *   VFCC_WATCH the answer tone: its onset to the sample, and the "ROCK" ID
+ *              under it (spec 2: the PN at 2000 Hz, the tone cancelled,
+ *              GPA-descrambled ones, then the octets 52 4F 43 4B). Silent
+ *   VFCC_800   with the ID heard: our 800 Hz from the onset + 11,540
+ *              samples, to the sample (spec 10 row 2: the hard rule; at
+ *              1.4481 s the answerer's records go non-zero and the call
+ *              fails), 300 ms
+ *   VFCC_S800  16 ms of silence, the 4-tone marker (96 ms), the probe until
+ *              17 samples before our channel, which starts about 26 ms
+ *              after the answerer's alternation is heard (row 3b); the
+ *              1025 Hz channel: alternation, the pre-frame message, C0 until
+ *              the answerer's A0 is heard, C1 at A0 + 92 ms (on a C0
+ *              boundary), C1-C3 x 4, C4 until two of its A6 are heard, then
+ *              a header and 6 bits more (rows 3-5); its A frames decoded for
+ *              the log
+ *   VFCC_QUIET silent: the answerer's training 1 (GPA, known symbol by
+ *              symbol) trains our receiver
+ *   VFCC_T1    our training 1 (GPC) from its ones -> zeros switch heard +
+ *              25 ms: ones, then zeros until its sequence 2's S is heard +
+ *              25.5 ms (rows 6-7); our echo learned on our ones
+ *   VFCC_SEQ2  our sequence 2 (row 8): 34 ones, the message, ones until the
+ *              answerer's R is heard + 10.6 ms, 01010101, R x 8, E x 4
+ *              (row 9). Its sequence 2 read meanwhile: the message, whose
+ *              six records must be zero (spec 12.7: else the call is
+ *              refused as unsupported), its R (14400 in it), its E
+ *   VFCC_DATA  14400 bit/s both ways (row 10): ours from the symbol after
+ *              our E, its from the symbol after its E
+ *
+ * Integer only, no allocation. One sample in, one out. */
+#ifndef V90D_VFC_CALL_H
+#define V90D_VFC_CALL_H
+#include <stdint.h>
+#include "vfc.h"
+#include "vfc_s800.h"
+#include "../modem/tonedet.h"
+#include "../modem/ec.h"
+
+enum { VFCC_WATCH, VFCC_800, VFCC_S800, VFCC_QUIET, VFCC_T1, VFCC_SEQ2, VFCC_DATA,
+       VFCC_NONE,                       /* the answer tone without the ID: not V.FC */
+       VFCC_FAILED };
+enum { VFCC_OK = 0,
+       VFCC_ERR_NO_ALT,                 /* no answerer alternation 2 s into our probe */
+       VFCC_ERR_NO_A0,                  /* no A0 3 s into our channel (spec 9) */
+       VFCC_ERR_NO_S,                   /* no answerer training 1 2 s after our channel */
+       VFCC_ERR_NO_SEQ2,                /* no answerer sequence 2 over our zeros (0.96 s) */
+       VFCC_ERR_NO_SBAR,                /* its sequence 2's S heard but not its S-bar */
+       VFCC_ERR_RECORDS,                /* its message's records not zero: unsupported (spec 12.7) */
+       VFCC_ERR_NO_R,                   /* no R in its sequence 2 */
+       VFCC_ERR_RATE,                   /* its R does not offer 14400 */
+       VFCC_ERR_NO_E,                   /* its E not found */
+       VFCC_ERR_BAD_E,                  /* its E names a rate other than 14400 */
+       VFCC_ERR_LOST };                 /* data mode: its carrier gone for 1 s */
+
+/* our 800 Hz's first sample after the answer tone's onset (spec 10 row 2) */
+#define VFC_C_ONSET_TO_800 11540
+/* the caller's frames C0-C4 (spec 10 row 5): A0, A1, A3, A4, A6's bits */
+#define VFC_C8_FRAMES 5
+extern const uint32_t vfc_c8_fixed[VFC_C8_FRAMES];
+
+#define VFCC_RING 1024              /* the onset's search back (tonedet's 60 ms and more) */
+
+typedef struct {
+    uint8_t  state, err;
+    uint8_t  id_ok;                 /* the ID heard */
+    uint8_t  rx_stage;              /* RXS_* (vfc_call.c) */
+    int16_t  gain;                  /* our transmit level, Q12 of the spec's */
+    int32_t  n;                     /* samples since vfc_call_init: rx[n] in, tx[n] out */
+    int32_t  t;                     /* samples since our 800 Hz began */
+    /* the watch: 2100 Hz in 10 ms blocks, the onset searched back in the
+     * ring; the tone cancelled (two LMS weights at 2100 Hz) before the
+     * ID's receiver */
+    tonedet_t ans;
+    uint8_t  ans_off;               /* its blocks off in a row (2100 Hz gone: 3) */
+    int16_t  ring[VFCC_RING];
+    int32_t  onset;                 /* the tone's first sample (n); -1 none yet */
+    int32_t  lms_c, lms_s;          /* Q16 */
+    uint32_t lms_ph;
+    vfc_f8rx_t f8;                  /* the ID (2000 Hz, GPA), then the answerer's frames */
+    uint32_t id_ones;               /* the ID's descrambled ones in a row */
+    /* the 800-baud part, its events as t (-1 not yet) */
+    int32_t  mark_at;               /* its marker heard (the detector's first crossing) */
+    int32_t  alt_at;                /* its alternation heard (the detector's crossing) */
+    int32_t  ch_at;                 /* our channel's first sample */
+    int32_t  a0_at;                 /* the frame receiver's A0 (its end) */
+    int32_t  a6_at;                 /* the second A6 */
+    int32_t  quiet_at;              /* our channel's pulse tail has ended */
+    int32_t  alt_z[2][2];           /* 2000 and 2800 Hz, one pole, Q8 */
+    uint32_t alt_ph[2];
+    int64_t  alt_blk, alt_old[4], alt_ref;  /* the detector's block maxima: the last four, older */
+    uint16_t alt_n;
+    int32_t  ch_n, ch_k;            /* the channel: samples from symbol 0's centre, symbols made */
+    uint8_t  ch_done;               /* no more symbols */
+    uint8_t  ch_qs[8];              /* symbol k's j^q at [k & 7] (VFC_M8_OFF: none) */
+    uint32_t ch_ph;
+    v34_scr_t ch_scr;
+    uint32_t ch_bit;                /* data bits after the alternation */
+    int32_t  c0_end;                /* the bit after the current C0 copy */
+    uint8_t  ch_q, ch_frame, ch_copy, ch_last;
+    /* the frames: ours (copies begun), the answerer's as decoded (A6 too:
+     * the Courier's C4 x 10 ends before the A6 arrive) */
+    uint8_t  c_sent[VFC_C8_FRAMES];
+    uint32_t af[VFC_A8_FRAMES];
+    uint8_t  af_n[VFC_A8_FRAMES];
+    uint8_t  af_other, a6_n;
+    /* training 1, sequence 2 and data mode */
+    vfc_mod_t mod;
+    vfc_trn_t trn;
+    vfc_seq2_t seq2;
+    vfc_enc_t enc;
+    uint32_t sym;                   /* our symbols in this segment */
+    uint32_t zeros;
+    int32_t  due;                   /* this state's next event (t); -1 none */
+    int32_t  t1_at;                 /* our training 1's first sample (t) */
+    int64_t  e_acc, e_base;
+    uint16_t e_n, e_blocks;
+    uint8_t  e_run;
+    ec_t     ec;
+    int16_t  last_tx;
+    /* the receiver */
+    v34_params_t shell;
+    vfc_rx_t rx;
+    vfc_trn_t known;
+    vfc_tdem_t tdem;
+    int32_t  eq_cr[QRX_NTAP], eq_ci[QRX_NTAP], eq_freq;     /* training 1's equaliser */
+    int32_t  s2_heard;              /* its sequence 2's S (t); -1 not yet */
+    uint64_t win;                   /* its sequence 2's bits, the newest in bit 63 */
+    uint32_t nbits;
+    uint32_t hsr;                   /* the same bits, the newest in bit 0 (the message) */
+    uint8_t  msg_state, n_rec, rec_bits, rec_bad;
+    uint32_t rec[VFC_MSG_BLOCKS];   /* its records: tag << 20 | value, the first bit high */
+    uint32_t rec_acc;
+    uint16_t r_far, e_far;
+    uint16_t ones;                  /* its ones in a row after the message */
+    int32_t  rx_data_at;            /* the receiver's first data symbol; -1 not yet */
+    uint32_t known_bad;
+    v34_getbit_fn get;
+    v34_putbit_fn put;
+    void    *user;
+} vfc_call_t;
+
+/* from before the answer tone (its onset must be heard): gain_q12 4096
+ * sends the spec's levels */
+void    vfc_call_init(vfc_call_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn put, void *user);
+/* one sample: rx[n] in, tx[n] out. VFCC_WATCH and VFCC_NONE send nothing
+ * (0): V.8 has the line until VFCC_800 */
+int16_t vfc_call_tick(vfc_call_t *v, int16_t rx);
+/* 1 once the call is V.FC's: our 800 Hz is going out */
+static inline int vfc_call_on(const vfc_call_t *v) { return v->state != VFCC_WATCH && v->state != VFCC_NONE; }
+static inline int vfc_call_data(const vfc_call_t *v) { return v->state == VFCC_DATA && v->rx_data_at >= 0; }
+int     vfc_call_snr_db10(const vfc_call_t *v);
+
+#endif

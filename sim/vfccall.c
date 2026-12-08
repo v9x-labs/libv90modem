@@ -146,7 +146,7 @@ static int16_t ch_tx(vfccall_t *c)
     }
     lo = n - 30 <= 0 ? 0 : (n - 30 + 9) / 10;
     for (k = lo; k < c->ch_k && 10 * k <= n + 30; k++) {
-        const int16_t *g = vfccall_c8_g[n - 10 * k + 30];
+        const int16_t *g = vfc_c8_g[n - 10 * k + 30];
         switch (c->ch_q[k & 7]) {
         case 0: br += g[0]; bi += g[1]; break;
         case 1: br -= g[1]; bi += g[0]; break;

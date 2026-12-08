@@ -7,7 +7,6 @@
  * are kept out of the tree. */
 #include "test.h"
 #include "vfc_s800.h"
-#include "vfccall.h"
 
 #define N_ID   20608            /* 2.576 s: the ID and its tail, then ones */
 #define N_A8   13000
@@ -224,7 +223,7 @@ static int caller_channel(int16_t *x, int n, const uint32_t *c, int n0, double g
             int m = i - (10 * k + 30);
             double gr, gi, cr = (q[k] == 0) - (q[k] == 2), ci = (q[k] == 1) - (q[k] == 3);
             if (m < -30 || m > 30) continue;
-            gr = vfccall_c8_g[m + 30][0] / 2.0; gi = vfccall_c8_g[m + 30][1] / 2.0;
+            gr = vfc_c8_g[m + 30][0] / 2.0; gi = vfc_c8_g[m + 30][1] / 2.0;
             re += cr * gr - ci * gi; im += cr * gi + ci * gr;
         }
         x[i] = (int16_t)lrint(gain * (re * cos(w) - im * sin(w)) + x[i]);

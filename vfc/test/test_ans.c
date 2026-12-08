@@ -2,8 +2,9 @@
  * directions to data mode, against sim/vfccall (the test caller: its 800 Hz
  * under our answer tone and ID, its 1025 Hz channel with its frames C0-C4,
  * then its training 1, sequence 2 and data). Our start-up must decode its
- * frames and echo C0, C2, C3 and C4 in A0, A3, A4 and A6 (spec 4.2), as
- * the test caller decodes them; data both ways is checked bit for bit. */
+ * frames for the log and send the fixed A0-A6 whatever they are (spec 4.2),
+ * as the test caller decodes them; data both ways is checked bit for bit.
+ * (test_call runs the library's own caller, vfc_call, against it.) */
 #include "test.h"
 #include "vfc_ans.h"
 #include "v32line.h"

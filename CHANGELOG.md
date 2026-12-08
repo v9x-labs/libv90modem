@@ -44,6 +44,15 @@ against a real V.FC caller. From our own spec of the USR Courier's V.FC
 - `answer_t`'s union gains `vfc_ans_t` (6136 octets on x86-64), smaller
   than its largest member: `answer_t` and `v90m_mem_size()` do not change
   (measured: 106456 and 107208).
+- The calling side's engine, `vfc/vfc_call` (spec 10): the answer tone's
+  onset and ID, our 800 Hz 11,540 samples after the onset to the sample,
+  marker, probe, our 1025 Hz channel with C0-C4, then the trainings,
+  sequence 2 (the answerer's records must be zero) and data. Against our
+  answerer in simulation (`vfc/test/test_call`, 0 bits wrong both ways),
+  and replayed on five recorded calls of v90d calling a Courier (vfc-c12,
+  `make -C vfc replay`: what it sends against what v90d sent, 36 to 40
+  dB a piece). `sim/vfccall_tabs.c` is gone: the test caller uses the
+  library's pulse table (`vfc_c8_g`, the same values).
 
 HST transmits 6 dB under the configured level by default (half its RMS):
 both channels, every HST signal; not the V.22bis start-up of the XID path

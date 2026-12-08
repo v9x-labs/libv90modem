@@ -1,8 +1,8 @@
-/* v90d/vfc - V.FC's 800-baud start-up, the answerer's side (vfc_impl_spec.md
- * 2-4): the ID under our answer tone, the start-up after it (silence,
+/* v90d/vfc - V.FC's 800-baud start-up (vfc_impl_spec.md 2-4, 10): the
+ * answerer's ID under its answer tone, its start-up after it (silence,
  * marker, probe, the 2400 Hz channel with its message, idle and the frames
- * A0-A6), and a receiver for the caller's 40-bit frames on its 1025 Hz
- * channel (C0-C4).
+ * A0-A6), a receiver for either side's 40-bit frames, and the caller's
+ * tables (its 800 Hz, marker, probe and 1025 Hz pulse: vfc_call.c).
  *
  * Every signal is synthesised from the spec's rules (verified live in
  * vfc_p10: CONNECT 14400/VFC); the pulse shapes are the spec's fitted ones
@@ -120,5 +120,12 @@ extern const int16_t vfc_a8_pb[61][2];
 extern const int16_t vfc_a8_marker[20];
 extern const int16_t vfc_a8_probe[160];
 extern const int16_t vfc_f8_lp[VFC_F8_TAPS];
+/* the caller's (spec 10 rows 2-4): the 1025 Hz channel's pulse at baseband
+ * (the carrier applied per sample), m = -30..30; one period each of the
+ * 800 Hz, the marker and the probe */
+extern const int16_t vfc_c8_g[61][2];
+extern const int16_t vfc_c8_tone[10];
+extern const int16_t vfc_c8_marker[320];
+extern const int16_t vfc_c8_probe[320];
 
 #endif

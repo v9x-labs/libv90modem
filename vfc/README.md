@@ -1,6 +1,6 @@
 # vfc: V.FC (Rockwell V.Fast Class) at 14400 bit/s
 
-V.FC's 3429-baud modem, answering side, issue #43. Written from our own spec,
+V.FC's 3429-baud modem, both sides, issue #43. Written from our own spec,
 `vfc_impl_spec.md` in the modem-research notes ("V.FC implementation spec for
 libv90modem", vfc-id, 2026-12-08), and its test vectors; cited in the code as
 "spec n.n". V.34's shell mapper (`../v34/v34_shell.c`) and V.34's receiver
@@ -45,6 +45,10 @@ Integer only, no allocation, no globals.
                      training 1, the caller's, sequence 2 with R and E both
                      ways, data mode both ways; our near-echo canceller
                      (modem/ec) and the caller's carrier lost in data mode
+    vfc_call.h/.c    the caller (spec 10): the answer tone's onset and its
+                     ID, our 800 Hz 11,540 samples after the onset, marker,
+                     probe, the 1025 Hz channel with C0-C4, training 1,
+                     sequence 2, data mode both ways
     test/            test_code (parts A and B of the vectors, vfc_p9's 6840
                      points bit for bit), test_mod (vfc_p9's waveform),
                      test_trn (part C, both roles; training 1's waveform),
@@ -52,9 +56,11 @@ Integer only, no allocation, no globals.
                      receiver of the caller's frames),
                      test_rx (the decoder on vfc_p9's and vfc_p7's points,
                      and the whole receiver over sim/v32line), test_ans
-                     (vfc_ans in whole calls against sim/vfccall), and
+                     (vfc_ans in whole calls against sim/vfccall), test_call
+                     (vfc_call in whole calls against vfc_ans), and
                      test_replay (`make replay`: vfc_ans on the three recorded
-                     Courier calls, not part of `make test`; with
+                     Courier calls, vfc_call on the five c12 calls, not part
+                     of `make test`; with
                      `VFC_REF`, the ID and the start-up against the spec's
                      reference waveforms); bench_vfc
                      (`make cost`)
@@ -90,7 +96,41 @@ and `test/api/test_vfc_api.c`.
 | the same against what the bench sent live in vfc_p10 (CONNECT 14400/VFC) | test_replay: the capture's sent mu-law, sample by sample; the ID with the 2100 Hz tone fitted out of both in 10 ms blocks; the start-up placed by its marker, n_idle searched (242) | ID 26.2 dB at gain 1.001 from the tone's first sample; start-up 37.8 dB at gain 0.999: the mu-law limit |
 | the caller's frames C0-C4 | test_s800: a 1025 Hz channel from the spec's rules, clean, with our own echo at its level plus noise, and with the 3429-off frames; test_replay: p8, p9, p10 | every frame, every copy |
 | the answerer on real Courier calls | test_replay: vfc-p8-call1, vfc-p9-call1 and vfc-p10-call1 (bench captures, 2026-12-08), the 800 Hz found, its C frames decoded, training, sequence 2, the Courier's R FFC5 and E 004A, then its data | C0-C4 x7, x4, x4, x4, x10 each; 576, 575 and 578 ODP characters (the Courier's PPP); a second before each call's end 18868, 12357 and 12410 frames, 0 shell errors, 0 trellis violations, 21.8, 23.0 and 21.9 dB |
+| the caller, whole calls | test_call: vfc_call against vfc_ans over sim/v32line, the same three lines (our hybrid 12 dB down); an answer tone without the ID | the 800 Hz 11,540 samples after the onset found (within a sample of the tone's first heard); records zero; 60000 bits each way, 0 wrong; no ID: VFCC_NONE, nothing sent |
+| the caller on real calls | test_replay: vfc-c12-1..5 (v90d calling the Courier, 5 of 5 CONNECT 14400/VFC): the heard side through vfc_call, what it sends against what v90d sent | onset at the bench's sample, 800 Hz +11540; A0-A6 x4 (A6 x1), the Courier's six records zero, R FFC5, E 004A, data reached; 800 Hz, marker, probe, channel, training 1, sequence 2 to its 01010101: 36.2-39.6 dB each |
 | through answer.c and the API | test_answer_vfc, api test_vfc_api: 800 Hz under ANSam (and plain ANS), data both ways, the caller gone (`ANS_END_LOST` after 1.04 s); other callers with the option on | 0 bits wrong; V.8 + V.32bis, AA + V.32bis, V.22bis unchanged |
+
+## The caller (vfc_call)
+
+States, as `vfc_call.h` lists them: `VFCC_WATCH` (a 2100 Hz tone held, its
+onset is found back in a ring of the last 1024 samples, the first above an
+eighth of its peak after 8 quiet ones; the ring replayed into the ID
+receiver, 2000 Hz GPA under the tone after a 2100 Hz canceller; "ROCK"
+after 32 ones is the ID), then 11,540 samples after the onset, to the
+sample (spec 10 row 2): `VFCC_800` with the ID, `VFCC_NONE` without (we
+send nothing). `VFCC_S800`: our 800 Hz, 16 ms silence, marker, probe, then
+the 1025 Hz channel (pulse 800c, GPC, register 0x555555): 85 alternation
+symbols, the 203-bit message, C0 until A0 is heard plus 290 samples, C1-C3
+x4, C4 x10 and a header and 6 bits, as v90d sent in c12 (the spec's "until
+two A6" did not hold there: C4 ended before the first A6). The channel
+starts 135 samples after the answerer's alternation crosses its detector
+(2000 + 2800 Hz, armed 50 ms into the marker), 201-228 samples after its
+first heard sample as in c12. `VFCC_QUIET`, `VFCC_T1` (ours from the
+answerer's switch heard + 10 symbols, its known zeros trained on),
+`VFCC_SEQ2` (our zeros cut 195 samples after its sequence 2's S; its six
+records must be zero, else `VFCC_ERR_RECORDS`; our 01010101 timed from its
+own) and `VFCC_DATA`.
+
+**Timings against c12.** The Courier's training S runs some 48 symbols
+over 420, so spec 10 row 6's "S heard + 2.5414 s" lands at its switch + 12
+ms, where c12 sent it; our training 1 does that. Our A frames are logged:
+the Courier's A2 differed in each c12 call (none spec 4.2's), the rest were
+4.2's. Before our 01010101 c12 sent 404-410 ones; ours match c12-1 and
+c12-2 sample for sample there; in c12-3..5 ours and v90d's part within a
+few symbols of the 01010101, whatever our count (not yet explained).
+
+**Limits.** As the answerer's. The caller has no bench call yet: replayed
+c12 only.
 
 ## CPU
 

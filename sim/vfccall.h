@@ -3,7 +3,7 @@
  *
  *   its 800 Hz for 302 ms at the answer tone's onset + 1.4425 s (spec 10
  *   row 2); 575 ms after it, its 1025 Hz channel (the answerer's
- *   modulator with the caller's pulse, vfccall_tabs.c; GPC): 85 symbols of
+ *   modulator with the caller's pulse, vfc_c8_g; GPC): 85 symbols of
  *   alternation, 203 ones (where a real caller sends a message), then
  *   frames: C0 until our A0 is heard and 65 ms more, C1, C2, C3 x 4, C4
  *   until two copies of our echo of it are heard, then silence (spec 10
@@ -61,8 +61,6 @@ typedef struct {
     void      *user;
 } vfccall_t;
 
-/* its 1025 Hz channel's pulse at baseband, m = -30..30, Q1 (vfccall_tabs.c) */
-extern const int16_t vfccall_c8_g[61][2];
 
 /* get: its data to send; put: ours as decoded (user for both) */
 void    vfccall_init(vfccall_t *c, v34_getbit_fn get, v34_putbit_fn put, void *user);
