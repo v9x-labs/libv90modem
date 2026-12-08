@@ -49,11 +49,19 @@ static int may_raise(const v34dx_t *p) { return (p->up_flags & DX_UP_LAST) || gr
  * it: an up-step of the far end's), and trouble that outlasted a resync of
  * ours (DX_RS_ENTRY), the line's. Unmeasured, in noise that stays, the far
  * end's B1 came at a rate our receiver could not decode, and a retrain
- * followed */
+ * followed. Measured too once the search has found the echo stayed with
+ * no echo loud enough to be the error at any verdict (find_stayed without
+ * find_loud): the error is not one it looks at, so the rules measure as
+ * without it. Left out there, a bearer that slips at a steady rate (impair
+ * drift+100, where no echo is ever loud enough) had the far end's resync
+ * renegotiations unmeasured and unrestored where the rules alone measure
+ * and restore, and its call went another way (the 900 s soak: up, but
+ * flapping at 31200; #59) */
 static int search_unmeasured(const v34dx_t *p)
 {
     const v34srch_t *s = p->cfg.srch;
-    return s && s->find.on && s->find_trouble && !(p->up_flags2 & DX_RS_ENTRY);
+    return s && s->find.on && s->find_trouble && !(p->up_flags2 & DX_RS_ENTRY)
+        && (s->find_moved || !s->find_stayed || s->find_loud);
 }
 
 /* A rate renegotiation's MP: our receive ceiling no higher than what our
@@ -429,7 +437,7 @@ static void alarm_rule(v34dx_t *p, int32_t inrow)
 
 static void search_stop(v34srch_t *s)
 {
-    s->find.on = s->find_wait = s->find_2nd = s->find_moved = s->find_settle = s->find_tries = s->find_rn = s->find_stayed = 0;
+    s->find.on = s->find_wait = s->find_2nd = s->find_moved = s->find_settle = s->find_tries = s->find_rn = s->find_stayed = s->find_loud = 0;
 }
 
 /* of an error this much of the signal, in the units of pw_res */
@@ -716,7 +724,7 @@ static void find_tick(v34dx_t *p)
     if (s->find_moved && !p->in_reneg && s->ph_n == -PH_OFF && p->up.q_bad == 0) {
         if (++s->find_good >= FIND_GOOD) { search_stop(s); sane_start(p); return; }       /* the data is good again */
     } else s->find_good = 0;
-    if (this_one) v = ecfind_verdict(&s->find, s->gap_len && clk_diff(p->now, s->gap_t) < GAP_FOR ? s->gap_len : 0, &d);
+    if (this_one) { v = ecfind_verdict(&s->find, s->gap_len && clk_diff(p->now, s->gap_t) < GAP_FOR ? s->gap_len : 0, &d); s->find_loud = 1; }
     if (v != ECF_STAYED) s->find_stayed = 0;
     if (v == ECF_MOVED && !late && find_move(p, d, b1 ? SUPR_ECHO_B1_RESUME : SUPR_ECHO_MOVED) == 0) return;
     if (late || (v != ECF_STAYED && n >= FIND_MAX)) { find_gives_up(p); return; }

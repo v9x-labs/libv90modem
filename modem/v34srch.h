@@ -50,7 +50,10 @@ typedef struct v34srch {
     int32_t      find_stayed;       /* its verdict so far: the echo stayed, on every canceller
                                        that matters (nothing to move: an alarm, or an
                                        undecodable B1, need not wait for it) */
-    int32_t      inrow;             /* the alarm's bad symbols in a row (the rules' resync) */
+    int32_t      find_loud;         /* at one of its verdicts, an echo loud enough to be the
+                                       error (find_tick's this_one): with find_stayed, it
+                                       stayed; without, the error is none of an echo's */
+    int32_t      inrow;            /* the alarm's bad symbols in a row (the rules' resync) */
     int32_t      coast;             /* the receiver coasts (v34up_data_coast) */
     int32_t      resume;            /* put the receiver back after the next symbol */
     int32_t      b1_bad;            /* B1 of this start of data was undecodable */
