@@ -274,16 +274,18 @@ check-headers:
 # (FIXED_CC, the armv5 soft-float one): every library object compiled alone,
 # its undefined symbols against an allowlist (tools/check-fixed.sh): no
 # soft-float helper, no libm, malloc and free only in api/v90modem.o
+# (-fno-stack-protector -U_FORTIFY_SOURCE: distro cross compilers turn both on by default, the box's
+# uclibc one does not, and their __stack_chk_* and __*_chk symbols are not what this checks)
 FIXED_CC  ?= $(firstword $(wildcard $(CURDIR)/../toolchains/armv5-eabi--uclibc--*/bin/arm-linux-gcc))
 FIXED_NM   = $(patsubst %gcc,%nm,$(FIXED_CC))
 FIXED_OBJ := $(patsubst %.c,$(BUILD)/fixed/%.o,$(LIB_SRC))
 $(BUILD)/fixed/%.o: %.c $(LIB_HDR)
 	@mkdir -p $(dir $@)
-	$(FIXED_CC) $(CFLAGS) $(CPPFLAGS_ALL) $(INC) -c -o $@ $<
+	$(FIXED_CC) $(CFLAGS) -fno-stack-protector -U_FORTIFY_SOURCE $(CPPFLAGS_ALL) $(INC) -c -o $@ $<
 .PHONY: check-fixed fixed-objs
 fixed-objs: $(FIXED_OBJ)
 check-fixed:
-	@if [ -z "$(FIXED_CC)" ] || [ ! -x "$(FIXED_CC)" ]; then echo "check-fixed: no armv5 compiler (FIXED_CC=$(FIXED_CC))"; exit 1; fi
+	@if [ -z "$(FIXED_CC)" ] || ! command -v "$(FIXED_CC)" >/dev/null 2>&1; then echo "check-fixed: no armv5 compiler (FIXED_CC=$(FIXED_CC))"; exit 1; fi
 	@$(MAKE) -s $(if $(findstring jobserver,$(MAKEFLAGS)),,-j16) fixed-objs
 	@tools/check-fixed.sh $(FIXED_NM) $(BUILD)/fixed $(FIXED_OBJ)
 $(SHARED): $(PIC_OBJ)
