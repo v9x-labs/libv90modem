@@ -1054,6 +1054,27 @@ As responder (we answer), from Annex A.7.1 (PS §3.1):
 - 3 failed retrains within 10 s at the lowest agreed rate end the call
   `V90M_END_RETRAIN_FAILED` (spec "end codes"). [OURS]
 
+## Level
+
+- A USR Courier V.Everything on the bench (685bd63, our answerer on the
+  HT802, light load: a ping every 2 to 3 s), by our transmit level (v90d
+  `tx_level`: rms 15770 x 10^(dBm0/20)) [REC] 2026-12-08:
+
+  | Our level | Result |
+  |---|---|
+  | -6 dBm0 | failed: the Courier took none of our blocks, 47 retrains |
+  | -12 dBm0 (the port's default then) | 25 to 35 % of its blocks resent; our LTs lost mostly while it sent on its back channel (50 to 90 % of those, 0 to 5 % of the rest); one call of four never got PPP up |
+  | -18 dBm0 | clean: our I frames 137 (5 again) and 147 (1 again), its BLER 5, round trip 2.8 to 3.0 s, PPP up first time |
+  | -24 dBm0 | worse again: 17 of 163 of ours again, 143 of its 411 resent |
+
+  Recordings `hst-685bd63-{tx6-call1,tx18-call1,tx18-call2,tx24-call1}`.
+- Ours from 0.9.0: every HST signal (both channels: trainings, marks,
+  data, cleardown) 6 dB under the configured level, half its RMS
+  (`ans_hst.c` `hst_level`); `V90M_OPT_HST_FULL_LEVEL` keeps it at the
+  configured level. The V.22bis start-up of the XID path, before the
+  switch, and every other modulation are unchanged (`test_answer_hst_xid`
+  `xid_level`). [OURS]
+
 ## Cleardown
 
 - The LD layout is the Courier's, `04 02 01 01 reason` (standard) or `02

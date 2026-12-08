@@ -206,6 +206,9 @@ typedef enum {
  * size): HST, our forward channel up to 14400 (V90M_OPT_HST_FWD_FULL);
  * without it, HST_FWD_MAX_CODE (hst.h) */
 #define ANS_OPT_HST_FWD_FULL 0x02u
+/* ... and HST at the configured level (V90M_OPT_HST_FULL_LEVEL); without
+ * it, every HST signal of ours 6 dB under it (ans_hst.c hst_level) */
+#define ANS_OPT_HST_FULL_LEVEL 0x04u
 /* with ANS_MODE_HST and ANS_MODE_HST_LINKED: HST started through the V.42
  * XID on a V.22bis call (V90M_OPT_HST_XID; ans_hst.c ans_start_hst_xid) */
 #define ANS_MODE_HST_XID 0x10000000u

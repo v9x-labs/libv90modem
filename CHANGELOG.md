@@ -10,6 +10,17 @@ this library's own answering modem, never against a real modem or server.
 
 ## Unreleased (0.9.0)
 
+HST transmits 6 dB under the configured level by default (half its RMS):
+both channels, every HST signal; not the V.22bis start-up of the XID path
+before the switch, and no other modulation. `V90M_OPT_HST_FULL_LEVEL`
+(new, 0x2000) keeps the configured level. The bench against a Courier
+V.Everything on 685bd63, by level: -6 dBm0 failed (it took none of our
+blocks); -12 dBm0 (the port's default) 25 to 35 % resent, one call of four
+with no PPP; -18 dBm0 clean (1 to 3 % of ours again, PPP first time,
+round trip 2.8 to 3.0 s); -24 dBm0 worse again (10 %). Table in
+hst-facts `Level`. Test: test_answer_hst_xid `xid_level` (V.22bis at the
+same RMS with and without the option, HST at half of it without).
+
 The Courier on 7f5e84c (four light calls, ping every 2 to 3 s): 37 to 49
 reversals in 2 min, round trips of 3.8 to 16 s. Each 70-octet ping reply
 passed our 64-octet backlog, so we asked for the forward channel for each,

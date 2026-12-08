@@ -6,8 +6,12 @@ xid_rates: after it RATES tx 12000, then 14400; 0 more; DATA_STOPPED after 0; 16
   data never stopped by them: pass
   16 KiB to the caller, 512 octets from it, intact: pass
   no retrain, no renegotiation, no end: pass
+xid_level: our RMS, V.22bis 2986 and 2986, HST 3029 and 1513 (option on, off): HST ratio 0.500; 16384 octets to the caller, 0 wrong
+  V.22bis at the same RMS either way: pass
+  HST at half the RMS without the option (6 dB under), within 3 %: pass
+  16 KiB to the caller at the lower level, intact: pass
 xid_reversal: reversals 1; 1024 octets to the caller, 2048 from it, 0 wrong
   one reversal, the data intact: pass
 xid_back300: RATES 9600/300; 4096 octets to the caller, 256 from it, 0 wrong
   RATES rx 300, the data intact: pass
-test_answer_hst_xid: 30 checks, 0 failures
+test_answer_hst_xid: 49 checks, 0 failures

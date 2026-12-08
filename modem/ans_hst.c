@@ -167,6 +167,13 @@ static int best_code(unsigned rates)
 }
 
 /* our forward channel's ceiling, a code (V90M_OPT_HST_FWD_FULL) */
+/* our HST level: 6 dB under the configured one (half its RMS) unless
+ * ANS_OPT_HST_FULL_LEVEL (V90M_OPT_HST_FULL_LEVEL: hst-facts `Level`) */
+static int hst_level(const answer_t *a)
+{
+    return (a->cfg.v8_opts & ANS_OPT_HST_FULL_LEVEL) ? a->cfg.level : a->cfg.level / 2;
+}
+
 static uint8_t fwd_cap(const answer_t *a)
 {
     return (uint8_t)((a->cfg.v8_opts & ANS_OPT_HST_FWD_FULL) ? 6 : HST_FWD_MAX_CODE);
@@ -251,7 +258,7 @@ void ans_start_hst(answer_t *a, int det)
     h->link.fwd_code = h->code;
     h->link.tx_bps = 2400 * h->code;
     h->link.rx_bps = lane_bps(h->lane);
-    hst_ftx_init(&h->ftx, a->cfg.level, fwd_getbit, a);
+    hst_ftx_init(&h->ftx, hst_level(a), fwd_getbit, a);
     hst_ftx_train(&h->ftx, h->code, 1);
     ans_enter(a, ANS_HST); a->t = 0;
 }
@@ -686,7 +693,7 @@ static void to_back(answer_t *a, int took)
     h->code = took ? h->frx.code : h->link.rev_code;
     h->far_code = h->code;
     h->tw = 0;
-    hst_btx_init(&h->btx, back_bps(h), a->cfg.level, back_getbit, a);
+    hst_btx_init(&h->btx, back_bps(h), hst_level(a), back_getbit, a);
     /* our back channel once the far end's training is heard (reversal()'s
      * HST_REV_LISTEN): a Courier that missed our LNA takes the forward
      * channel when the line from us goes quiet, never while our back
@@ -929,7 +936,7 @@ static int16_t tick_xid(answer_t *a, int16_t rx)
     case HST_XS_GAP:
         if (++h->xt < MS(HST_XID_GAP_MS)) return 0;
         /* our first AB symbol begins with this sample */
-        hst_ftx_init(&h->ftx, a->cfg.level, fwd_getbit, a);
+        hst_ftx_init(&h->ftx, hst_level(a), fwd_getbit, a);
         hst_ftx_train_courier(&h->ftx, HST_XID_OPEN_CODE);
         hst_det_init(&h->det);
         h->ones = 0; h->quiet = 0;

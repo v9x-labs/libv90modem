@@ -1,4 +1,4 @@
-xid_no_cm: the HST wait 650 ms, then V.22bis; RATES and DATA_MOVING at 10136 ms: HST 12 at 9600/450; 2048 octets to the caller, 256 from it, 0 wrong
+xid_no_cm: the HST wait 650 ms, then V.22bis; RATES and DATA_MOVING at 9969 ms: HST 12 at 9600/450; 2048 octets to the caller, 256 from it, 0 wrong
   the HST wait ran out (at least HST_W_MS), then V.22bis: pass
   then the XID path to HST data, intact: pass
 v32bis_xid: modulation 6 at 14400; the caller read a set 0, its V.42 state 6; LAPM 1

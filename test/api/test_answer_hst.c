@@ -2258,6 +2258,7 @@ static void fallback(void)
     int k;
     hc_defaults(&hc);
     hc.rev_backlog = 64; hc.rates = (uint8_t)rates_mask(5); hc.no_lna_rate = 1;   /* a Courier: no LNA for a 0x2R/0x3R, V(RA) kept, each repeat carried out ([REC]) */
+    oc.opts |= V90M_OPT_HST_FULL_LEVEL;   /* the seed below was picked at the configured level (an edge case) */
     printf("fallback: holding back at 12000, the line at 15 dB SNR: down to 7200, and staying there\n");
     /* seed 2212: the 15 dB line sits at the 7200 / 4800 edge, and the outcome
      * turns on the noise. 2210 passed with the holder's 20 ms; with
@@ -2820,6 +2821,7 @@ static void levels(void)
             hc_defaults(&hc);
             hc.rev_backlog = 64; hc.level_dbm0 = lv[i];
             oc.level = (int)lrint(v32line_rms(lv[i]));
+            oc.opts |= V90M_OPT_HST_FULL_LEVEL;   /* lv[i] the level on the line, not 6 dB under */
             our_init(&O, &oc);
             memset(&c, 0, sizeof c);
             c.mulaw = 1; c.loss_db = 0; c.delay = 200; c.taps = loop4; c.ntaps = 4;

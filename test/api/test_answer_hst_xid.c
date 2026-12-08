@@ -20,6 +20,8 @@
  *   xid_reversal  the caller asks for the forward channel (backlog 64, 2 KiB
  *                 written): one reversal, the data intact
  *   xid_back300   flags 0x09: RATES rx 300, the data intact
+ *   xid_level     xid_rates' call with and without V90M_OPT_HST_FULL_LEVEL:
+ *                 V.22bis at the same RMS, HST at half of it without
  * Part 2:
  *   xid_sabme     the caller answers our set with SABME: V.22bis to the
  *                 end, LAPM, no compression, via none, 4 KiB each way
@@ -140,7 +142,7 @@ static void our_event(void *u, v90m_event ev)
     }
 }
 
-typedef struct { unsigned mods; int link, max_down; } our_cfg;
+typedef struct { unsigned mods; int link, max_down; unsigned opts; } our_cfg;
 static void our_init(our_t *o, const our_cfg *c)
 {
     v90m_cfg mc; int err;
@@ -155,7 +157,7 @@ static void our_init(our_t *o, const our_cfg *c)
     CHECK(o->ec != NULL);
     v90m_cfg_default(&mc);
     mc.role = V90M_ROLE_ANSWER; mc.modulations = c->mods; mc.max_down_bps = c->max_down;
-    mc.options = V90M_OPT_HST_FWD_FULL;   /* our forward channel up to 14400, as the cases were written for */
+    mc.options = V90M_OPT_HST_FWD_FULL | c->opts;   /* our forward channel up to 14400, as the cases were written for */
     mc.getbit = our_get; mc.putbit = our_put; mc.on_event = our_event; mc.user = o;
     o->m = v90m_create(&mc, &err);
     CHECK(o->m != NULL);
@@ -256,6 +258,8 @@ static void cal_ms(cal_t *c)
 static int16_t txq[TXQ];
 static long nsamp, proc_err;
 static uint32_t txhash;
+/* our output's power by what we send: V.22bis, HST (xid_level) */
+static double pw_v22, pw_hst; static long n_v22, n_hst;
 static void block(int b, int d)
 {
     static int16_t rx[4000], tx[4000];
@@ -268,6 +272,12 @@ static void block(int b, int d)
     }
     if (v90m_process_linear(O.m, rx, tx, (size_t)b) != V90M_OK) proc_err++;
     for (i = 0; i < b; i++) { txq[(nsamp + i) & (TXQ - 1)] = tx[i]; txhash = fnv(txhash, &tx[i], sizeof tx[i]); }
+    {   /* V.22bis in data: its DATA_MOVING come, no DATA_STOPPED yet (the switch's) */
+        int k, mv = 0, st = 0;
+        for (k = 0; k < O.nev; k++) { mv |= O.ev[k] == V90M_EV_DATA_MOVING; st |= O.ev[k] == V90M_EV_DATA_STOPPED; }
+        if (ans() && ans()->modulation == ANS_MOD_V22BIS && mv && !st) { for (i = 0; i < b; i++) pw_v22 += (double)tx[i] * tx[i]; n_v22 += b; }
+    }
+    if (ans() && ans()->modulation == ANS_MOD_HST && ans()->connected) { for (i = 0; i < b; i++) pw_hst += (double)tx[i] * tx[i]; n_hst += b; }
     nsamp += b;
     now_ms = nsamp / 8;
 }
@@ -381,6 +391,33 @@ static void xid_rates(void)
     v90m_get_stats(O.m, &sx);
     v90m_get_state(O.m, &st);
     bound("no retrain, no renegotiation, no end", sx.retrains == 0 && sx.renegotiations == 0 && st.end == V90M_END_NONE);
+}
+
+/* xid_level (the bench, 685bd63 at -6, -12, -18, -24 dBm0, [REC]
+ * 2026-12-08): the same call with and without V90M_OPT_HST_FULL_LEVEL.
+ * V.22bis, before the switch, at the configured level both times; every
+ * HST sample of ours (both channels) at half its RMS without the option */
+static double xid_level_run(unsigned opts, double *v22)
+{
+    hstxid_cfg xc;
+    our_cfg oc = xid_ours();
+    oc.opts = opts;
+    hstxid_defaults(&xc);
+    pw_v22 = pw_hst = 0; n_v22 = n_hst = 0;
+    xid_call(&xc, &oc, 512, 16384, 31u, 60000);
+    *v22 = n_v22 ? sqrt(pw_v22 / n_v22) : 0;
+    return n_hst ? sqrt(pw_hst / n_hst) : 0;
+}
+static void xid_level(void)
+{
+    double v22_full, v22_def, hst_full, hst_def;
+    hst_full = xid_level_run(V90M_OPT_HST_FULL_LEVEL, &v22_full);
+    hst_def = xid_level_run(0, &v22_def);
+    printf("xid_level: our RMS, V.22bis %.0f and %.0f, HST %.0f and %.0f (option on, off): HST ratio %.3f; %ld octets to the caller, %ld wrong\n",
+           v22_full, v22_def, hst_full, hst_def, hst_full > 0 ? hst_def / hst_full : 0, C.r, C.bad + O.bad);
+    bound("V.22bis at the same RMS either way", v22_full > 0 && fabs(v22_def / v22_full - 1) < 0.01);
+    bound("HST at half the RMS without the option (6 dB under), within 3 %", hst_full > 0 && fabs(hst_def / hst_full - 0.5) < 0.015);
+    bound("16 KiB to the caller at the lower level, intact", C.r >= 16384 && C.bad == 0 && O.bad == 0);
 }
 
 static void xid_reversal(void)
@@ -682,6 +719,7 @@ int main(void)
     (void)v32_get; (void)v32_put; (void)ans; (void)info_is; (void)count_of; (void)index_of; (void)xid_call; (void)keep; (void)same_run;
 #if HSTX_PART == 0 || HSTX_PART == 1
     xid_rates();
+    xid_level();
     xid_reversal();
     xid_back300();
 #endif

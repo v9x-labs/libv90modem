@@ -444,6 +444,18 @@ typedef enum {
  * lost (docs/history/hst-facts.md, [REC] 2026-12-05..08). max_down_bps
  * still holds it lower. Calling: ignored. */
 #define V90M_OPT_HST_FWD_FULL   0x4000u
+/* Not a modulation (added in 0.9.0): an option bit, in .options only.
+ * Answering HST: every HST signal of ours (both channels: trainings,
+ * marks, data, cleardown) at tx_level, as before 0.9.0. Without it, from
+ * 0.9.0, at half that RMS (6 dB under); the V.22bis start-up of an HST
+ * reached through the V.42 XID (V90M_OPT_HST_XID) stays at tx_level, as do
+ * the answer tone and every other modulation. Why: a USR Courier
+ * V.Everything on the bench lost 25 to 35 % of our frames at -12 dBm0
+ * (tx_level 3961) and took none at -6 dBm0; at -18 dBm0 it lost 1 to 3 %
+ * and PPP came up first time; at -24 dBm0 10 % again
+ * (docs/history/hst-facts.md `Level`, [REC] 2026-12-08). Calling:
+ * ignored. */
+#define V90M_OPT_HST_FULL_LEVEL 0x2000u
 
 /* the modulation of a connection (v90m_state.modulation) */
 typedef enum {

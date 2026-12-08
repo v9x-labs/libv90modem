@@ -256,7 +256,7 @@ static void options_field(void)
     CHECK(ok);
     v90m_cfg_default(&c); c.options = V90M_MOD_V90;           /* a modulation is no option */
     err = 99; m = v90m_create(&c, &err); CHECK(m == NULL); CHECK_EQ_I(err, V90M_EINVAL); v90m_destroy(m);
-    v90m_cfg_default(&c); c.options = 0x2000u;                 /* no option at all (0x80000000 is one since 0.8.0 F19, 0x4000 since 0.9.0) */
+    v90m_cfg_default(&c); c.options = 0x1000u;                 /* no option at all (0x80000000 is one since 0.8.0 F19, 0x4000 and 0x2000 since 0.9.0) */
     err = 99; m = v90m_create(&c, &err); CHECK(m == NULL); CHECK_EQ_I(err, V90M_EINVAL); v90m_destroy(m);
     v90m_cfg_default(&c);
     CHECK_EQ_I(c.options, 0);
