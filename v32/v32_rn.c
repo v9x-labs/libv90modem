@@ -103,6 +103,11 @@ static unsigned rates_try(const v32_t *m)
 {
     unsigned a = m->cfg.rates;
     if (m->call && m->r1_word) a &= v32_word_rates(m->r1_word);
+    /* V.32terbo: a caller whose R2 had neither B13 nor B14 has neither
+     * (V.32bis sends them 0); a raise to one would only be held at 14400 by
+     * its R5, again at every hold-off. A terbo caller that left them out for
+     * its receiver's sake raises by its own policy (it knows our R1) */
+    if (!m->call && m->r2_rates && !(m->r2_rates & V32_RTERBO)) a &= ~V32_RTERBO;
     if (m->v32_only) a &= V32_R4800;
     return a | (m->rate >= 0 ? 1u << m->rate : 0u);
 }

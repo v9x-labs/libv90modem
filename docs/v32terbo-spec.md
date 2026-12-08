@@ -327,8 +327,16 @@ way.
   map folds the noise back onto a neighbour), so a threshold at mu-law's
   250 let a call at 26 dB run on with errors: `test_call`'s in-call
   fall-back caught it, and 210 renegotiates it down.
+- Raises. Rate renegotiation (V.32bis 8) carries B13 and B14 in R4, R5
+  and E like any other rate bit. A terbo answerer does not ask a caller
+  whose R2 had neither for a raise to one: a V.32bis caller sends them 0,
+  and every such raise would come back held at 14400 by its R5, again at
+  each hold-off. A terbo caller that left them out of R2 for its
+  receiver's sake still raises by its own policy, since it knows our R1.
 - Not decided from a capture, and the live calls should confirm: whether
-  the Courier picks its terbo rates as early or as late as this.
+  the Courier picks its terbo rates as early or as late as this, and
+  whether it renegotiates into and out of them as we do (no capture of
+  ours has one yet).
 
 Our test peer's double-precision receiver showed what the n10 note above
 guesses at (§6.3). With V.32bis's timing-loop gains, the band-edge

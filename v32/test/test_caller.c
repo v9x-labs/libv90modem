@@ -233,18 +233,24 @@ static int back(long ms)
 
 /* a call to data mode, the caller with c_rates; the policy kept out (no
  * renegotiation or retrain but those asked for) */
-static int reneg_call(const char *name, int delay, int impaired, unsigned c_rates)
+static int reneg_call_rates(const char *name, int delay, int impaired, unsigned c_rates, unsigned a_rates)
 {
     v32line_cfg lc;
     int ok;
     line_cfg(&lc, delay, impaired);
     no_policy = 1;
-    start(&lc, c_rates, V32_RALL);
+    start(&lc, c_rates, a_rates);
     no_policy = 0;
     ok = to_data(30000);
     printf("  %s: data at %d bit/s\n", name, C.bitrate);
     CHECK(ok);
     return ok;
+}
+
+/* the answerer with V.32bis's five */
+static int reneg_call(const char *name, int delay, int impaired, unsigned c_rates)
+{
+    return reneg_call_rates(name, delay, impaired, c_rates, V32_RALL);
 }
 
 /* one segment sequence of 8.1 (init) or 8.2: preamble 56 + 8 T, the rate
@@ -420,6 +426,51 @@ static void policy_line(void)
     CHECK_EQ_I(A.retrains, 0); CHECK_EQ_I(C.retrains, 0);
     CHECK_EQ_I(C.bitrate, 14400); CHECK_EQ_I(A.bitrate, 14400);
     data("back up", 14400);
+}
+
+
+/* V.32terbo and the policy. (a) Both ends have it, the call starts on a
+ * line the answerer takes 16800 on gets quieter: the policy raises it to 19200
+ * (past the first hold-off, 60 s of data, then 10 s of room). (b) Our terbo
+ * answerer, a V.32bis caller (R2 without B13 or B14), a quiet line: 19200
+ * would fit with 3 dB to spare, but a caller that sent neither bit has
+ * neither, and every raise would be a renegotiation its R5 holds at 14400,
+ * again at every hold-off; the answerer asks for none (the caller, knowing
+ * R1, still may) */
+static void policy_terbo(void)
+{
+    v32line_cfg lc;
+    long t0, t_up = -1;
+    line_cfg(&lc, 160, 0);
+    lc.noise_c_dbm0 = -47;      /* some 26 dB into the answerer (the line's far port here): its R3 16800 */
+    start(&lc, V32_RALL | V32_RTERBO, V32_RALL | V32_RTERBO);
+    CHECK(to_data(30000));
+    printf("  V.32terbo both ends, some 26 dB into the answerer: data at %d bit/s;", C.bitrate);
+    CHECK_EQ_I(C.bitrate, 16800);
+    L.cfg.noise_a_dbm0 = L.cfg.noise_c_dbm0 = -300;
+    t0 = now;
+    while (now - t0 < 8000L * 80 && t_up < 0) {
+        run(80);
+        if (C.rate == 6 && A.rate == 6 && !C.rn && !A.rn && C.state == V32S_DATA && A.state == V32S_DATA) t_up = now;
+    }
+    printf(" quiet: at %d bit/s %.1f s later (ours: answerer %d, caller %d; retrains %d / %d; R4 %04x R5 %04x; mse now %d / %d)\n",
+           C.bitrate, (t_up - t0) / 8000.0, A.reneg_ours, C.reneg_ours, A.retrains, C.retrains, A.r4_word, A.r5_word, (int)A.rx.mse, (int)C.rx.mse);
+    CHECK(t_up > 0);
+    CHECK(t_up - t0 > 8000L * 66 && t_up - t0 < 8000L * 75);   /* (the hold-off counts from data mode) */
+    CHECK_EQ_I(A.retrains, 0); CHECK_EQ_I(C.retrains, 0);
+    data("raised", 19200);
+
+    line_cfg(&lc, 160, 0);
+    start(&lc, V32_RALL, V32_RALL | V32_RTERBO);
+    CHECK(to_data(30000));
+    t0 = now;
+    run(8000L * 80);
+    printf("  our terbo answerer, a V.32bis caller, a quiet line: %d bit/s, 80 s on (past the hold-off): renegotiations ours: answerer %d, caller %d; retrains %d / %d\n",
+           C.bitrate, A.reneg_ours, C.reneg_ours, A.retrains, C.retrains);
+    CHECK_EQ_I(C.bitrate, 14400);
+    CHECK_EQ_I(A.reneg_ours, 0); CHECK_EQ_I(C.reneg_ours, 0);
+    CHECK_EQ_I(A.retrains, 0); CHECK_EQ_I(C.retrains, 0);
+    data("still", 14400);
 }
 
 
@@ -617,6 +668,33 @@ int main(void)
 #ifndef TEST_SHORT
     reneg_shaped();
 #endif
+    /* V.32terbo (docs/v32terbo-spec.md): renegotiation to and from 16800 and
+     * 19200, R4 / R5 / E carrying B13 and B14; and against an end without
+     * them, where every request stops at 14400 */
+    if (reneg_call_rates("V.32terbo both ends, clean line", 160, 0, V32_RALL | V32_RTERBO, V32_RALL | V32_RTERBO)) {
+        CHECK_EQ_I(C.bitrate, 19200);
+        reneg_step("the answerer's, down to 16800", 0, 5, 0, 5);
+        reneg_step("the caller's, down to 14400", 1, 0, 4, 4);
+        reneg_step("the answerer's, up to 19200", 0, 6, 0, 6);
+#ifndef TEST_SHORT
+        reneg_step("the caller's, down to 9600", 1, 0, 2, 2);
+        reneg_step("the caller's, up to 16800", 1, 0, 5, 5);
+        reneg_step("both at once, the answerer's for 19200, the caller's for 14400", 2, 6, 4, 4);
+        reneg_step("the answerer's, up to 19200 again", 0, 6, 0, 6);
+#endif
+    }
+#ifndef TEST_SHORT
+    if (reneg_call_rates("V.32terbo the caller only", 160, 0, V32_RALL | V32_RTERBO, V32_RALL)) {
+        CHECK_EQ_I(C.bitrate, 14400);
+        reneg_step("the answerer's, down to 9600", 0, 2, 0, 2);
+        reneg_step("the caller's for 19200: the answerer's R5 holds it at 14400", 1, 0, 6, 4);
+    }
+    if (reneg_call_rates("V.32terbo the answerer only", 160, 0, V32_RALL, V32_RALL | V32_RTERBO)) {
+        CHECK_EQ_I(C.bitrate, 14400);
+        reneg_step("the caller's, down to 12000", 1, 0, 3, 3);
+        reneg_step("the answerer's for 19200: the caller's R5 holds it at 14400", 0, 6, 0, 4);
+    }
+#endif
     if (reneg_call("the caller 14400 only", 160, 0, V32_R14400)) {
         /* R2 had 14400 alone: no R4 up to 9600 can meet it, so none is begun */
         CHECK_EQ_I(v32_renegotiate(&A, 2), -1); CHECK_EQ_I(A.rn, 0); CHECK_EQ_I(A.reneg_ours, 0);
@@ -628,6 +706,7 @@ int main(void)
     }
 #ifndef TEST_SHORT
     policy_line();
+    policy_terbo();
     policy_refused();
     policy_few_rates("the caller 14400 only", V32_R14400, 3);
     policy_few_rates("the caller 4800, 12000 and 14400", V32_R4800 | V32_R12000 | V32_R14400, 6);

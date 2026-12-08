@@ -189,6 +189,42 @@ V.32bis calling modem against the answering modem
     then: caller -> answerer 28343 bits 0 errors, answerer -> caller 28339 bits 0 errors
   band edge group delay 1 ms toward the answerer: no start-up (caller error 0, answerer error 1)
   lines not flat: 9 of 30 directions out of step after a renegotiation
+  V.32terbo both ends, clean line: data at 19200 bit/s
+  the answerer's, down to 16800: R4 0ffd, R5 0fff; E for 16800 bit/s both ways; data again after 213 ms, 16800 / 16800 bit/s
+    across it: caller -> answerer 30351 bits 0 errors, answerer -> caller 28423 bits 0 errors; in flight -111 / -104 bits on before
+    then: caller -> answerer 49614 bits 0 errors, answerer -> caller 49607 bits 0 errors
+  the caller's, down to 14400: R4 0ff9, R5 0fff; E for 14400 bit/s both ways; data again after 213 ms, 14400 / 14400 bit/s
+    across it: caller -> answerer 24712 bits 0 errors, answerer -> caller 26372 bits 0 errors; in flight -103 / -98 bits on before
+    then: caller -> answerer 42517 bits 0 errors, answerer -> caller 42505 bits 0 errors
+  the answerer's, up to 19200: R4 0fff, R5 0fff; E for 19200 bit/s both ways; data again after 213 ms, 19200 / 19200 bit/s
+    across it: caller -> answerer 26223 bits 0 errors, answerer -> caller 24607 bits 0 errors; in flight +206 / +208 bits on before
+    then: caller -> answerer 56711 bits 0 errors, answerer -> caller 56703 bits 0 errors
+  the caller's, down to 9600: R4 0fd1, R5 0fff; E for 9600 bit/s both ways; data again after 213 ms, 9600 / 9600 bit/s
+    across it: caller -> answerer 24823 bits 0 errors, answerer -> caller 26543 bits 0 errors; in flight -412 / -412 bits on before
+    then: caller -> answerer 28323 bits 0 errors, answerer -> caller 28315 bits 0 errors
+  the caller's, up to 16800: R4 0ffd, R5 0fff; E for 16800 bit/s both ways; data again after 213 ms, 16800 / 16800 bit/s
+    across it: caller -> answerer 18383 bits 0 errors, answerer -> caller 19553 bits 0 errors; in flight +309 / +315 bits on before
+    then: caller -> answerer 49614 bits 0 errors, answerer -> caller 49600 bits 0 errors
+  both at once, the answerer's for 19200, the caller's for 14400: R4 0fff, R5 0ff9; E for 14400 bit/s both ways; data again after 136 ms, 14400 / 14400 bit/s
+    across it: caller -> answerer 24719 bits 0 errors, answerer -> caller 24755 bits 0 errors; in flight -103 / -105 bits on before
+    then: caller -> answerer 42517 bits 0 errors, answerer -> caller 42505 bits 0 errors
+  the answerer's, up to 19200 again: R4 0fff, R5 0fff; E for 19200 bit/s both ways; data again after 213 ms, 19200 / 19200 bit/s
+    across it: caller -> answerer 26223 bits 0 errors, answerer -> caller 24607 bits 0 errors; in flight +206 / +208 bits on before
+    then: caller -> answerer 56711 bits 0 errors, answerer -> caller 56703 bits 0 errors
+  V.32terbo the caller only: data at 14400 bit/s
+  the answerer's, down to 9600: R4 0fd1, R5 0fff; E for 9600 bit/s both ways; data again after 213 ms, 9600 / 9600 bit/s
+    across it: caller -> answerer 21167 bits 0 errors, answerer -> caller 19801 bits 0 errors; in flight -212 / -208 bits on before
+    then: caller -> answerer 28323 bits 0 errors, answerer -> caller 28319 bits 0 errors
+  the caller's for 19200: the answerer's R5 holds it at 14400: R4 0fff, R5 0ff9; E for 14400 bit/s both ways; data again after 213 ms, 14400 / 14400 bit/s
+    across it: caller -> answerer 17179 bits 0 errors, answerer -> caller 18287 bits 0 errors; in flight +206 / +214 bits on before
+    then: caller -> answerer 42517 bits 0 errors, answerer -> caller 42505 bits 0 errors
+  V.32terbo the answerer only: data at 14400 bit/s
+  the caller's, down to 12000: R4 0ff1, R5 0fff; E for 12000 bit/s both ways; data again after 213 ms, 12000 / 12000 bit/s
+    across it: caller -> answerer 21007 bits 0 errors, answerer -> caller 22421 bits 0 errors; in flight -109 / -99 bits on before
+    then: caller -> answerer 35420 bits 0 errors, answerer -> caller 35410 bits 0 errors
+  the answerer's for 19200: the caller's R5 holds it at 14400: R4 0fff, R5 0ff9; E for 14400 bit/s both ways; data again after 213 ms, 14400 / 14400 bit/s
+    across it: caller -> answerer 21004 bits 0 errors, answerer -> caller 19695 bits 0 errors; in flight +103 / +99 bits on before
+    then: caller -> answerer 42517 bits 0 errors, answerer -> caller 42511 bits 0 errors
   the caller 14400 only: data at 14400 bit/s
   the answerer's for 9600, the caller's R2 14400 alone: refused (0), no cleardown
     still: caller -> answerer 42517 bits 0 errors, answerer -> caller 42511 bits 0 errors
@@ -197,6 +233,10 @@ V.32bis calling modem against the answering modem
     on the noisy line: caller -> answerer 28323 bits 0 errors, answerer -> caller 28319 bits 0 errors
   quiet again: back at 14400 bit/s 70.1 s after the drop (ours: answerer 2, caller 1; retrains 0 / 0)
     back up: caller -> answerer 42517 bits 0 errors, answerer -> caller 42511 bits 0 errors
+  V.32terbo both ends, some 26 dB into the answerer: data at 16800 bit/s; quiet: at 19200 bit/s 70.1 s later (ours: answerer 1, caller 1; retrains 0 / 0; R4 0fff R5 0fff; mse now 74 / 26)
+    raised: caller -> answerer 56711 bits 0 errors, answerer -> caller 56703 bits 0 errors
+  our terbo answerer, a V.32bis caller, a quiet line: 14400 bit/s, 80 s on (past the hold-off): renegotiations ours: answerer 0, caller 0; retrains 0 / 0
+    still: caller -> answerer 42517 bits 0 errors, answerer -> caller 42511 bits 0 errors
   raises refused by the caller's R5 (9600 at most): the answerer asked at 70.0 s and 200.1 s of data mode, 2 in all; hold-off now 240 s; retrains 0 / 0
     still: caller -> answerer 28323 bits 0 errors, answerer -> caller 28319 bits 0 errors
   the caller 14400 only, 3 s of noise into the answerer: data at 14400 bit/s (was 14400); answerer: renegotiations ours 0, retrains 1 (why 2); caller error 0
@@ -213,4 +253,4 @@ V.32bis calling modem against the answering modem
   nothing in common: R2 0991; caller state 18 error 3, answerer error 3
   R3 calling for a cleardown: caller state 18 error 3
   no answerer: caller state 18 error 1
-test_caller: 1970 checks, 0 failures
+test_caller: 2459 checks, 0 failures

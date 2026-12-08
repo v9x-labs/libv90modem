@@ -216,5 +216,21 @@ int main(void)
     X.can_reneg = 0;
     a = until_act(20000, &t);
     CHECK_EQ_I(a.op, V32_ACT_NONE);
+
+    /* V.32terbo's rates (5, 6) go through the same rules: down from 19200
+     * to fit (16800), and up from 16800 to 19200 after the hold-off. What
+     * keeps a terbo answerer from raising toward a V.32bis caller is the
+     * modem's rates_up (no B13 / B14 in R2: test_caller), not the policy */
+    reset();
+    meas(6, V32_RALL | V32_RTERBO, V32_RALL | V32_RTERBO, -10, 5, 5);
+    a = until_act(1000, &t);
+    printf("  V.32terbo: poor error at 19200, fit 16800: op %d rate %d after %ld ms\n", a.op, a.rate, t * 10);
+    CHECK_EQ_I(a.op, V32_ACT_RENEG); CHECK_EQ_I(a.rate, 5); CHECK_EQ_I(a.why, V32_WHY_RX_ERRORS);
+    reset();
+    meas(5, V32_RALL | V32_RTERBO, V32_RALL | V32_RTERBO, 50, 5, 6);
+    a = until_act(10000, &t);
+    printf("  V.32terbo: room for 19200 at 16800: op %d rate %d at %ld ms\n", a.op, a.rate, t * 10);
+    CHECK_EQ_I(a.op, V32_ACT_RENEG); CHECK_EQ_I(a.rate, 6);
+    CHECK_EQ_I(t * 10, 70000);
     T_REPORT("test_policy");
 }

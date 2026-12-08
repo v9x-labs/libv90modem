@@ -752,6 +752,13 @@ measured from our own USR Courier recordings; nothing else.
   retrain threshold for 19200 (250) too high: the decision-directed error
   of 512 points stops growing near 350, and at 26 dB a call ran on with
   errors; 210, with R3's 125, keeps 14400's spacing between the two.
+- Renegotiation. Into and out of 16800 and 19200, begun by either end or
+  both at once, with data straight through each (`test_caller`); against
+  an end without terbo, a request for 19200 is held at 14400 by its R5.
+  The default policy raises 16800 to 19200 after the hold-off. A terbo
+  answerer no longer tries a raise into terbo toward a caller whose R2
+  had neither bit (a V.32bis caller): the far R5 would hold every one at
+  14400.
 
 ## 0.8.2 (2026-12-03)
 
