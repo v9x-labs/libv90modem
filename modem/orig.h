@@ -154,6 +154,8 @@ typedef enum {
 #define ORIG_OPT_ECHO_SEARCH 0x40000u
 /* V.32bis's and V.32terbo's slip watch (0.9.0, #58; V90M_OPT_V32_SLIP_REPAIR): start_v32 */
 #define ORIG_OPT_V32_SLIP    0x80000u
+/* the training watch (0.9.0, #30; V90M_OPT_RETRAIN_CLEAN): V.34's, modem/suptrn.h */
+#define ORIG_OPT_RETRAIN_CLEAN 0x100000u
 /* orig_cfg.v23_opts (a field of its own: the high bits of modes are
  * other options), the numbers of ANS_V23_OPT_*, with V8_MOD_V23 or
  * V8_MOD_V23HD:

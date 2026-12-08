@@ -334,6 +334,32 @@ report nothing changes, sample for sample.
   is the answering engine's and does not move (106568 on x86-64, 106256
   on armv5 and armv7).
 
+### Added, either role: V.34's training watch (#30)
+
+`V90M_OPT_RETRAIN_CLEAN` (new, 0x0200 in `v90m_cfg.options`; off by
+default): V.34 (either role) and the V.90 / V.92 answerer's V.34 upstream
+retrain once the noise a start-up trained in has gone. A retrain in a
+noise burst trained the echo cancellers on the noise (a phantom echo at
+the delay search's peak) and froze them for data mode; when the burst
+was over the up-steps got part of the rate back, and the cancellers' own
+copy of our signal kept the rest away for the whole call (the sim's
+retrain in a burst: V.34 21600 for good where the call had 31200, V.90's
+upstream 28800). Zeroing the cancellers at the burst's end alone brought
+both back to 31200: the cancellers, not the equaliser. With the option,
+a start-up measured 6 dB or more under the call's best is watched; once
+the receiver's mean is 6 dB over that start-up's and the rate still
+short of what the best supports for 10 s, a retrain (decision record
+`noisy_training`, `V90M_ACT_RETRAIN`, cause `rate_up`; ours in
+`v90m_get_restarts`), at most three a call, each wait twice the last.
+docs/api.md, "The training watch".
+
+- Sim: V.34 and V.90 back to 31200 16.4 s and 17.7 s after the burst
+  (`test_slips` retrain in a burst, the watch on); the V.34 caller alike.
+  A burst that stays: no record, no retrain. Bursts every 6.8 s: the
+  same counts as without it.
+- API: rule `noisy_training` (appended). `build/bearer-trial -o 512`
+  turns it on at both ends. `v90m_mem_size()` unchanged (narrowed ints).
+
 ### Added, either role: V.32's slip watch (the link supervisor's stage 5)
 
 `V90M_OPT_V32_SLIP_REPAIR` (new, 0x1000 in `v90m_cfg.options`; off by

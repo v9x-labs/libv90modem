@@ -79,6 +79,8 @@ static void enter(p34d_t *p, p34d_state s)
 int p34d_init(p34d_t *p, const p34d_cfg *cfg)
 {
     int r, k, best = 0, grace = P34_UP_GRACE_MS / 1000;
+    int16_t best_db10 = 0;
+    uint8_t noisy_fl = 0;
     /* a retrain of a call in data mode before: a Phase 4 below its best
      * upstream rate is booked as a drop from it (as v34dx_init) */
     if (p->state == P34_RETRAIN) {
@@ -88,11 +90,14 @@ int p34d_init(p34d_t *p, const p34d_cfg *cfg)
          * (as v34dx_init) */
         if (p->up_grace > grace) grace = p->up_grace;
         if (p->in_reneg && (p->up_flags & P34_UP_LAST)) grace = grace >= 30 ? 60 : 2 * grace;
+        /* (0.9.0, #30) and the training watch's memory (modem/suptrn.h) */
+        best_db10 = p->best_db10; noisy_fl = sup_noisy_carry(p->noisy_fl, best);
     }
     memset(p, 0, sizeof *p);
     p->cfg = *cfg;
     p->state = P34_WAIT_S;
     p->up_grace = (uint8_t)grace;
+    p->best_db10 = best_db10; p->noisy_fl = noisy_fl;
     if (best > 0) p->up_flags = (uint8_t)(((best > 15 ? 15 : best) << 4) | P34_UP_DROPPED);
     p->ja_at = p->sd_at = -1;
     r = v90tx_init(&p->tx, cfg->alaw, cfg->uinfo);
@@ -571,6 +576,7 @@ uint8_t p34d_tick(p34d_t *p, int16_t rxs)
             p->snr_db10 = v34up_snr_db10(p->up.rx.mse);
             /* (0.8.0 F20: less the noise data mode adds, data_snr) */
             p->snr_data_db10 = data_snr(p, p->snr_db10);
+            if (p->cfg.noisy_rt) sup90d_trained(p);     /* (0.9.0, #30: the raw measure) */
             int drn = v34up_rate_n(p->snr_data_db10, p->cfg.sym_rate);
 #ifdef V34UP_RATE_PLUS
             drn += V34UP_RATE_PLUS;         /* (tools/burst-sweep.sh only: past the rule's rate) */

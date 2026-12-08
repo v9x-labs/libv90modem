@@ -66,6 +66,8 @@ enum {
     SUPR_ECHO_RENEG,        /* moved, the data not good again: the same rates */
     /* (0.9.0, #58) V.32bis's and V.32terbo's slip watch (v32_set_slip_repair), when it runs */
     SUPR_V32_SLIP,          /* a sample dropped or repeated: the receiver moved back in step (repair) */
+    /* (0.9.0, #30) the training watch (suptrn.h), V.34's and V.90's upstream, when it runs */
+    SUPR_NOISY_TRAINING,    /* a start-up trained in noise, the noise gone, the rate short of the best: retrain */
     SUPR_COUNT
 };
 

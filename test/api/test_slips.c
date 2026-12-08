@@ -77,7 +77,22 @@ typedef struct {
     int r0, rate;
     v90m_restarts ra, rb;
     int ended, end_a, end_b;      /* (v90m_state.end of each, once ended) */
+    int dec;                      /* the call made with V90M_OPT_DECISION_EVENTS (start: cp_options) */
+    int noisy, noisy_bad;         /* the answerer's noisy_training records (V90M_OPT_DECISION_EVENTS);
+                                     those not a retrain of cause rate_up, not shadow */
 } run_t;
+
+/* the answerer's decision records, with V90M_OPT_DECISION_EVENTS */
+static void drain(cpair_t *p, run_t *r)
+{
+    v90m_decision d;
+    if (!r->dec) return;
+    while (v90m_get_decision(p->a.m, &d, sizeof d) > 0) {
+        if (d.rule != V90M_RULE_NOISY_TRAINING) continue;
+        r->noisy++;
+        if (d.action != V90M_ACT_RETRAIN || d.cause != V90M_CAUSE_RATE_UP || d.shadow) r->noisy_bad++;
+    }
+}
 
 /* n samples; the answerer watched */
 static void run(cpair_t *p, long n, run_t *r)
@@ -85,7 +100,9 @@ static void run(cpair_t *p, long n, run_t *r)
     long k_end = p->k + n;
     while (p->k < k_end) {
         long before = p->a.k.bits + p->a.k.unlocked;
-        if (!cp_step(p)) { r->ended = 1; r->end_a = p->a.s.end; r->end_b = p->b.s.end; break; }
+        int up = cp_step(p);
+        drain(p, r);
+        if (!up) { r->ended = 1; r->end_a = p->a.s.end; r->end_b = p->b.s.end; break; }
         if (p->a.s.moving) r->rate = p->a.s.rx_bps;
         else r->stopped_bits += p->a.k.bits + p->a.k.unlocked - before;
         if (r->rate < r->r0) { r->low++; if (++r->cur_low > r->low_max) r->low_max = r->cur_low; }
@@ -98,6 +115,7 @@ static int start(cpair_t *p, int mi, run_t *r)
     bearer_cfg bc;
     bearer_cfg_clear(&bc);
     memset(r, 0, sizeof *r);
+    r->dec = (cp_options & V90M_OPT_DECISION_EVENTS) != 0;
     if (cp_init(p, MODS[mi].mods, MODS[mi].mods, MODS[mi].conn, &bc)) return -1;
     if (cp_to_data(p, 8000L * 40)) { cp_free(p); return -1; }
     run(p, 8000L * 2, r);
@@ -301,22 +319,27 @@ static void irregular(int mi, uint32_t seed)
  * up-step's retrain re-armed a 10 s grace in the
  * new start-up and the next up-step failed alike, until the call ended
  * RETRAIN_FAILED (V.90, 82-105 s). The call up, at most 5 retrains of ours
- * (4 here; with the grace not carried or not doubled, V.34 7, V.90 ended) */
-static void noise_bursts(int mi, int burst_ms, int period_ms)
+ * (4 here; with the grace not carried or not doubled, V.34 7, V.90 ended).
+ * watched: the training watch on (V90M_OPT_RETRAIN_CLEAN, 0.9.0 #30), which
+ * must add no retrain where every burst comes back: at most its three */
+static void noise_bursts(int mi, int burst_ms, int period_ms, int watched)
 {
     static cpair_t p;
     run_t r;
     long k0;
-    if (start(&p, mi, &r)) { CHECK(0); return; }
+    cp_options = watched ? V90M_OPT_RETRAIN_CLEAN | V90M_OPT_DECISION_EVENTS : 0;
+    if (start(&p, mi, &r)) { cp_options = 0; CHECK(0); return; }
+    cp_options = 0;
     k0 = p.k;
     while (p.k < k0 + 8000L * 200 && !r.ended) {
         p.line.c.noise_a = (p.k - k0) % (8L * period_ms) < 8L * burst_ms ? 250 : 0;
         run(&p, 80, &r);
     }
     finish(&p, &r);
-    printf("  %s noise %d ms every %d ms: ", MODS[mi].name, burst_ms, period_ms);
+    printf("  %s noise %d ms every %d ms%s: ", MODS[mi].name, burst_ms, period_ms, watched ? ", the training watch on" : "");
     print_run(&r);
-    CHECK(!r.ended); CHECK(r.ra.retrain_ours <= 5);   /* (the grace doubled at each: 4 here; not carried, 7 and V.90 ended) */
+    CHECK(!r.ended); CHECK(r.ra.retrain_ours <= 5 + (watched ? 3 : 0));   /* (the grace doubled at each: 4 here; not carried, 7 and V.90 ended) */
+    CHECK(r.noisy <= 3); CHECK_EQ_I(r.noisy_bad, 0);
     cp_free(&p);
 }
 
@@ -363,6 +386,53 @@ static void retrain_in_burst(int mi)
     }
     cp_free(&p);
 }
+
+/* (0.9.0, #30) the same with the training watch (V90M_OPT_RETRAIN_CLEAN):
+ * the burst over, the watch retrains once (10 s of the line clean but
+ * short of the best's rate), and that retrain's start-up, on the clean
+ * line, brings back the start's rate; one noisy_training record, a
+ * retrain of cause rate_up. With the burst staying (stays), the line never
+ * gets clean: no record, no retrain but the host's */
+static void retrain_in_burst_watched(int mi, int stays)
+{
+    static cpair_t p;
+    run_t r;
+    int low = 0, stopped = 0;
+    long clean_at = -1, back_at = -1;
+    cp_options = V90M_OPT_RETRAIN_CLEAN | V90M_OPT_DECISION_EVENTS;
+    if (start(&p, mi, &r)) { cp_options = 0; CHECK(0); return; }
+    cp_options = 0;
+    p.line.c.noise_a = 250;
+    run(&p, 8000L, &r);
+    CHECK_EQ_I(v90m_retrain(p.a.m), V90M_OK);
+    while (!r.ended && p.k < 8000L * 120) {
+        if (!stays && p.line.c.noise_a > 0 && stopped && p.a.s.moving) { p.line.c.noise_a = 0; clean_at = p.k; }
+        run(&p, 80, &r);
+        if (!p.a.s.moving) stopped = 1;
+        else if (stopped && !low) low = r.rate;
+        if (clean_at >= 0 && back_at < 0 && p.a.s.moving && r.rate >= r.r0) back_at = p.k;
+    }
+    finish(&p, &r);
+    printf("  %s retrain in a burst, the training watch on%s: data again at %d bit/s, at the end %d", MODS[mi].name,
+           stays ? ", the burst staying" : "", low, r.rate);
+    if (back_at >= 0) printf(", back to %d %ld.%ld s after the burst", r.r0, (back_at - clean_at) / 8000, (back_at - clean_at) / 800 % 10);
+    printf("; noisy_training records %d; ", r.noisy);
+    print_run(&r);
+    CHECK(!r.ended);
+    CHECK(low > 0 && low < r.r0);
+    CHECK_EQ_I(r.noisy_bad, 0);
+    if (stays) {
+        CHECK_EQ_I(r.noisy, 0);
+        CHECK_EQ_I(r.ra.retrain_ours, 1);           /* (the host's alone) */
+    } else {
+        CHECK_EQ_I(r.noisy, 1);
+        CHECK_EQ_I(r.ra.retrain_ours, 2);           /* (the host's, the watch's) */
+        CHECK_EQ_I(r.rate, r.r0);
+        CHECK(back_at >= 0 && back_at - clean_at <= 8000L * 40);
+    }
+    cp_free(&p);
+}
+
 static void one_slip(int mi)
 {
     static cpair_t p;
@@ -385,13 +455,14 @@ int main(int argc, char **argv)
 {
     int mi, si, li;
     if (argc == 2 && argv[1][0] == 'r') {  /* r: the retrain-in-a-burst cases only */
-        for (mi = 0; mi < 2; mi++) retrain_in_burst(mi);
+        for (mi = 0; mi < 2; mi++) { retrain_in_burst(mi); retrain_in_burst_watched(mi, 0); retrain_in_burst_watched(mi, 1); }
         T_REPORT("slips");
     }
     if (argc == 2 && argv[1][0] == 'n') {  /* n: the noise-burst and retrain cases only */
         for (mi = 0; mi < 2; mi++) {
-            noise_bursts(mi, 1500, 7000); noise_bursts(mi, 1500, 6800); noise_bursts(mi, 1800, 7000);
+            noise_bursts(mi, 1500, 7000, 0); noise_bursts(mi, 1500, 6800, 0); noise_bursts(mi, 1800, 7000, 0);
             retrain_in_burst(mi);
+            noise_bursts(mi, 1500, 6800, 1); retrain_in_burst_watched(mi, 0); retrain_in_burst_watched(mi, 1);
         }
         T_REPORT("slips");
     }
@@ -409,8 +480,9 @@ int main(int argc, char **argv)
         far_restore(mi);
         restores(mi);
         irregular(mi, 5);
-        noise_bursts(mi, 1500, 7000); noise_bursts(mi, 1500, 6800); noise_bursts(mi, 1800, 7000);
+        noise_bursts(mi, 1500, 7000, 0); noise_bursts(mi, 1500, 6800, 0); noise_bursts(mi, 1800, 7000, 0);
         retrain_in_burst(mi);
+        noise_bursts(mi, 1500, 6800, 1); retrain_in_burst_watched(mi, 0); retrain_in_burst_watched(mi, 1);
         if (argc > 1) continue;     /* (any argument: the restore cases only) */
         for (si = 0; si < NSP; si++)
             for (li = 0; li < 2; li++) slips(mi, si, li);

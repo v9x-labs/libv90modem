@@ -49,8 +49,11 @@ typedef struct {
     int down_rms;           /* the most our downstream data signal can have, linear RMS (what
                                INFO0d bits 33:37 told the caller); 0 = -9 dBm0, as v92d_cfg's.
                                The echo the upstream lives with in data mode follows from it */
-    int rx_linear;          /* the received samples did not pass a G.711 encoder (a codec run in
+    int16_t rx_linear;      /* the received samples did not pass a G.711 encoder (a codec run in
                                linear mode): no quantiser in the start-up's noise model */
+    int16_t noisy_rt;       /* (0.9.0, #30) V90M_OPT_RETRAIN_CLEAN: the training watch (sup90d.c,
+                               modem/suptrn.h); 0 none, as before (with rx_linear, the int
+                               that was rx_linear: p34d_t keeps its size) */
     p34d_getbit_fn getbit;  /* data to send */
     p34d_putbit_fn putbit;  /* data received */
     void *user;
@@ -186,7 +189,17 @@ typedef struct {
     int16_t    up_good;             /* renegotiating back up (0.8.0, as v34dx's): symbols in a row with the
                                        line good for a higher upstream rate (with want_cp: the int
                                        that was want_cp) */
-    int        got_cpt, got_cp, got_cp_ack, got_e;
+    uint8_t    got_cpt, got_cp;
+    /* (0.9.0, #30) the training watch (cfg.noisy_rt; modem/suptrn.h), kept
+     * through retrains but for noisy_at and clean_db10: its flags (SUP_NF_*), the
+     * call's best start-up measure (snr_db10 at the end of each start-up's TRN2d;
+     * 0 none yet), this start-up's and SUP_CLEAN_DB10, when the line was last
+     * not clean (units of 8192 samples). (With got_cpt and got_cp, the ints
+     * that were got_cpt, got_cp and got_cp_ack: p34d_t keeps its size) */
+    uint8_t    noisy_fl, noisy_pad;
+    int16_t    best_db10, clean_db10;
+    uint16_t   got_cp_ack, noisy_at;
+    int        got_e;
     int        got_cps, got_cps_ack;    /* CP with the request for silence (bit 30) */
     int32_t    snr_db10;            /* upstream slicer SNR when CPt arrived, 0.1 dB */
     v90_dil_t  dil;

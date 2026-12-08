@@ -101,6 +101,7 @@ static void start_v34(orig_t *o)
      * once K56flex is agreed: p2call) */
     c.sr_mask = (o->cfg.opts & ORIG_OPT_V34_NO_3429) ? P2N_SR_2400 | P2N_SR_3000 | P2N_SR_3200 : 0;
     c.srch = (o->cfg.opts & ORIG_OPT_ECHO_SEARCH) ? &o->srch : NULL;
+    c.noisy_rt = (o->cfg.opts & ORIG_OPT_RETRAIN_CLEAN) != 0;     /* (0.9.0, #30) */
     v34orig_init(&o->e.v34, &c);
     o->phase = ORIG_V34; o->t = 0;
 }

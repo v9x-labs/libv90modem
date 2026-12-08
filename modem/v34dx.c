@@ -76,6 +76,8 @@ static void neg_reset(v34dx_t *p)
 int v34dx_init(v34dx_t *p, const v34dx_cfg *cfg)
 {
     int k, i, samples, best = 0, grace = V34DX_UP_GRACE_MS / 1000;
+    int16_t best_db10 = 0;
+    uint8_t noisy_fl = 0;
     /* a retrain of a call that has been in data mode (this engine, ended
      * DX_RETRAIN, is the call's last): the best of its receive rate and
      * the rate a drop of ours came from. A Phase 4 below it is booked as a
@@ -91,11 +93,15 @@ int v34dx_init(v34dx_t *p, const v34dx_cfg *cfg)
          * (0.8.0 re-review of 0cee445) */
         if (p->up_grace > grace) grace = p->up_grace;
         if (p->in_reneg && (p->up_flags & DX_UP_LAST)) grace = grace >= 30 ? 60 : 2 * grace;
+        /* (0.9.0, #30) and the training watch's memory: the call's best
+         * measure, its best rate, the watch's retrains (suptrn.h) */
+        best_db10 = p->best_db10; noisy_fl = sup_noisy_carry(p->noisy_fl, best);
     }
     memset(p, 0, sizeof *p);
     p->cfg = *cfg;
     if (cfg->srch) sup34_search_init(p);
     p->up_grace = (uint8_t)grace;
+    p->best_db10 = best_db10; p->noisy_fl = noisy_fl;
     if (best > 0) p->up_flags = (uint8_t)(((best > 15 ? 15 : best) << 4) | DX_UP_DROPPED);  /* (up_watch: nothing while the rate is up there) */
     if (v34mod_init(&p->mod, cfg->sym_rate, cfg->tx_car_num, cfg->tx_car_den, cfg->tx_preemph,
                     cfg->level, cfg->tx_pwr_red) != 0 || cfg->rx_car_den <= 0) {
@@ -711,7 +717,8 @@ int16_t v34dx_tick(v34dx_t *p, int16_t rxs)
         }
         if (p->state == DX_P4_TRN) {
             if (p->txsig == DXS_TRN4 && p->txn >= p->trn4_syms && !p->tx_next) {
-                if (p->in_reneg) sup34_reneg_limits(p); else set_mp_limits(p, 1);
+                if (p->in_reneg) sup34_reneg_limits(p);
+                else { set_mp_limits(p, 1); if (p->cfg.noisy_rt) sup34_trained(p); }
                 p->tx_next = 1;
                 enter(p, DX_P4_MP);
             }
