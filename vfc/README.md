@@ -86,9 +86,10 @@ and `test/api/test_vfc_api.c`.
 | receiver over a line | 20000 data symbols after 1500 known: clean, 21 and 17 dB SNR, +4 Hz / +20 ppm and -6 Hz / -30 ppm with mu-law | 0 bits wrong |
 | the answerer, whole calls | test_ans: vfc_ans against sim/vfccall over sim/v32line: clean; echo 25 dB, -50 dBm0 noise, +2 Hz, -20 ppm, mu-law; our echo 12 dB down (the canceller) | 60000 bits each way, 0 wrong; R 88C5 / E 004A both ways |
 | the ID, the start-up, frames A0-A6 | test_s800: the ID's level and its "ROCK" frames and tail decoded back; marker, probe and channel levels and spans, the 183-bit message, the seven frames in order, A0 placed (n_idle even) | -21.25 dBm0; every bit; 1914 checks |
-| the same against the spec's reference waveforms | test_replay with `VFC_REF`: vfc_ref_id.raw, vfc_ref_ans800.raw (n_idle 264) | 64.5 and 78.7 dB signal to error |
+| the same against the spec's reference waveforms | test_replay with `VFC_REF`: vfc_ref_id.raw, vfc_ref_ans800.raw (n_idle 264, regenerated with the channel at 3423) | 64.5 and 78.7 dB signal to error |
+| the same against what the bench sent live in vfc_p10 (CONNECT 14400/VFC) | test_replay: the capture's sent mu-law, sample by sample; the ID with the 2100 Hz tone fitted out of both in 10 ms blocks; the start-up placed by its marker, n_idle searched (242) | ID 26.2 dB at gain 1.001 from the tone's first sample; start-up 37.8 dB at gain 0.999: the mu-law limit |
 | the caller's frames C0-C4 | test_s800: a 1025 Hz channel from the spec's rules, clean, with our own echo at its level plus noise, and with the 3429-off frames; test_replay: p8, p9, p10 | every frame, every copy |
-| the answerer on real Courier calls | test_replay: vfc-p8-call1, vfc-p9-call1 and vfc-p10-call1 (bench captures, 2026-12-08), the 800 Hz found, its C frames decoded and echoed, training, sequence 2, the Courier's R FFC5 and E 004A, then its data | C0-C4 x7, x4, x4, x4, x10 each; 576, 575 and 578 ODP characters (the Courier's PPP); a second before each call's end 18868, 12357 and 12410 frames, 0 shell errors, 0 trellis violations, 21.8, 23.0 and 21.9 dB |
+| the answerer on real Courier calls | test_replay: vfc-p8-call1, vfc-p9-call1 and vfc-p10-call1 (bench captures, 2026-12-08), the 800 Hz found, its C frames decoded, training, sequence 2, the Courier's R FFC5 and E 004A, then its data | C0-C4 x7, x4, x4, x4, x10 each; 576, 575 and 578 ODP characters (the Courier's PPP); a second before each call's end 18868, 12357 and 12410 frames, 0 shell errors, 0 trellis violations, 21.8, 23.0 and 21.9 dB |
 | through answer.c and the API | test_answer_vfc, api test_vfc_api: 800 Hz under ANSam (and plain ANS), data both ways, the caller gone (`ANS_END_LOST` after 1.04 s); other callers with the option on | 0 bits wrong; V.8 + V.32bis, AA + V.32bis, V.22bis unchanged |
 
 ## CPU
@@ -109,8 +110,8 @@ framework around it is not in the figure.
 States, as `vfc_ans.h` lists them: `VFCA_ANS` (the answer tone carried on
 from V.8's while the caller's 800 Hz lasts, then 116 ms), `VFCA_S800` (the
 800-baud part: our start-up of spec 3-4; the caller's 1025 Hz channel,
-found by its line at 1425 Hz, sets A0 298 ms after its onset, and its
-frames C0, C2, C3 and C4 are decoded and echoed in A0, A3, A4 and A6;
+found by its line at 1425 Hz, sets A0 298 ms after its onset; our frames
+are fixed, the caller's decoded for the log;
 training 1 starts A0 + 5628 samples), `VFCA_T1` (our training
 1: ones, then zeros from symbol 8628, cut 20.7 ms after the caller's S is
 heard), `VFCA_WAIT`, `VFCA_SEQ2` (from the caller's switch + 24.3 ms) and
@@ -120,7 +121,9 @@ on 4-point decisions and latches R and E (four equal copies of a valid E),
 and starts data mode on the symbol after E.
 
 **The 800-baud parts** (`vfc_s800.h`, spec 2-4, the rules verified live
-in vfc_p10: CONNECT 14400/VFC). The ID goes under the answer tone from
+in vfc_p10: CONNECT 14400/VFC). Ours equal what p10 sent to the mu-law
+limit. Checking that found the channel 40 samples later than spec 3.2
+then said (3423, not 3383); the spec is corrected. The ID goes under the answer tone from
 its first sample, at -21.2 dBm0: V.8's ANSam when V.8 is on, the plain
 tone with `V90M_OPT_NO_V8`. vfc_p10 was answered with the plain tone, so
 the ID under ANSam (its 15 Hz AM) has not met a Courier yet. After the
@@ -130,17 +133,15 @@ block; on p10 our A0 falls 62 samples (7.75 ms) after the bench's, within
 what the Courier took. With no 1025 Hz heard by our training 1,
 `VFCA_ERR_ONSET`.
 
-The frames. The receiver decodes the caller's C frames off its 1025 Hz
-channel; a frame's value counts once it is heard twice in a row (once,
-while its A frame is still to come). Our A0, A3, A4 and A6 carry the
-caller's C0, C2, C3 and C4 (spec 4.2: an answerer echoes them) until each
-one's first copy begins; then it is latched. A1 cannot echo C1: C1 comes
-after A1 has begun, so A1, A2 and A5 are the spec's fixed bits. The
-frames are logged (`v90m_get_vfc`, `v90m-replay -C`), so a bench call
-with other Courier settings shows what changed. On p10 the Courier's C2
-was `0100000001111110100010101`, not the spec's 4.2 value: frame bits 19
-and 35 differ (it is spec 11's F3). That call connected with the fixed
-A3 the bench sent; ours now echoes it.
+The frames. Ours, A0-A6, are spec 4.2's fixed bits, the ones vfc_p10
+sent when it connected, whatever the caller sends: no capture shows a
+Courier answerer change an A frame after a C frame, and C1 cannot be an
+answer to A1 anyway (it begins after A1 has). The receiver decodes the
+caller's C0-C4 off its 1025 Hz channel for the call log only
+(`v90m_get_vfc`, `v90m-replay -C`), so a bench call with other Courier
+settings shows what changed. On p10 the Courier's C2 was
+`0100000001111110100010101`, not spec 4.2's: frame bits 19 and 35 differ
+(it is spec 11's F3). That call connected with the fixed A3.
 
 **Limits.** 14400 bit/s only (another E: `VFCA_ERR_BAD_E`); no retrain,
 rate change or cleardown signal (the spec has none yet, 12). The echo

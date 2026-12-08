@@ -4,15 +4,15 @@ the ID under the answer tone (spec 2)
   4120 bits decoded; the frames and tail at bit 2244 (its 2240th from the 1st symbol: -6), ones before 1, after 1
 the answerer's start-up (spec 3.2-3.5, 4)
   marker -17.66, probe -17.13, channel -11.70 dBm0 (spec -23.7 a tone, so -17.7; -17.1; -11.7)
-  the 183-bit message at bit 844
-    0000111101111100100000111 x4 (first ends at 6664)
-    1010101001111010010001111 x4 (first ends at 7464)
-    1000011001110010000000101 x4 (first ends at 8264)
-    0100100001111110100000101 x4 (first ends at 9064)
-    1100000001110000000000111 x4 (first ends at 9864)
-    1110000001110000000000011 x4 (first ends at 10664)
-    1110111101111110000001001 x4 (first ends at 11464)
-  A0's first copy decoded at 6664: A0 at 6453
+  the 183-bit message at bit 852
+    0000111101111100100000111 x4 (first ends at 6704)
+    1010101001111010010001111 x4 (first ends at 7504)
+    1000011001110010000000101 x4 (first ends at 8304)
+    0100100001111110100000101 x4 (first ends at 9104)
+    1100000001110000000000111 x4 (first ends at 9904)
+    1110000001110000000000011 x4 (first ends at 10704)
+    1110111101111110000001001 x4 (first ends at 11504)
+  A0's first copy decoded at 6704: A0 at 6493
 A0 placed at 6700, then at 5500 once the idle has run past it
     0000111101111100100000111 x4 (first ends at 6914)
     1010101001111010010001111 x4 (first ends at 7714)
@@ -23,25 +23,15 @@ A0 placed at 6700, then at 5500 once the idle has run past it
     1110111101111110000001001 x3 (first ends at 11714)
     1110111101111110000001000 x1 (first ends at 12314)
   A0's first copy decoded at 6914: A0 at 6703
-  n_idle 140, A0 at 5833
+  n_idle 132, A0 at 5833
     0000111101111100100000111 x4 (first ends at 6044)
     1010101001111010010001111 x4 (first ends at 6844)
     1000011001110010000000101 x4 (first ends at 7644)
     0100100001111110100000101 x4 (first ends at 8444)
     1100000001110000000000111 x4 (first ends at 9244)
     1110000001110000000000011 x4 (first ends at 10044)
-    1110111101111110000001001 x3 (first ends at 10844)
-    1110111101111110000001000 x1 (first ends at 11444)
+    1110111101111110000001001 x4 (first ends at 10844)
   A0's first copy decoded at 6044: A0 at 5833
-A3 set before it starts, A0 after
-    0000111101111100100000111 x4 (first ends at 6664)
-    1010101001111010010001111 x4 (first ends at 7464)
-    1000011001110010000000101 x4 (first ends at 8264)
-    0100000001111110100010101 x4 (first ends at 9064)
-    1100000001110000000000111 x4 (first ends at 9864)
-    1110000001110000000000011 x4 (first ends at 10664)
-    1110111101111110000001001 x4 (first ends at 11464)
-  A0's first copy decoded at 6664: A0 at 6453
 the caller's frames on 1025 Hz, spec 10's C0-C4: our channel as echo x 0.00, noise rms 0
     0000111101111100100000111 x7 (first ends at 2099)
     1010101001111010010001111 x4 (first ends at 3499)
@@ -60,4 +50,4 @@ the caller's frames on 1025 Hz, 3429 off: our channel as echo x 0.50, noise rms 
     0100100001111110100000101 x4 (first ends at 4299)
     1100000001110000000000111 x4 (first ends at 5099)
     1110111101111110000001001 x6 (first ends at 5899)
-vfc test_s800: 1914 checks, 0 failures
+vfc test_s800: 1883 checks, 0 failures

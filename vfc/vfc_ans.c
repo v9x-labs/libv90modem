@@ -96,7 +96,7 @@ void vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn p
     vfc_rx_init(&v->rx, &v->shell, V34_GPC, put, user);
     v->onset_at = v->t1_at = -1;
     for (i = 0; i < 5; i++) { v->cf[i] = 0; v->cf_n[i] = 0; }
-    v->cf_other = 0; v->a_echo = 0;
+    v->cf_other = 0;
     vfc_a8_init(&v->a8);
     vfc_ans_watch_init(v, gain_q12);
 }
@@ -231,25 +231,17 @@ static void lost_watch(vfc_ans_t *v, int16_t rx)
     v->e_acc = 0; v->e_n = 0;
 }
 
-/* the caller's frames (spec 4.2, 10 row 5): C0, C1, C2, C3, C4 by their
- * step codes 000, 101, 010, 110, 111 (vfc_f8_step); our A0, A3, A4 and A6
- * echo C0, C2, C3 and C4. A1 cannot: the caller's C1 begins only some 90
- * ms after our A0 reaches it, so it has not arrived when our A1 (A0 + 100
- * ms) begins; A1, A2 and A5 are our own (the spec's fixed bits). A frame
- * whose first copy has begun keeps what it had */
+/* the caller's frames C0-C4 (spec 4.2, 10 row 5), told apart by their
+ * step codes 000, 101, 010, 110, 111 (vfc_f8_step): logged for the call
+ * log (v90m_get_vfc), nothing else. Our A frames do not follow them */
 static const int8_t c_of_step[8] = { 0, -1, 2, 3, -1, 1, -1, 4 };
-static const int8_t a_of_c[5] = { 0, -1, 3, 4, 6 };
 
 static void c_frame(vfc_ans_t *v, uint32_t bits)
 {
-    int c = c_of_step[vfc_f8_step(bits)], a;
+    int c = c_of_step[vfc_f8_step(bits)];
     if (c < 0) { if (v->cf_other < 255) v->cf_other++; return; }
     if (v->cf_n[c] && v->cf[c] == bits) { if (v->cf_n[c] < 255) v->cf_n[c]++; }
     else { v->cf[c] = bits; v->cf_n[c] = 1; }
-    a = a_of_c[c];
-    /* a lone copy only until one has been taken: a later value needs two */
-    if (a >= 0 && (v->cf_n[c] >= 2 || !((v->a_echo >> a) & 1u)) && vfc_a8_frame(&v->a8, (unsigned)a, bits))
-        v->a_echo = (uint8_t)(v->a_echo | 1u << a);
 }
 
 /* the start-up's receive side: the caller's frames, and its 1025 Hz

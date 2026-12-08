@@ -120,7 +120,7 @@ static void test_id(void)
     CHECK(ones_before); CHECK(ones_after);
 }
 
-/* spec 3.2-3.5, 4.2-4.3: the start-up, A0 at 6453 with n_idle 264 */
+/* spec 3.2-3.5, 4.2-4.3: the start-up, A0 at VFC_A8_A0(264) */
 static void run_a8(vfc_a8_t *s, int32_t place_at, int32_t place, int n)
 {
     int i;
@@ -162,28 +162,29 @@ static void test_a8(void)
     CHECK_NEAR(dbm0(buf, 760, 1560), -17.68, 0.1);
     CHECK_NEAR(dbm0(buf, 1560, 3320), -17.1, 0.2);
     CHECK_NEAR(dbm0(buf, 3500, 12000), -11.7, 0.3);
-    CHECK_EQ_I(vfc_a8_a0(&s), 6453);
+    CHECK_EQ_I(vfc_a8_a0(&s), VFC_A8_A0(264));
     for (i = 0; i < 760; i++) CHECK_EQ_I(buf[i] != 0, 0);
-    for (i = 3320; i < 3383; i++) CHECK_EQ_I(buf[i] != 0, 0);
-    /* the last symbol at 12043, its pulse 30 samples on (12073 its last) */
-    CHECK(buf[12073] != 0);
-    for (i = 12074; i < N_A8; i++) CHECK_EQ_I(buf[i] != 0, 0);
+    for (i = 3320; i < VFC_A8_CHAN; i++) CHECK_EQ_I(buf[i] != 0, 0);
+    CHECK(buf[VFC_A8_CHAN] != 0);
+    /* the last symbol at A0 + 5590, its pulse 30 samples on */
+    CHECK(buf[VFC_A8_A0(264) + 5620] != 0);
+    for (i = VFC_A8_A0(264) + 5621; i < N_A8; i++) CHECK_EQ_I(buf[i] != 0, 0);
     CHECK(vfc_a8_done(&s));
     receive(buf, N_A8, 2400, V34_GPA, &o);
     for (i = 0; i < 183; i++) want[i] = (uint8_t)((i < 25 ? fill[i] : i < 95 ? pre[(i - 25) % 10] : block[i - 95]) - '0');
     for (i = 0; i + 183 <= o.nb; i++) if (!memcmp(bits + i, want, 183)) { at = i; break; }
     printf("  the 183-bit message at bit %d\n", at);
     CHECK(at >= 0);
-    check_frames(&o, s.a, 6453);
+    check_frames(&o, vfc_a8_fixed, VFC_A8_A0(264));
 
     /* the 1025 Hz onset heard early: A0 at the even n_idle nearest 6700 */
     printf("A0 placed at 6700, then at 5500 once the idle has run past it\n");
     vfc_a8_init(&s);
     run_a8(&s, 5000, 6700, N_A8);
-    CHECK_EQ_I(s.n_idle, 314);
-    CHECK_EQ_I(vfc_a8_a0(&s), 6703);
+    CHECK_EQ_I(s.n_idle, (6700 - VFC_A8_A0(0) + 5) / 10 * 2);
+    CHECK(abs(vfc_a8_a0(&s) - 6700) <= 5);
     receive(buf, N_A8, 2400, V34_GPA, &o);
-    check_frames(&o, s.a, 6703);
+    check_frames(&o, vfc_a8_fixed, vfc_a8_a0(&s));
     CHECK_EQ_I(vfc_a8_place_a0(&s, 7000), 0);       /* fixed already */
     vfc_a8_init(&s);
     run_a8(&s, 5800, 5500, N_A8);
@@ -191,22 +192,7 @@ static void test_a8(void)
     CHECK(s.n_idle % 2 == 0);
     CHECK(vfc_a8_a0(&s) >= 5800 && vfc_a8_a0(&s) <= 5840);
     receive(buf, N_A8, 2400, V34_GPA, &o);
-    check_frames(&o, s.a, vfc_a8_a0(&s));
-
-    /* a frame's content set before its first copy, refused after */
-    printf("A3 set before it starts, A0 after\n");
-    vfc_a8_init(&s);
-    for (i = 0; i < N_A8; i++) {
-        if (i == 7000) {
-            CHECK_EQ_I(vfc_a8_frame(&s, 3, 0x1417E12u ^ (1u << 4) ^ (1u << 20)), 1);
-            CHECK_EQ_I(vfc_a8_frame(&s, 0, 0), 0);
-            CHECK_EQ_I(vfc_a8_frame(&s, 7, 0), 0);
-        }
-        buf[i] = (int16_t)(vfc_a8_tx(&s) / 2);
-    }
-    receive(buf, N_A8, 2400, V34_GPA, &o);
-    CHECK_EQ_I(s.a[3], 0x1417E12u ^ (1u << 4) ^ (1u << 20));
-    check_frames(&o, s.a, 6453);
+    check_frames(&o, vfc_a8_fixed, vfc_a8_a0(&s));
 }
 
 /* a caller's 1025 Hz channel (spec 10 rows 4-5): 85 symbols of
@@ -261,7 +247,7 @@ static void test_caller_frames(const char *name, const uint32_t *c, double echo_
         int j;
         for (j = 0; j < 12; j++) { lcg = lcg * 1103515245u + 12345u; u += (lcg >> 8) / 16777216.0; }
         /* our channel (from its alternation on) under the caller's */
-        buf[i] = (int16_t)lrint(echo_gain * ours[(i + 3383) % N_A8] + noise_rms * (u - 6));
+        buf[i] = (int16_t)lrint(echo_gain * ours[(i + VFC_A8_CHAN) % N_A8] + noise_rms * (u - 6));
     }
     n = caller_channel(buf, N_A8, c, 7, 1.0);
     receive(buf, n, 1025, V34_GPC, &o);

@@ -260,7 +260,7 @@ typedef enum {
  * spec's rules, each part's rule verified live against a Courier (the
  * 800-baud start-up in vfc_p10, 14400 data both ways in vfc_p9); this
  * library's own answerer has not yet called a real modem (bench pending).
- * The caller's frames are decoded and echoed, and logged in v90m_vfc.
+ * The caller's frames are decoded and logged in v90m_vfc.
  * In data mode v90m_state.modulation is V90M_CONN_VFC, tx_bps and rx_bps
  * 14400. (0x4000 is also V90M_OPT_HST_FWD_FULL, by chance: an option of
  * .options, not of .modulations; the two words are never mixed. 0x2000
@@ -1575,10 +1575,10 @@ int      v90m_get_echo(const v90m_t *m, v90m_echo *e, size_t size);
 /* V.FC's 800-baud exchange (0.9.0, answering with V90M_MOD_VFC; issue #43):
  * the caller's 40-bit frames C0-C4 as our receiver decoded them from its
  * 1025 Hz channel, and our frames A0-A6 (vfc/README.md, "The frames").
- * Our A0, A3, A4 and A6 echo its C0, C2, C3 and C4; A1, A2 and A5 are the
- * spec's fixed bits. For the host's call log: a caller set up otherwise
- * (a Courier's S54, its 3429 off) sends other frames, and the log shows
- * which. A frame is its bits 15-39: bit i of the number is frame bit
+ * Ours are the spec's fixed bits, whatever the caller's say (the frames
+ * a Courier sent when it connected); the caller's are only logged. For
+ * the host's call log: a caller set up otherwise (a Courier's S54, its
+ * 3429 off) may send other frames, and the log shows which. A frame is its bits 15-39: bit i of the number is frame bit
  * 15 + i, so printing bits 0 to 24 in that order gives the bits as sent;
  * bits 15-17 are the step code (C0 000, C1 101, C2 010, C3 110, C4 111).
  * Settled as the start-up goes, kept after the end until v90m_reset; all
@@ -1591,12 +1591,12 @@ typedef struct {
     uint32_t c[5];              /* C0-C4 as last decoded; 0 none */
     int      c_copies[5];       /* copies of that value heard in a row (255 at most); 0 none */
     int      c_other;           /* frames heard with another step code (255 at most) */
-    uint32_t a[7];              /* A0-A6, as sent (or as they will go while still to come) */
-    int      a_echoed;          /* bit i: our Ai took the caller's frame (else the fixed bits) */
+    uint32_t a[7];              /* A0-A6 as we send them (fixed) */
     int      idle_bits;         /* our idle before A0 (the spec's n_idle, set by the onset);
                                    -1 not yet fixed */
     int      onset_ms;          /* the caller's 1025 Hz onset, ms after our start-up after the
                                    answer tone began; -1 none heard */
+    int      reserved0;         /* always 0, as v90m_echo's */
 } v90m_vfc;
 int      v90m_get_vfc(const v90m_t *m, v90m_vfc *f, size_t size);
 

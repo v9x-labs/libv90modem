@@ -1,7 +1,7 @@
 the numbers and the rules
 a V.FC caller
   moving at 9.29 s: V.FC, 14400 / 14400 bit/s; diag: V.FC, data, error none
-  V.FC frames: onset 460 ms, idle 186 bits, echoed 59, other 0
+  V.FC frames: onset 460 ms, idle 178 bits, other 0
     C0 0000111101111100100000111 x7
     C1 1010101001111010010001111 x4
     C2 0100100001111110100000101 x4
@@ -16,4 +16,4 @@ a V.FC caller
     A6 1110111101111110000001001
   the answerer read 65 octets, the caller 65
   the caller gone: ended after 1.01 s, VFCA_ERR_LOST, V.FC, data reached 1
-test_vfc_api: 70 checks, 0 failures
+test_vfc_api: 73 checks, 0 failures

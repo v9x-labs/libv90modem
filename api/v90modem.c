@@ -1529,8 +1529,7 @@ static void vfc_of(const v90m_t *m, v90m_vfc *f)
     f->valid = 1;
     for (i = 0; i < 5; i++) { f->c[i] = v->cf[i]; f->c_copies[i] = v->cf_n[i]; }
     f->c_other = v->cf_other;
-    for (i = 0; i < 7; i++) f->a[i] = v->a8.a[i];
-    f->a_echoed = v->a_echo;
+    for (i = 0; i < 7; i++) f->a[i] = vfc_a8_fixed[i];
     if (v->state != VFCA_ANS) {
         f->idle_bits = v->a8.n_idle;
         if (v->onset_at >= 0) f->onset_ms = v->onset_at / 8;

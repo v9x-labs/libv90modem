@@ -776,7 +776,8 @@ Appended in 0.9.0 after `echo`: `v90m_vfc vfc`, which
 `int v90m_get_vfc(const v90m_t *m, v90m_vfc *f, size_t size)` also fills
 (issue #43), versioned by size as `v90m_get_echo` is. It holds V.FC's
 800-baud exchange, for a host's call log: the caller's 40-bit frames C0-C4
-as our receiver decoded them, and our A0-A6. A Courier set up otherwise
+as our receiver decoded them (logged only: they change nothing), and our
+A0-A6. A Courier set up otherwise
 (its S54, 3429 off) sends other frames; the log shows which. A frame is
 its bits 15-39 in a `uint32_t`: bit i is frame bit 15 + i, so printing
 bits 0 to 24 in that order gives them as sent; bits 15-17 are the step
@@ -789,10 +790,10 @@ code (C0 000, C1 101, C2 010, C3 110, C4 111).
 | `uint32_t c[5]` | C0-C4 as last decoded; 0 none |
 | `int c_copies[5]` | copies of that value heard in a row (255 at most) |
 | `int c_other` | frames heard with another step code (255 at most) |
-| `uint32_t a[7]` | A0-A6 as sent, or as they will go while still to come |
-| `int a_echoed` | bit i: our Ai took the caller's frame (A0 C0, A3 C2, A4 C3, A6 C4); else it is the spec's fixed bits. A1, A2 and A5 are always fixed (C1 comes after A1 has begun) |
+| `uint32_t a[7]` | A0-A6 as we send them: the spec's fixed bits, whatever the caller's frames say (no capture shows a Courier answerer change one) |
 | `int idle_bits` | our idle before A0 (the spec's n_idle, even), set by the caller's onset; -1 until fixed |
 | `int onset_ms` | the caller's 1025 Hz onset, ms after our start-up began (after the answer tone); -1 none heard |
+| `int reserved0` | always 0, as `v90m_echo`'s |
 
 Cheap: fine to read after every sample, and safe from a callback.
 `v90m-replay -C` prints it. `test/api/test_vfc_api.c` checks it against

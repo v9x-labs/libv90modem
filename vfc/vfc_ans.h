@@ -6,9 +6,9 @@
  *              the caller's 800 Hz lasts and 116 ms after (spec 2, 3.1)
  *   VFCA_S800  the 800-baud start-up (vfc_s800.h): silence, marker, probe,
  *              the 2400 Hz channel with the message, idle and the frames
- *              A0-A6; the caller's 1025 Hz onset places A0 (+298.25 ms),
- *              and its frames C0, C2, C3 and C4, decoded, become our A0,
- *              A3, A4 and A6 (spec 3, 4)
+ *              A0-A6 (fixed); the caller's 1025 Hz onset places A0
+ *              (+298.25 ms), and its frames C0-C4 are decoded for the log
+ *              (spec 3, 4)
  *   VFCA_T1    our training 1 (GPA), ones then zeros, cut 20.7 ms after the
  *              caller's S is heard (spec 5)
  *   VFCA_WAIT  silent while the caller trains; our receiver trains on its
@@ -68,12 +68,11 @@ typedef struct {
     int32_t  t1_at;                 /* our training 1's first sample, a8's; -1 not yet */
     /* the caller's frames as decoded, for the log (v90m_get_vfc): C0-C4's
      * bits 15-39 (bit i = frame bit 15 + i), the copies of that value heard
-     * in a row (0: none), frames with another step code; a_echo bit f: our
-     * frame f took the caller's (else the spec's fixed bits) */
+     * in a row (0: none), frames with another step code. Logged only: our
+     * A frames are fixed (vfc_a8_fixed) */
     uint32_t cf[5];
     uint8_t  cf_n[5];
     uint8_t  cf_other;
-    uint8_t  a_echo;
     /* training 1, sequence 2 and data mode */
     vfc_mod_t mod;
     vfc_trn_t trn;

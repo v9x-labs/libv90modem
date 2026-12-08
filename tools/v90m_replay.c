@@ -77,11 +77,11 @@
  *               after that LNA our forward carrier stopped
  *   -C          V.FC offered (V90M_MOD_VFC, experimental, 0.9.0). When the
  *               caller's 800 Hz came, lines after the modulation line from
- *               v90m_get_vfc: "vfc: onset O ms, idle I bits, echoed E, other
- *               N", then "vfc: Ck BITS xCOPIES" for each of the caller's
- *               frames C0-C4 and "vfc: Ak BITS" for each of ours A0-A6
- *               (frame bits 15-39 as sent; an echoed frame is marked "<-
- *               Ck"); a run whose caller sent no 800 Hz prints nothing more
+ *               v90m_get_vfc: "vfc: onset O ms, idle I bits, other N", then
+ *               "vfc: Ck BITS xCOPIES" for each of the caller's frames C0-C4
+ *               and "vfc: Ak BITS" for each of ours A0-A6 (frame bits 15-39
+ *               as sent); a run whose caller sent no 800 Hz prints nothing
+ *               more
  *   -M         in data mode transmit mark only (binary 1, the idle line)
  *               in place of what the V.42 endpoint sends: "our transmit
  *               differs in 0" then proves the recording modem sent nothing
@@ -496,17 +496,14 @@ static long opt_rms;    /* -r, 0 = from opt_hund */
 static void vfc_bits(uint32_t b) { int i; for (i = 0; i < 25; i++) putchar('0' + (int)((b >> i) & 1u)); }
 static void vfc_report(const v90m_t *m)
 {
-    static const int c_of_a[7] = { 0, -1, -1, 2, 3, -1, 4 };
     v90m_vfc f;
     int i;
     (void)v90m_get_vfc(m, &f, sizeof f);
     if (!f.valid) return;
-    printf("vfc: onset %d ms, idle %d bits, echoed %02x, other %d\n", f.onset_ms, f.idle_bits, (unsigned)f.a_echoed, f.c_other);
+    printf("vfc: onset %d ms, idle %d bits, other %d\n", f.onset_ms, f.idle_bits, f.c_other);
     for (i = 0; i < 5; i++) { printf("vfc: C%d ", i); vfc_bits(f.c[i]); printf(" x%d\n", f.c_copies[i]); }
     for (i = 0; i < 7; i++) {
-        printf("vfc: A%d ", i); vfc_bits(f.a[i]);
-        if ((f.a_echoed >> i) & 1) printf(" <- C%d", c_of_a[i]);
-        printf("\n");
+        printf("vfc: A%d ", i); vfc_bits(f.a[i]); printf("\n");
     }
 }
 

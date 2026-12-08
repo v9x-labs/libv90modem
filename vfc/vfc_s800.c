@@ -88,7 +88,7 @@ int32_t vfc_id_tx(vfc_id_t *s)
 #define A8_MARKER   760
 #define A8_PROBE    1560
 #define A8_GAP      3320
-#define A8_CHAN     3383        /* the channel's first sample; symbol 0 at + 30 */
+#define A8_CHAN     VFC_A8_CHAN /* the channel's first sample; symbol 0 at + 30 */
 #define A8_ALT      81          /* alternation symbols */
 #define A8_MSG      183         /* fill 25, preamble 70, the 88-bit block */
 #define A8_FRAMES_BITS (6u * 160u + 3u * 40u + 39u)
@@ -109,14 +109,12 @@ const uint32_t vfc_a8_fixed[VFC_A8_FRAMES] = {
 
 void vfc_a8_init(vfc_a8_t *s)
 {
-    unsigned i;
     vfc_m8_init(&s->m, vfc_a8_pb, 30, -30);
     v34_scr_init(&s->scr, V34_GPA);
     /* the alternation's channel bits, 0 then 1 a symbol, fill the register:
      * the newest (bit 0) a 1 */
     s->scr.sr = 0x555555u & 0x7FFFFF;
-    s->n = 0; s->bit = 0; s->n_idle = -1; s->q = 0; s->locked = 0;
-    for (i = 0; i < VFC_A8_FRAMES; i++) s->a[i] = vfc_a8_fixed[i];
+    s->n = 0; s->bit = 0; s->n_idle = -1; s->q = 0;
 }
 
 /* the scrambler's input for data bit i (after the alternation); -1 past
@@ -136,28 +134,20 @@ static int a8_data(vfc_a8_t *s, uint32_t i)
     j = i - (uint32_t)s->n_idle;
     if (j >= A8_FRAMES_BITS) return -1;
     f = j / 160u; w = j % 40u;
-    if (j % 160u == 0) s->locked |= (uint8_t)(1u << f);
-    return w < 15 ? (int)((A8_HDR >> (14 - w)) & 1u) : (int)((s->a[f] >> (w - 15)) & 1u);
+    return w < 15 ? (int)((A8_HDR >> (14 - w)) & 1u) : (int)((vfc_a8_fixed[f] >> (w - 15)) & 1u);
 }
 
 int vfc_a8_place_a0(vfc_a8_t *s, int32_t a0)
 {
     int32_t n_idle, sent;
     if (s->n_idle >= 0) return 0;
-    /* A0's centre is 5133 + 5 n_idle: the nearest even n_idle */
+    /* A0's centre is VFC_A8_A0(0) + 5 n_idle: the nearest even n_idle */
     n_idle = a0 - VFC_A8_A0(0) + 5;
     n_idle = n_idle < 0 ? 0 : n_idle / 10 * 2;
     sent = (int32_t)s->bit - A8_MSG;            /* idle ones already out (or due) */
     if (sent > n_idle) n_idle = (sent + 1) & ~1;
     if (n_idle > 32000) n_idle = 32000;
     s->n_idle = (int16_t)n_idle;
-    return 1;
-}
-
-int vfc_a8_frame(vfc_a8_t *s, unsigned f, uint32_t bits)
-{
-    if (f >= VFC_A8_FRAMES || (s->locked >> f) & 1u) return 0;
-    s->a[f] = bits & 0x1FFFFFFu;
     return 1;
 }
 

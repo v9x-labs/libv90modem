@@ -12,8 +12,9 @@
  *
  * Also our 800-baud synthesis (vfc_s800.h) against the spec's reference
  * waveforms (spec 11: vfc_ref_id.raw, the answer tone with the ID from its
- * onset; vfc_ref_ans800.raw, the start-up with n_idle 264), from VFC_REF's
- * directory; missing ones are skipped. */
+ * onset; vfc_ref_ans800.raw, the start-up with n_idle 264: its channel at
+ * 3423 as corrected 2026-12-08), from VFC_REF's directory; missing ones
+ * are skipped. And what the bench's answerer sent in vfc_p10 against ours. */
 #include "test.h"
 #include "vfc_ans.h"
 
@@ -48,17 +49,14 @@ static int16_t *load(const char *dir, const char *name, int *n)
 
 static void print_bits(uint32_t b) { int i; for (i = 0; i < 25; i++) putchar('0' + (int)((b >> i) & 1u)); }
 
-/* the caller's frames as decoded, and what became of them */
+/* the caller's frames as decoded (logged only: ours are fixed) */
 static void print_frames(const vfc_ans_t *v)
 {
-    static const int a_of_c[5] = { 0, -1, 3, 4, 6 };
     int i;
     printf("  1025 Hz onset at start-up sample %d, A0 at %d (n_idle %d), training 1 at %d; frames with another step %d\n",
            (int)v->onset_at, (int)vfc_a8_a0(&v->a8), (int)v->a8.n_idle, (int)v->t1_at, v->cf_other);
     for (i = 0; i < 5; i++) {
-        printf("  C%d ", i); print_bits(v->cf[i]); printf(" x%d", v->cf_n[i]);
-        if (a_of_c[i] >= 0) printf(" -> A%d %s", a_of_c[i], (v->a_echo >> a_of_c[i]) & 1u ? "echoed" : "fixed");
-        printf("\n");
+        printf("  C%d ", i); print_bits(v->cf[i]); printf(" x%d\n", v->cf_n[i]);
     }
 }
 
@@ -117,9 +115,121 @@ static void references(const char *dir)
         for (i = 0; i < n; i++) ours[i] = vfc_a8_tx(&a8) / 2.0;
         printf("  vfc_ref_ans800.raw: %d samples, ours %.1f dB under it; A0 at %d\n", n, snr_db(ours, r, n), (int)vfc_a8_a0(&a8));
         CHECK(snr_db(ours, r, n) > 55);
-        CHECK_EQ_I(vfc_a8_a0(&a8), 6453);
+        CHECK_EQ_I(vfc_a8_a0(&a8), 6493);
         free(r);
     } else printf("  vfc_ref_ans800.raw: not found, skipped\n");
+}
+
+/* the sent mu-law column of a recording, linear (G.711) */
+static double ulaw(uint8_t c)
+{
+    int u = ~c & 0xFF, t = (((u & 0x0F) << 3) + 0x84) << ((u & 0x70) >> 4);
+    return (u & 0x80) ? 0x84 - t : t - 0x84;
+}
+static double *load_sent(const char *dir, const char *name, int *n)
+{
+    char path[1024];
+    FILE *f;
+    long len;
+    uint8_t *raw;
+    double *y;
+    int i, nb;
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    if (!(f = fopen(path, "rb"))) return NULL;
+    fseek(f, 0, SEEK_END); len = ftell(f); fseek(f, 0, SEEK_SET);
+    raw = malloc((size_t)len);
+    if (!raw || fread(raw, 1, (size_t)len, f) != (size_t)len || len < 8 || memcmp(raw, "V90DLIN1", 8)) { fclose(f); free(raw); return NULL; }
+    fclose(f);
+    nb = (int)((len - 8) / 240);
+    y = malloc((size_t)nb * 80 * sizeof *y);
+    for (i = 0; i < nb * 80; i++) y[i] = ulaw(raw[8 + 240 * (i / 80) + 160 + i % 80]);
+    free(raw);
+    *n = nb * 80;
+    return y;
+}
+
+/* signal to error, dB, of s against g y with the least-squares g */
+static double fit_db(const double *s, const double *y, int n, double *g)
+{
+    double sy = 0, yy = 0, ss = 0;
+    int i;
+    for (i = 0; i < n; i++) { sy += s[i] * y[i]; yy += y[i] * y[i]; ss += s[i] * s[i]; }
+    *g = yy > 0 ? sy / yy : 0;
+    return 10 * log10(ss / (ss - sy * *g > 1e-9 ? ss - sy * *g : 1e-9));
+}
+
+/* what the bench's answerer sent in vfc_p10 (its synthesised ID and
+ * start-up: CONNECT 14400/VFC), against ours, sample by sample. The ID:
+ * from the tone's onset, with the 2100 Hz tone taken out of both in 80
+ * sample blocks (its level and phase fitted per block, so its reversals
+ * cost a block each); the start-up: placed by its marker, n_idle the best
+ * of every even value, the whole start-up to its last symbol. The level
+ * is the least-squares gain; mu-law bounds the figure near 38 dB */
+#define P10_ID 12000
+static void block_detone(double *x, int n)
+{
+    int b, i;
+    for (b = 0; b + 80 <= n; b += 80) {
+        double cc = 0, ss = 0, cs = 0, xc = 0, xs = 0, det, a, bb;
+        for (i = b; i < b + 80; i++) {
+            double c = cos(6.283185307179586 * 2100 * i / 8000.0), sn = sin(6.283185307179586 * 2100 * i / 8000.0);
+            cc += c * c; ss += sn * sn; cs += c * sn; xc += x[i] * c; xs += x[i] * sn;
+        }
+        det = cc * ss - cs * cs;
+        a = (xc * ss - xs * cs) / det; bb = (xs * cc - xc * cs) / det;
+        for (i = b; i < b + 80; i++)
+            x[i] -= a * cos(6.283185307179586 * 2100 * i / 8000.0) + bb * sin(6.283185307179586 * 2100 * i / 8000.0);
+    }
+}
+/* ours with n_idle k against x from its first sample */
+static double a8_db(const double *x, int k, double *g)
+{
+    static double ys[16000];
+    static vfc_a8_t a8;
+    int i, len = VFC_A8_A0(k) + 5590 + 31;
+    vfc_a8_init(&a8);
+    (void)vfc_a8_place_a0(&a8, VFC_A8_A0(k));
+    for (i = 0; i < len; i++) ys[i] = vfc_a8_tx(&a8) / 2.0;
+    return fit_db(x, ys, len, g);
+}
+static void p10_sent(const char *dir, const char *name)
+{
+    static double s[P10_ID], y[P10_ID];
+    static vfc_id_t id;
+    double *x, g, db, best = -99, best_g = 0;
+    int n, i, on, o, t, k, best_o = 0, best_t = 0, best_n = 0;
+    printf("%s: what the bench sent, against ours\n", name);
+    if (!(x = load_sent(dir, name, &n))) { printf("  not found in %s: skipped\n", dir); return; }
+    /* the answer tone's onset after 8 s (the call's second ring) */
+    for (on = 8 * 8000; on < n && fabs(x[on]) < 2000; on++) ;
+    CHECK(on + P10_ID < n);
+    if (on + P10_ID >= n) { free(x); return; }
+    for (o = on - 8; o <= on + 8; o++) {
+        vfc_id_init(&id);
+        for (i = 0; i < P10_ID; i++) { s[i] = x[o + i]; y[i] = vfc_id_tx(&id) / 2.0; }
+        block_detone(s, P10_ID); block_detone(y, P10_ID);
+        if ((db = fit_db(s, y, P10_ID, &g)) > best) { best = db; best_o = o; best_g = g; }
+    }
+    printf("  the ID: tone onset at sample %d, ours from %d (%+d): %.1f dB, gain %.3f\n", on, best_o, best_o - on, best, best_g);
+    CHECK(best > 25);
+    /* the start-up: its marker begins 760 samples in, after the tone and
+     * a silence (mu-law's quietest codes); n_idle the best even value,
+     * then the start a sample either way */
+    for (t = on + P10_ID, k = 0; t < n && k < 400; t++) k = fabs(x[t]) <= 40 ? k + 1 : 0;   /* 50 ms quiet */
+    for (; t < n && fabs(x[t]) <= 40; t++) ;                        /* the marker's first sample */
+    t -= 760;
+    CHECK(t > on + P10_ID && t + 16000 < n);
+    if (t <= on + P10_ID || t + 16000 >= n) { free(x); return; }
+    best = -99;
+    for (k = 0; k <= 800; k += 2)
+        if ((db = a8_db(x + t, k, &g)) > best) { best = db; best_n = k; best_g = g; }
+    best_t = t;
+    for (o = t - 3; o <= t + 3; o++)
+        if ((db = a8_db(x + o, best_n, &g)) > best) { best = db; best_g = g; best_t = o; }
+    printf("  the start-up: from sample %d (%.3f s, %d after the tone's onset), n_idle %d, A0 at %d: %.1f dB, gain %.3f\n",
+           best_t, best_t / 8000.0, best_t - on, best_n, VFC_A8_A0(best_n), best, best_g);
+    CHECK(best > 30);
+    free(x);
 }
 
 static void replay(const char *dir, const char *name, int min_odp)
@@ -153,7 +263,6 @@ static void replay(const char *dir, const char *name, int min_odp)
     print_frames(&v);
     CHECK(started);
     CHECK(v.onset_at >= 0);
-    CHECK_EQ_I(v.a_echo, 0x59);
     for (j = 0; j < 5; j++) CHECK(v.cf_n[j] >= 4);
     CHECK_EQ_I(v.state, VFCA_DATA);
     CHECK_EQ_I(v.e_far, VFC_E_14400);
@@ -187,5 +296,6 @@ int main(void)
     /* our synthesised start-up live (spec 0): its caller's C2 is not spec
      * 10's (frame bits 19 and 35) */
     replay(dir, "vfc-p10-call1-2026-12-08.cap", 500);
+    p10_sent(dir, "vfc-p10-call1-2026-12-08.cap");
     T_REPORT("vfc test_replay");
 }

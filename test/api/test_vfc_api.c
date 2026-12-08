@@ -72,22 +72,21 @@ static void print_bits(uint32_t b) { int i; for (i = 0; i < 25; i++) putchar('0'
 /* v90m_get_vfc: the caller's frames, ours, as a call log would print them */
 static void check_frames(void)
 {
-    static const int a_of_c[5] = { 0, -1, 3, 4, 6 };
+    static const uint32_t fixed[7] = { 0x1C13EF0u, 0x1E25E55u, 0x1404E61u, 0x1417E12u, 0x1C00E03u, 0x1800E07u, 0x1207EF7u };
     v90m_vfc f;
     v90m_status st;
     int i;
     CHECK_EQ_I(v90m_get_vfc(an, &f, sizeof f), (int)sizeof f);
     CHECK_EQ_I(f.size, sizeof f);
-    printf("  V.FC frames: onset %d ms, idle %d bits, echoed %02X, other %d\n", f.onset_ms, f.idle_bits, (unsigned)f.a_echoed, f.c_other);
+    printf("  V.FC frames: onset %d ms, idle %d bits, other %d\n", f.onset_ms, f.idle_bits, f.c_other);
     for (i = 0; i < 5; i++) {
         printf("    C%d ", i); print_bits(f.c[i]); printf(" x%d\n", f.c_copies[i]);
         CHECK_EQ_I(f.c[i], cl.c_cf[i]);
         CHECK(f.c_copies[i] >= 3);
-        if (a_of_c[i] >= 0) CHECK_EQ_I(f.a[a_of_c[i]], cl.c_cf[i]);
     }
-    for (i = 0; i < 7; i++) { printf("    A%d ", i); print_bits(f.a[i]); printf("\n"); }
+    for (i = 0; i < 7; i++) { printf("    A%d ", i); print_bits(f.a[i]); printf("\n"); CHECK_EQ_I(f.a[i], fixed[i]); }
     CHECK_EQ_I(f.valid, 1);
-    CHECK_EQ_I(f.a_echoed, 0x59);
+    CHECK_EQ_I(f.reserved0, 0);
     CHECK_EQ_I(f.c_other, 0);
     CHECK(f.onset_ms > 300 && f.onset_ms < 700);
     CHECK(f.idle_bits >= 0 && f.idle_bits % 2 == 0);
@@ -166,7 +165,7 @@ static void test_call(void)
         /* kept after the end */
         v90m_vfc f;
         (void)v90m_get_vfc(an, &f, sizeof f);
-        CHECK_EQ_I(f.valid, 1); CHECK_EQ_I(f.a_echoed, 0x59);
+        CHECK_EQ_I(f.valid, 1); CHECK_EQ_I(f.c[4], cl.c_cf[4]);
     }
     v90m_destroy(an);
     v90m_async_destroy(an_a); v90m_async_destroy(cl_a);

@@ -48,15 +48,20 @@ int32_t vfc_id_tx(vfc_id_t *s);     /* Q1 */
 
 /* ---- the answerer's start-up after the answer tone (spec 3.2-3.5, 4) ---
  * Samples from its start: 0-759 silence, 760-1559 the marker, 1560-3319
- * the probe, 3320-3382 silence, then the channel on 2400 Hz (symbol k at
- * 3413 + 10 k): 81 symbols of alternation, then through the start-up
- * scrambler (GPA, its register continuing from the alternation) the
- * 183-bit message, n_idle ones, A0-A5 x 4 and A6 x 4 with the last copy
- * cut after its bit 38; then nothing. A0's first bit sits on the symbol
- * centred at 5133 + 5 n_idle (n_idle even). */
+ * the probe, then silence to VFC_A8_CHAN, then the channel on 2400 Hz
+ * (symbol k at VFC_A8_CHAN + 30 + 10 k): 81 symbols of alternation, then
+ * through the start-up scrambler (GPA, its register continuing from the
+ * alternation) the 183-bit message, n_idle ones, A0-A5 x 4 and A6 x 4 with
+ * the last copy cut after its bit 38; then nothing. A0's first bit sits on
+ * the symbol centred at VFC_A8_CHAN + 1750 + 5 n_idle (n_idle even).
+ *
+ * VFC_A8_CHAN is spec 3.2's as corrected (2026-12-08): what vfc_p10 sent
+ * when it connected with every part synthesised (its capture's tx, sample
+ * by sample: test_replay). */
+#define VFC_A8_CHAN     3423
 #define VFC_A8_FRAMES   7
 #define VFC_A8_IDLE_DEF 264         /* n_idle when nothing placed A0 (spec 4.3) */
-#define VFC_A8_A0(n_idle) (5133 + 5 * (int32_t)(n_idle))
+#define VFC_A8_A0(n_idle) (VFC_A8_CHAN + 1750 + 5 * (int32_t)(n_idle))
 #define VFC_A8_T1_AFTER_A0 5628     /* our training 1 after A0 (spec 5.3) */
 typedef struct {
     vfc_m8_t  m;
@@ -65,10 +70,11 @@ typedef struct {
     uint32_t  bit;              /* data bits sent after the alternation */
     int16_t   n_idle;           /* -1: open (ones go on) */
     uint8_t   q;
-    uint8_t   locked;           /* bit f: frame f's content is taken (its first copy began) */
-    uint32_t  a[VFC_A8_FRAMES]; /* A0-A6, frame bits 15-39: bit i = frame bit 15 + i */
 } vfc_a8_t;
-/* the frames as spec 4.2 gives them (a Courier set up as ours: S54=128) */
+/* the frames A0-A6 as spec 4.2 gives them, the bits vfc_p10 sent (CONNECT
+ * 14400/VFC), whatever the caller's frames say: no capture shows a
+ * Courier's A frame follow a C frame (vfc-id, team-lead ruling,
+ * 2026-12-08). Frame bits 15-39: bit i = frame bit 15 + i */
 extern const uint32_t vfc_a8_fixed[VFC_A8_FRAMES];
 void    vfc_a8_init(vfc_a8_t *s);
 int32_t vfc_a8_tx(vfc_a8_t *s);     /* Q1 */
@@ -78,8 +84,6 @@ int32_t vfc_a8_tx(vfc_a8_t *s);     /* Q1 */
 int     vfc_a8_place_a0(vfc_a8_t *s, int32_t a0);
 /* A0's centre, -1 while n_idle is open */
 static inline int32_t vfc_a8_a0(const vfc_a8_t *s) { return s->n_idle < 0 ? -1 : VFC_A8_A0(s->n_idle); }
-/* frame f's content (bits 15-39); 0 if its first copy has begun */
-int     vfc_a8_frame(vfc_a8_t *s, unsigned f, uint32_t bits);
 /* 1 once the last symbol's pulse has ended */
 static inline int vfc_a8_done(const vfc_a8_t *s) { return s->n_idle >= 0 && s->n > VFC_A8_A0(s->n_idle) + 5590 + 30; }
 

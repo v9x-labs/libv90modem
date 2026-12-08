@@ -91,25 +91,20 @@ static void test_call(const call_case *cc)
            v.state, v.err, (unsigned)v.r_far, (unsigned)v.e_far, data_n / (double)FS, vfc_ans_snr_db10(&v) / 10.0,
            (unsigned)v.rx.shell_bad, (unsigned)v.rx.viol);
     {
-        /* the frames: what we decoded, what we sent, what the caller heard */
-        static const int a_of_c[5] = { 0, -1, 3, 4, 6 };
+        /* the frames: what we decoded (logged only), what the caller heard
+         * (ours, fixed whatever it sent) */
         int i, k;
         printf("  onset at %d, A0 at %d (n_idle %d), training 1 at %d; frames with another step %d\n",
                (int)v.onset_at, (int)vfc_a8_a0(&v.a8), (int)v.a8.n_idle, (int)v.t1_at, v.cf_other);
         for (i = 0; i < 5; i++) {
-            printf("  C%d ", i); print_bits(v.cf[i]); printf(" x%d", v.cf_n[i]);
-            if (a_of_c[i] >= 0) printf(" -> A%d%s", a_of_c[i], (v.a_echo >> a_of_c[i]) & 1u ? "" : " (not echoed)");
-            printf("\n");
+            printf("  C%d ", i); print_bits(v.cf[i]); printf(" x%d\n", v.cf_n[i]);
             CHECK_EQ_I(v.cf[i], c.c_cf[i]);
             CHECK(v.cf_n[i] >= 3);
-            if (a_of_c[i] >= 0) { CHECK_EQ_I(v.a8.a[a_of_c[i]], c.c_cf[i]); CHECK((v.a_echo >> a_of_c[i]) & 1u); }
         }
-        CHECK_EQ_I(v.a_echo, 0x59);
-        CHECK_EQ_I(v.a8.a[1], vfc_a8_fixed[1]); CHECK_EQ_I(v.a8.a[2], vfc_a8_fixed[2]); CHECK_EQ_I(v.a8.a[5], vfc_a8_fixed[5]);
         /* the caller heard A0-A5 x 4 and at least 3 of A6, in order */
         for (i = 0, k = 0; i < 7; i++) {
             int got = 0;
-            while (k < c.n_heard && c.heard[k] == v.a8.a[i]) { k++; got++; }
+            while (k < c.n_heard && c.heard[k] == vfc_a8_fixed[i]) { k++; got++; }
             CHECK(got >= (i == 6 ? 3 : 4));
         }
         /* A0 298.25 ms (+- a symbol) after the onset our detector saw */

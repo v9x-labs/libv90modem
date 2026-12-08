@@ -717,8 +717,8 @@ four in a row, more than half of each block's power at 800 Hz), before any
 CM. Heard, the call is V.FC's (`V90M_CONN_VFC` in `v90m_diag.selected`,
 phase "tone"): the answer tone goes on while the 800 Hz lasts and 116 ms
 after, then the start-up of the spec (`vfc/README.md`): the 800-baud part
-(marker, probe, our 2400 Hz channel with its frames A0-A6, which echo the
-caller's C frames where the spec says so; A0 298 ms after the caller's
+(marker, probe, our 2400 Hz channel with its fixed frames A0-A6, the
+bits a Courier connected to; A0 298 ms after the caller's
 1025 Hz begins), our training 1 (3429 baud), the caller's, sequence 2 with the rate
 sequences, then data mode at 14400 bit/s both ways (`CONNECTED`,
 `tx_bps` and `rx_bps` 14400). Any other caller is answered exactly as

@@ -26,10 +26,11 @@ against a real V.FC caller. From our own spec of the USR Courier's V.FC
   with "ROCK" frames, 800 baud on 2000 Hz, -21.2 dBm0): every caller
   hears it, V.FC or not. After the tone, the 800-baud start-up (marker,
   probe, our 2400 Hz channel with its message and frames A0-A6); the
-  caller's frames C0-C4 are decoded off its 1025 Hz channel and echoed in
-  A0, A3, A4 and A6 (A1, A2 and A5 fixed); A0 298 ms after the caller's
-  onset. Each rule verified live against a Courier (vfc_p10, p9); ours
-  checked against the spec's reference waveforms (64.5 and 78.7 dB) and
+  frames are the spec's fixed bits, the ones vfc_p10 sent; the caller's
+  C0-C4 are decoded off its 1025 Hz channel for the call log only. A0
+  298 ms after the caller's onset. Each rule verified live against a Courier (vfc_p10, p9); ours
+  checked against the spec's reference waveforms (64.5 and 78.7 dB), what
+  the bench sent live in vfc_p10 (the mu-law limit: 26.2 and 37.8 dB) and
   three recorded Courier calls (`make -C vfc replay`: the frames decoded,
   the data with no error). The ID under V.8's ANSam is untried (p10 used
   the plain tone). Simulation: `vfc/test/test_s800`, `test_ans`,
