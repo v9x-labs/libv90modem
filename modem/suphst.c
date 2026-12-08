@@ -1,0 +1,160 @@
+/* The link supervisor's rules for HST (0.9.0, #23 stage 6, #51): our
+ * level, our forward channel's ceiling, and, holding the back channel (we
+ * receive the forward one), when to ask the holder for a rate change or a
+ * retrain, or give up. Until stage 6 they were the answering engine's own
+ * (ans_hst.c); they are the supervisor's now, unchanged. HST was never in
+ * the supervisor's shadow (its measurements cost 0.37 % of its data mode,
+ * api/v90modem.c sup_measured), so no shadow record changes either.
+ *
+ *  - level: 6 dB under the configured one (half its RMS), the configured
+ *    one with V90M_OPT_HST_FULL_LEVEL (hst-facts `Level`);
+ *  - forward ceiling: 9600 (HST_FWD_MAX_CODE), 14400 with
+ *    V90M_OPT_HST_FWD_FULL ([REC] 2026-12-05..08);
+ *  - holding back (hst.h HST_UP_MS ...; spec "Rate changes", decision 15;
+ *    Task 22b, Task 23): every HST_UP_MS the next agreed rate up to max_up
+ *    (0x3R) when the forward receiver was "good" (hst_frx_mse under
+ *    hst_good_mse of that rate) HST_UP_PCT % of the time, never within
+ *    HST_UP_MS of a downshift; one agreed rate lower (0x2R) on
+ *    HST_DOWN_ERRS frame errors within HST_DOWN_MS of the first, or
+ *    HST_RC_FAILS failed retrains within HST_DOWN_MS of the first (a
+ *    failed one is tried again at the same rate), at the lowest the end;
+ *    the receiver out of data by itself, the carrier there: a retrain at
+ *    the rate in force (a failed one within HST_RC_HOLD_MS of a retrain's
+ *    data), the HST_CY_N-th within HST_CY_MS one agreed rate lower, at the
+ *    lowest the end. */
+#include "suphst.h"
+#include "callev.h"
+
+#define MS(ms) ((int32_t)(ms) * 8)
+
+int suphst_level(int level, int full)
+{
+    return full ? level : level / 2;
+}
+
+uint8_t suphst_fwd_cap(int full)
+{
+    return (uint8_t)(full ? 6 : HST_FWD_MAX_CODE);
+}
+
+/* the agreed rate next above the one in force, up to max_up; the next
+ * below r; 0 none */
+static int code_up(const hst_t *h)
+{
+    int c;
+    for (c = h->code + 1; c <= 6 && c <= h->link.cap_up_code; c++) if (h->link.agreed_rates & (1u << c)) return c;
+    return 0;
+}
+static int code_below(const hst_t *h, int r)
+{
+    int c;
+    for (c = r - 1; c >= 2; c--) if (h->link.agreed_rates & (1u << c)) return c;
+    return 0;
+}
+
+void suphst_start(hst_t *h)
+{
+    h->fe_t = h->fl_t = h->cy_t = -1;
+    h->since_down = MS(HST_UP_MS);
+}
+
+void suphst_win_reset(hst_t *h)
+{
+    h->up_t = h->up_all = h->up_good = 0;
+    h->fe_t = -1; h->fe_n = 0;
+}
+
+void suphst_role(hst_t *h)
+{
+    h->hold_t = 0;
+    h->cy_t = -1; h->cy_n = 0;
+    suphst_win_reset(h);
+}
+
+void suphst_clock(hst_t *h)
+{
+    if (h->since_down < MS(HST_UP_MS)) h->since_down++;
+    if (h->fl_t >= 0 && ++h->fl_t > MS(HST_DOWN_MS)) h->fl_t = -1;
+    if (h->cy_t >= 0 && ++h->cy_t > MS(HST_CY_MS)) h->cy_t = -1;
+}
+
+/* a retrain at r failed: again at r, or after HST_RC_FAILS within
+ * HST_DOWN_MS of the first one rate lower; at the lowest agreed rate the
+ * end (spec "end codes") */
+int suphst_failed(hst_t *h, int r)
+{
+    int lower;
+    h->hold_t = 0;
+    if (h->fl_t < 0) { h->fl_t = 0; h->fl_n = 0; }
+    if (++h->fl_n < HST_RC_FAILS) return SUPHST_ASK(0x20 | r, WHY_OURS);
+    lower = code_below(h, r);
+    if (!lower) return SUPHST_END;
+    h->fl_t = -1;
+    h->cy_t = -1;
+    h->since_down = 0;
+    return SUPHST_ASK(0x20 | lower, WHY_OURS);
+}
+
+/* the receiver out of data mode by itself, the carrier there, no retrain
+ * on probation: a retrain at the rate in force, but the HST_CY_N-th within
+ * HST_CY_MS one agreed rate lower, or at the lowest the end (hst.h; the
+ * Task 22b review's M2) */
+static int unlock_cycle(hst_t *h)
+{
+    int lower;
+    if (h->cy_t < 0) { h->cy_t = 0; h->cy_n = 0; }
+    if (++h->cy_n < HST_CY_N) return SUPHST_ASK(0x20 | h->code, WHY_RX_LOST);
+    h->cy_t = -1;
+    lower = code_below(h, h->code);
+    if (!lower) return SUPHST_END;
+    h->fl_t = -1;
+    h->since_down = 0;
+    return SUPHST_ASK(0x20 | lower, WHY_RX_LOST);
+}
+
+int suphst_back(hst_t *h, int st, int d)
+{
+    int nxt, lower;
+    /* the upshift's window: each ms, good when the receiver is in data
+     * under the next rate's threshold (docs/limits.md: read at the rate in
+     * force, the receiver's error is the next rate's on the same line) */
+    nxt = code_up(h);
+    if ((++h->up_t & 7) == 0) {
+        h->up_all++;
+        if (nxt && st == HST_FRX_DATA && hst_frx_mse(&h->frx) < hst_good_mse[nxt]) h->up_good++;
+    }
+    if (st != HST_FRX_DATA) {
+        /* the receiver out of data by itself, the carrier there (a lost
+         * lock, a failed training, a dropout over HST_FRX_LOSS_MS with the
+         * carrier back): a retrain at the rate in force (unlock_cycle);
+         * within HST_RC_HOLD_MS of a retrain's data, that retrain failed.
+         * No carrier: the watchdogs (ans_hst.c tick_hst) */
+        if (st == HST_FRX_UNLOCKED || st == HST_FRX_TRAINFAIL || (st == HST_FRX_NOCARRIER && hst_frx_carrier(&h->frx))) {
+            if (h->hold_t > 0) return suphst_failed(h, h->code);
+            return unlock_cycle(h);     /* suphst_failed has bounded fl_n and fl_t already (audit 2 HST-B5) */
+        }
+        return 0;
+    }
+    if (h->hold_t > 0) h->hold_t--;
+    /* frame errors: HST_DOWN_ERRS within HST_DOWN_MS of the first */
+    if (h->fe_t >= 0 && ++h->fe_t > MS(HST_DOWN_MS)) h->fe_t = -1;
+    if (d > 0) {
+        if (h->fe_t < 0) { h->fe_t = 0; h->fe_n = 0; }
+        h->fe_n += d;
+    }
+    if (h->fe_t >= 0 && h->fe_n >= HST_DOWN_ERRS) {
+        h->fe_t = -1;
+        lower = code_below(h, h->code);
+        if (lower) {
+            h->since_down = 0;
+            h->cy_t = -1;
+            return SUPHST_ASK(0x20 | lower, WHY_RX_ERRORS);
+        }
+    }
+    if (h->up_t >= MS(HST_UP_MS)) {
+        if (nxt && h->since_down >= MS(HST_UP_MS) && h->up_good * 100 >= h->up_all * HST_UP_PCT)
+            return SUPHST_ASK(0x30 | nxt, WHY_OURS);
+        h->up_t = h->up_all = h->up_good = 0;
+    }
+    return 0;
+}

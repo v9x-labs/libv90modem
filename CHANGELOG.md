@@ -540,6 +540,23 @@ docs/api.md, "The training watch".
 - API: rule `noisy_training` (appended). `build/bearer-trial -o 64`
   turns it on at both ends. `v90m_mem_size()` unchanged (narrowed ints).
 
+### Changed, answering: HST under the supervisor (the link supervisor's stage 6)
+
+HST's rules move out of the answering engine (`modem/ans_hst.c`) into
+the supervisor's `modem/suphst.c` (#51), unchanged: what HST decides,
+and when, is as before. They are our level (6 dB under the configured
+one unless `V90M_OPT_HST_FULL_LEVEL`), our forward channel's ceiling
+(9600 unless `V90M_OPT_HST_FWD_FULL`), and, holding the back channel,
+the upshift after 10 s of a good forward receiver, the downshift on
+frame errors or failed retrains, the retrain when the receiver unlocks,
+and giving up. The engine keeps the mechanics (the requests and their
+LNAs, the far end's changes, the reversals, the watchdogs) and writes
+each decision's `hst_ask` note. HST was never shadowed (it is not
+measured), so no record changes; `v90m_mem_size()` the same.
+`test_suphst` (new) drives the rules directly: the upshift and its
+hold-off, the frame errors' downshift, the unlock and failed-retrain
+ladders to the end, and their windows.
+
 ### Added, either role: V.32's slip watch (the link supervisor's stage 5)
 
 `V90M_OPT_V32_SLIP_REPAIR` (new, 0x1000 in `v90m_cfg.options`; off by

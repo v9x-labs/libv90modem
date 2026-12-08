@@ -504,10 +504,11 @@ static void keep_measures(v90m_t *m, int orig)
  * (modem/sup34.c, #26), stage 4 (modem/sup90d.c, sup90a.c, #27) and
  * stage 5 (modem/sup32.c, #28) */
 #define RUNGS_V34 (SUP_RUNG_RENEG_SAME | SUP_RUNG_RATE_DOWN | SUP_RUNG_RETRAIN | SUP_RUNG_RATE_UP | SUP_RUNG_GIVE_UP)
-/* HST is not measured until its own stage (#51): its receiver gives the
- * supervisor no more than its SNR, and the second of means over it cost
- * 0.37 % of HST's data mode (cost-hst's hst.fwdhold). Its decision records
- * carry the measurements as none (SUP_NA) */
+/* HST is not measured: its rules are the supervisor's own from stage 6
+ * (modem/suphst.c, #51), asked by the engine, so there is nothing to
+ * shadow; and the second of means over its receiver, which gives no more
+ * than its SNR, cost 0.37 % of HST's data mode (cost-hst's hst.fwdhold).
+ * Its decision records carry the measurements as none (SUP_NA) */
 static int sup_measured(const v90m_t *m) { return ORIGINATING(m) || m->u.a.phase != ANS_HST; }
 static void sup_measure(v90m_t *m, int orig, int moving, uint32_t n)
 {

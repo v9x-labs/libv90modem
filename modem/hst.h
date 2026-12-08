@@ -859,8 +859,9 @@ enum { HST_XS_NONE = 0, HST_XS_CUT, HST_XS_GAP, HST_XS_WAIT };
                                          V90M_OPT_HST_FWD_FULL, [REC] 2026-12-05..08) */
 #endif
 
-/* rate changes (spec "Rate changes", decision 15; Task 22b). The policy,
- * holding the back channel (we receive the forward one) [PUB, US
+/* rate changes (spec "Rate changes", decision 15; Task 22b). The policy
+ * (the supervisor's rules from stage 6, #51: modem/suphst.c), holding the
+ * back channel (we receive the forward one) [PUB, US
  * 4,890,316]: every HST_UP_MS, the next agreed rate up to max_up (0x3R)
  * when the forward receiver was "good" (hst_frx_mse under hst_good_mse of
  * that rate, read at the rate in force: docs/limits.md) HST_UP_PCT % of

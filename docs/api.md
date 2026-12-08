@@ -1001,7 +1001,7 @@ The rules (`V90M_RULE_*`, appended to only; `v90m_rule_name`):
 | `v32_drop`, `v32_up`, `v32_retrain`, `v32_give_up` | V.32bis's and V.32terbo's rules (the supervisor's, `modem/sup32.c`, from stage 5; or a host's `v32_set_policy`) | a lower rate, a higher one, a retrain, the end |
 | `x2_b1`, `x2_frames`, `x2_lost`, `x2_deaf` | x2's server | its retrains, or the end |
 | `v22_no_sync`, `v22_no_answer`, `v22_lost` | V.22bis, calling | its retrains |
-| `hst_ask` | HST | a rate change or retrain asked of the far end |
+| `hst_ask` | HST's rules (the supervisor's, `modem/suphst.c`, from stage 6) | a rate change or retrain asked of the far end |
 | `echo_wait`, `echo_b1_wait` | V.34's echo search (`V90M_OPT_ECHO_SEARCH`) | an alarm, or a renegotiation's B1 undecodable, while it searches: it waits (coast); if it finds the echo stayed, the rule above answers |
 | `echo_moved`, `echo_b1_resume` | ... | the echo found moved: the canceller moved there and the receiver put back (repair), in data mode or where the B1 failed |
 | `echo_tx_slip`, `echo_reneg` | ... | the move was on the path to the far end (its frames out of step with ours), or the data not good again after the move: the same rates |
@@ -1039,13 +1039,13 @@ numbered on its own `seq`, with the same members as the modem's records
 before; a record of each still comes. Its purpose is to compare the two
 on real traffic and on the bearer harness before a supervisor that acts
 replaces the pumps' own rules (stages 3 to 7). It runs where the
-measurements do: not HST (stage 6, #51), and not where the modulation has
-no action it could pick (K56flex, V.22bis). Nor, from stage 3 (#26), V.34,
-from stage 4 (#27), V.90 and V.92 (the answerer's V.34 upstream, the
-caller's PCM downstream), and from stage 5 (#28), V.32bis and V.32terbo:
-their rules are the supervisor's own there (`modem/sup34.c`,
-`modem/sup90d.c`, `modem/sup90a.c`, `modem/sup32.c`), their records
-`shadow` 0, and nothing is shadowed.
+measurements do: not HST, and not where the modulation has no action it
+could pick (K56flex, V.22bis). Nor, from stage 3 (#26), V.34, from stage
+4 (#27), V.90 and V.92 (the answerer's V.34 upstream, the caller's PCM
+downstream), from stage 5 (#28), V.32bis and V.32terbo, and from stage 6
+(#51), HST: their rules are the supervisor's own there (`modem/sup34.c`,
+`modem/sup90d.c`, `modem/sup90a.c`, `modem/sup32.c`, `modem/suphst.c`),
+their records `shadow` 0, and nothing is shadowed.
 
 The causes (`rule`), in the order it names them when more than one shows,
 and the action each starts at; trouble is the margin under 0 (or a

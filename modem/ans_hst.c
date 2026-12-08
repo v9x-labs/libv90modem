@@ -65,8 +65,8 @@
  *    training at R, a retrain; then epoch. Recovery: the endpoint's
  *    `recover` (nothing acknowledged for 2 x T401) with a back receiver
  *    locked: the short training at the rate in force, a retrain;
- *  - holding back, the policy (hst.h HST_UP_MS ...) asks (ln_req): 0x3R up,
- *    0x2R down or again; the holder's change (rate_order: the LNA to ours,
+ *  - holding back, the supervisor's rules (suphst.c; hst.h HST_UP_MS ...)
+ *    ask (ln_req): 0x3R up, 0x2R down or again; the holder's change (rate_order: the LNA to ours,
  *    or its own) is followed by the forward receiver, armed for the marks
  *    (hst_frx_arm_switch) or for a training (hst_frx_arm_train, armed at
  *    the request already, as the LNA may be lost); a training stops data
@@ -115,6 +115,7 @@
  * The switch counts no retrain. */
 #include <string.h>
 #include "ans_scheme.h"
+#include "suphst.h"
 
 #define MS(ms) ((int32_t)(ms) * 8)
 
@@ -166,17 +167,17 @@ static int best_code(unsigned rates)
     return 0;
 }
 
-/* our forward channel's ceiling, a code (V90M_OPT_HST_FWD_FULL) */
-/* our HST level: 6 dB under the configured one (half its RMS) unless
- * ANS_OPT_HST_FULL_LEVEL (V90M_OPT_HST_FULL_LEVEL: hst-facts `Level`) */
+/* our HST level and our forward channel's ceiling, a code: the
+ * supervisor's rules (suphst.c), from ANS_OPT_HST_FULL_LEVEL
+ * (V90M_OPT_HST_FULL_LEVEL) and ANS_OPT_HST_FWD_FULL (V90M_OPT_HST_FWD_FULL) */
 static int hst_level(const answer_t *a)
 {
-    return (a->cfg.v8_opts & ANS_OPT_HST_FULL_LEVEL) ? a->cfg.level : a->cfg.level / 2;
+    return suphst_level(a->cfg.level, (a->cfg.v8_opts & ANS_OPT_HST_FULL_LEVEL) != 0);
 }
 
 static uint8_t fwd_cap(const answer_t *a)
 {
-    return (uint8_t)((a->cfg.v8_opts & ANS_OPT_HST_FWD_FULL) ? 6 : HST_FWD_MAX_CODE);
+    return suphst_fwd_cap((a->cfg.v8_opts & ANS_OPT_HST_FWD_FULL) != 0);
 }
 
 /* a short training of ours at code (a retrain, recovery, a rate change by
@@ -232,8 +233,7 @@ void ans_start_hst_xid(answer_t *a)
     h->xs = HST_XS_CUT; h->xt = 0;
     h->code = h->next = HST_XID_OPEN_CODE;
     h->lane = h->link.back300 ? 1 : 0;
-    h->fe_t = h->fl_t = h->cy_t = -1;
-    h->since_down = MS(HST_UP_MS);
+    suphst_start(h);                      /* the rules' state (suphst.c) */
     h->la_seen = 1;                       /* no post-LA retrain: the XID agreed the rates */
     h->cut = 0;
     a->v22.tx.getbit = cut_getbit; a->v22.tx.user = a;
@@ -248,8 +248,7 @@ void ans_start_hst(answer_t *a, int det)
     int cap;
     h->code = h->next = HST_OPEN_CODE;
     h->lane = det == HST_DET_300 ? 1 : 0;
-    h->fe_t = h->fl_t = h->cy_t = -1;
-    h->since_down = MS(HST_UP_MS);
+    suphst_start(h);                      /* the rules' state (suphst.c) */
     h->link.offer_rates = rates_under(a->max_down);       /* decision 20 */
     cap = best_code(rates_under(a->max_up));
     h->link.cap_up_code = (uint8_t)(cap ? cap : 2);
@@ -304,29 +303,7 @@ static int by_training(const hst_t *h, int order)
     return (order & 0xF0) == 0x20 || HST_3R_TRAINS || (order & 15) == 2 || h->code == 2;
 }
 
-/* the agreed rate next above the one in force, up to max_up; the next
- * below r; 0 none */
-static int code_up(const hst_t *h)
-{
-    int c;
-    for (c = h->code + 1; c <= 6 && c <= h->link.cap_up_code; c++) if (h->link.agreed_rates & (1u << c)) return c;
-    return 0;
-}
-static int code_below(const hst_t *h, int r)
-{
-    int c;
-    for (c = r - 1; c >= 2; c--) if (h->link.agreed_rates & (1u << c)) return c;
-    return 0;
-}
-
-/* the upshift's and the frame errors' windows start again */
-static void win_reset(hst_t *h)
-{
-    h->up_t = h->up_all = h->up_good = 0;
-    h->fe_t = -1; h->fe_n = 0;
-}
-
-/* nothing pending, at a switch of role: what the endpoint or the policy
+/* nothing pending, at a switch of role: what the endpoint or the rules
  * left for the other role is stale */
 static void rc_clear(hst_t *h)
 {
@@ -336,13 +313,11 @@ static void rc_clear(hst_t *h)
     h->link.ln_req = 0;
     h->link.ln_acted = 0;
     h->link.recover = 0;
-    h->hold_t = 0;
-    h->cy_t = -1; h->cy_n = 0;
     h->fq = 0;
-    win_reset(h);
+    suphst_role(h);
 }
 
-/* holding back, the policy's request: the endpoint sends it (ln_req) and
+/* holding back, the rules' request: the endpoint sends it (ln_req) and
  * holds its LTs until the epoch. A training's: the receiver armed for it
  * at once, as the LNA may be lost where the training is not */
 static void ask(answer_t *a, int order, int why)
@@ -357,46 +332,21 @@ static void ask(answer_t *a, int order, int why)
     h->rc_late = 0; h->rc_wait = 0;
     h->rc_st = hst_frx_state(&h->frx);
     if (by_training(h, order)) hst_frx_arm_train(&h->frx, order & 15);
-    win_reset(h);
+    suphst_win_reset(h);
 }
 
-/* holding back, a retrain at r failed: again at r, or after HST_RC_FAILS
- * within HST_DOWN_MS of the first one rate lower; at the lowest agreed
- * rate the call ends ANS_END_RETRAIN_FAILED (spec "end codes") */
+/* holding back, the supervisor's decision (suphst.c) carried out: a
+ * request, or the end ANS_END_RETRAIN_FAILED */
+static void act(answer_t *a, int d)
+{
+    if (d == SUPHST_END) ans_fail(a, ANS_END_RETRAIN_FAILED);
+    else if (d) ask(a, SUPHST_ORDER(d), SUPHST_WHY(d));
+}
+
+/* holding back, a retrain at r failed: the rules say what follows */
 static void failed(answer_t *a, int r)
 {
-    hst_t *h = &a->u.hst;
-    int lower;
-    h->hold_t = 0;
-    if (h->fl_t < 0) { h->fl_t = 0; h->fl_n = 0; }
-    if (++h->fl_n < HST_RC_FAILS) { ask(a, 0x20 | r, WHY_OURS); return; }
-    lower = code_below(h, r);
-    if (lower) {
-        h->fl_t = -1;
-        h->cy_t = -1;
-        h->since_down = 0;
-        ask(a, 0x20 | lower, WHY_OURS);
-    } else {
-        ans_fail(a, ANS_END_RETRAIN_FAILED);
-    }
-}
-
-/* holding back, the receiver out of data mode by itself, the carrier
- * there, no retrain on probation: a retrain at the rate in force, but the
- * HST_CY_N-th within HST_CY_MS one agreed rate lower, or at the lowest the
- * end (hst.h; the Task 22b review's M2) */
-static void unlock_cycle(answer_t *a)
-{
-    hst_t *h = &a->u.hst;
-    int lower;
-    if (h->cy_t < 0) { h->cy_t = 0; h->cy_n = 0; }
-    if (++h->cy_n < HST_CY_N) { ask(a, 0x20 | h->code, WHY_RX_LOST); return; }
-    h->cy_t = -1;
-    lower = code_below(h, h->code);
-    if (!lower) { ans_fail(a, ANS_END_RETRAIN_FAILED); return; }
-    h->fl_t = -1;
-    h->since_down = 0;
-    ask(a, 0x20 | lower, WHY_RX_LOST);
+    act(a, suphst_failed(&a->u.hst, r));
 }
 
 /* holding back, no change pending any more: the receiver disarmed, not
@@ -430,7 +380,7 @@ static void rc_untaken(answer_t *a)
     h->link.ln_req = 0;
     rc_settle(a);
     if ((order & 0xF0) == 0x20) failed(a, order & 15);
-    else win_reset(h);
+    else suphst_win_reset(h);
 }
 
 /* holding back, an 0x3R followed but never carried out: the receiver in
@@ -448,7 +398,7 @@ static void rc_not_made(answer_t *a)
     h->code = h->frx.code;
     h->hold_t = 0;
     a->retraining = 0;
-    win_reset(h);
+    suphst_win_reset(h);
 }
 
 /* holding back, the holder's change (rate_order: its own 0x2R/0x3R, or
@@ -474,21 +424,20 @@ static void follow(answer_t *a, int order)
     } else {
         hst_frx_arm_switch(&h->frx, r);
     }
-    win_reset(h);
+    suphst_win_reset(h);
 }
 
 /* holding back (we receive the forward channel), connected, no reversal
- * in progress, HST rates agreed: the change pending, else the policy */
+ * in progress, HST rates agreed: the change pending, else the
+ * supervisor's rules (suphst.c) */
 static void rate_back(answer_t *a)
 {
     hst_t *h = &a->u.hst;
-    int st = hst_frx_state(&h->frx), r, nxt, lower, d;
+    int st = hst_frx_state(&h->frx), r, d;
     uint32_t bad = (uint32_t)h->link.rx_bad;
     d = (int)(uint32_t)(bad - h->rx_bad);
     h->rx_bad = bad;
-    if (h->since_down < MS(HST_UP_MS)) h->since_down++;
-    if (h->fl_t >= 0 && ++h->fl_t > MS(HST_DOWN_MS)) h->fl_t = -1;
-    if (h->cy_t >= 0 && ++h->cy_t > MS(HST_CY_MS)) h->cy_t = -1;
+    suphst_clock(h);
     if (h->link.rate_order) {
         int order = h->link.rate_order;
         h->link.rate_order = 0;
@@ -521,7 +470,7 @@ static void rate_back(answer_t *a)
             a->rx_bitrate = h->link.rx_bps = 2400 * r;
             h->hold_t = h->rc_left ? MS(HST_RC_HOLD_MS) : 0;
             a->retraining = 0;
-            win_reset(h);
+            suphst_win_reset(h);
         } else if (h->rct > MS(HST_RC_BOUND_MS) && h->rc == HST_RC_FOLLOW && (h->rc_order & 0xF0) == 0x30 && !h->rc_left) {
             rc_not_made(a);
         } else if (h->rct > MS(HST_RC_BOUND_MS) || ((h->rc_st == HST_FRX_TRAIN || h->rc_st == HST_FRX_DATA)
@@ -532,50 +481,8 @@ static void rate_back(answer_t *a)
         }
         return;
     }
-    /* the upshift's window: each ms, good when the receiver is in data
-     * under the next rate's threshold (docs/limits.md: read at the rate in
-     * force, the receiver's error is the next rate's on the same line) */
-    nxt = code_up(h);
-    if ((++h->up_t & 7) == 0) {
-        h->up_all++;
-        if (nxt && st == HST_FRX_DATA && hst_frx_mse(&h->frx) < hst_good_mse[nxt]) h->up_good++;
-    }
-    if (st != HST_FRX_DATA) {
-        /* the receiver out of data by itself, the carrier there (a lost
-         * lock, a failed training, a dropout over HST_FRX_LOSS_MS with the
-         * carrier back): a retrain at the rate in force (unlock_cycle);
-         * within HST_RC_HOLD_MS of a retrain's data, that retrain failed.
-         * No carrier: the watchdogs (tick_hst) */
-        if (st == HST_FRX_UNLOCKED || st == HST_FRX_TRAINFAIL || (st == HST_FRX_NOCARRIER && hst_frx_carrier(&h->frx))) {
-            if (h->hold_t > 0) failed(a, h->code);
-            else unlock_cycle(a);       /* failed() has bounded fl_n and fl_t already (audit 2 HST-B5) */
-        }
-        return;
-    }
-    if (h->hold_t > 0) h->hold_t--;
-    /* frame errors: HST_DOWN_ERRS within HST_DOWN_MS of the first */
-    if (h->fe_t >= 0 && ++h->fe_t > MS(HST_DOWN_MS)) h->fe_t = -1;
-    if (d > 0) {
-        if (h->fe_t < 0) { h->fe_t = 0; h->fe_n = 0; }
-        h->fe_n += d;
-    }
-    if (h->fe_t >= 0 && h->fe_n >= HST_DOWN_ERRS) {
-        h->fe_t = -1;
-        lower = code_below(h, h->code);
-        if (lower) {
-            h->since_down = 0;
-            h->cy_t = -1;
-            ask(a, 0x20 | lower, WHY_RX_ERRORS);
-            return;
-        }
-    }
-    if (h->up_t >= MS(HST_UP_MS)) {
-        if (nxt && h->since_down >= MS(HST_UP_MS) && h->up_good * 100 >= h->up_all * HST_UP_PCT) {
-            ask(a, 0x30 | nxt, WHY_OURS);
-            return;
-        }
-        h->up_t = h->up_all = h->up_good = 0;
-    }
+    /* no change pending: the supervisor's rules (suphst.c) */
+    act(a, suphst_back(h, st, d));
 }
 
 /* holding forward, our short training at the code in force (a retrain;
@@ -1048,7 +955,7 @@ static int16_t tick_hst(answer_t *a, int16_t rx)
         if (h->link.role == HST_ROLE_FWD || h->rev != HST_REV_NONE) {
             /* the frame errors and the upshift count holding back alone */
             h->rx_bad = (uint32_t)h->link.rx_bad;
-            win_reset(h);
+            suphst_win_reset(h);
         }
     }
     /* the backstop (spec "Retrain, watchdogs, cleardown and end codes") */
