@@ -339,7 +339,10 @@ static void api_call(unsigned mods, v90m_conn conn, const char *name)
     }
     CHECK(ok);
     CHECK(strcmp(v90m_rule_name(V90M_RULE_SUP_ROOM), "sup_room") == 0);
-    CHECK(strcmp(v90m_rule_name((v90m_rule)(V90M_RULE_SUP_ROOM + 1)), "?") == 0);
+    /* (stage 3, #26: the echo search's rules follow, the last of them) */
+    CHECK(strcmp(v90m_rule_name(V90M_RULE_ECHO_WAIT), "echo_wait") == 0);
+    CHECK(strcmp(v90m_rule_name(V90M_RULE_ECHO_RENEG), "echo_reneg") == 0);
+    CHECK(strcmp(v90m_rule_name((v90m_rule)(V90M_RULE_ECHO_RENEG + 1)), "?") == 0);
     cp_free(&p);
 }
 

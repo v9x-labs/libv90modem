@@ -17,5 +17,6 @@ void v34dx__retrain(v34dx_t *p, int ours);
 void v34dx__fail(v34dx_t *p, int err);
 void v34dx__set_mp_limits(v34dx_t *p, int measure);
 void v34dx__start_reneg_tx(v34dx_t *p);
+void v34dx__neg_reset(v34dx_t *p);
 
 #endif

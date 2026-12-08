@@ -477,6 +477,22 @@ typedef enum {
  * (docs/history/hst-facts.md `Level`, [REC] 2026-12-08). Calling:
  * ignored. */
 #define V90M_OPT_HST_FULL_LEVEL 0x0800u
+/* (0.9.0, #26) An option, in v90m_cfg.options only (in .modulations 0x0400
+ * is V90M_MOD_HST): V.34's echo search, Will Sowerbutts's (voip-fixes).
+ * Through a VoIP adapter, a jitter buffer that grows or shrinks moves our
+ * echo, which the cancellers in data mode then no longer cancel; without
+ * the search the error watch's alarm brings a renegotiation, a lower rate,
+ * then a retrain. With it, an alarm waits while the search looks for where
+ * the echo went: found, the canceller moves there and the receiver is put
+ * back as it was before the move (a decision with rule
+ * V90M_RULE_ECHO_MOVED, action V90M_ACT_REPAIR); a move on the path to the
+ * far end renegotiates at the same rates (V90M_RULE_ECHO_TX_SLIP). Where
+ * the echo stayed, the rules without the search answer. V.34 in both roles,
+ * when V.8 chose it (not V.90's or V.92's V.34 upstream, nor V.34 chosen by
+ * V.90's Phase 2). Some 10 KB of the call's memory, within
+ * v90m_mem_size(); off, a test a sample. Off by default (docs/api.md
+ * "The echo search") */
+#define V90M_OPT_ECHO_SEARCH    0x0400u
 
 /* the modulation of a connection (v90m_state.modulation) */
 typedef enum {
@@ -1381,7 +1397,15 @@ typedef enum {
     V90M_RULE_SUP_LONG,         /* ... 30 s under the call's best */
     V90M_RULE_SUP_UNKNOWN,      /* ... a collapse, no other evidence */
     V90M_RULE_SUP_NOISE,        /* ... the mean fallen with no step */
-    V90M_RULE_SUP_ROOM          /* room for a higher rate */
+    V90M_RULE_SUP_ROOM,         /* room for a higher rate */
+    /* (appended, 0.9.0, #26) V.34's echo search (V90M_OPT_ECHO_SEARCH) */
+    V90M_RULE_ECHO_WAIT,        /* an alarm while it searches: it waits (coast) */
+    V90M_RULE_ECHO_B1_WAIT,     /* a renegotiation's B1 undecodable while it searches: it waits */
+    V90M_RULE_ECHO_MOVED,       /* the echo found moved: the canceller moved there, the receiver
+                                   put back as before (repair) */
+    V90M_RULE_ECHO_B1_RESUME,   /* ... where a renegotiation's B1 failed: data resumed (repair) */
+    V90M_RULE_ECHO_TX_SLIP,     /* the move was on the path to the far end: the same rates */
+    V90M_RULE_ECHO_RENEG        /* moved, but the data not good again: the same rates */
 } v90m_rule;
 
 /* what the decision did (v90m_decision.action), cheapest first */
@@ -1408,6 +1432,9 @@ typedef enum {
 #define V90M_EVID_HOST_SLIP  0x0080u    /* ... a slip or a hint (v90m_line_slip, _hint) */
 #define V90M_EVID_FRAMES     0x0100u    /* the decoder's frame watch suspected a slip */
 #define V90M_EVID_B1_BAD     0x0200u    /* a B1 could not be decoded */
+/* (0.9.0, #26) V.34's echo search (V90M_OPT_ECHO_SEARCH), within a second */
+#define V90M_EVID_TX_SLIP    0x0400u    /* it read a slip on the path to the far end */
+#define V90M_EVID_ECHO_MOVED 0x0800u    /* it moved a canceller to where the echo went (echo_move) */
 #define V90M_NA              (-32768)   /* a figure the modulation in force does not measure */
 
 typedef struct {
@@ -1436,7 +1463,8 @@ typedef struct {
     int         below_best_s;   /* s in a row 6 dB or more under best with the rate failing */
     int         since_hole_ms;  /* since the signal was last gone; -1 none */
     unsigned    evid;           /* V90M_EVID_* */
-    int         echo_move;      /* stage 2: the echo search's verdict, samples; 0 none */
+    int         echo_move;      /* (0.9.0, #26) the echo search's last move of a canceller,
+                                   samples later (V90M_EVID_ECHO_MOVED); 0 none */
     v90m_link_counts link;      /* the host's last v90m_link_report; link.size 0: none yet */
 } v90m_decision;
 /* The oldest record not yet read, taken off: returns the library's

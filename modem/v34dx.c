@@ -94,6 +94,7 @@ int v34dx_init(v34dx_t *p, const v34dx_cfg *cfg)
     }
     memset(p, 0, sizeof *p);
     p->cfg = *cfg;
+    if (cfg->srch) sup34_search_init(p);
     p->up_grace = (uint8_t)grace;
     if (best > 0) p->up_flags = (uint8_t)(((best > 15 ? 15 : best) << 4) | DX_UP_DROPPED);  /* (up_watch: nothing while the rate is up there) */
     if (v34mod_init(&p->mod, cfg->sym_rate, cfg->tx_car_num, cfg->tx_car_den, cfg->tx_preemph,
@@ -395,6 +396,7 @@ static void rx_begin_data(v34dx_t *p)
     p->rxmode = RX_DATA;
     p->rx_starts++;
     p->seq_mp = 0;
+    if (p->cfg.srch) sup34_search_begin(p);
     sdet_init(&p->sdet, p->cfg.sym_rate, p->cfg.rx_car_num, p->cfg.rx_car_den);    /* watches for S from here on */
 }
 
@@ -429,12 +431,16 @@ static void start_reneg_tx(v34dx_t *p)
 static void s_heard(v34dx_t *p)
 {
     if (!v34up_s_flush(&p->up, &p->sdet)) return;
+    if (p->cfg.srch) sup34_search_far_s(p);      /* (in data mode: the search begins) */
     if (!p->in_reneg) p->stop_note = (int16_t)(p->stop_note | DX_NOTE_FAR);
     reneg_begin(p);
     sres_resume(&p->sres);
     p->rxmode = RX_SRES;
     sup34_far_reneg(p);     /* (the supervisor's: a drop of ours restored) */
     if (p->state == DX_DATA) enter(p, DX_RN_S);
+    /* (else its answer to our own S; but too late to be that, with the
+     * search's own: it did not hear ours, and has begun its own) */
+    else if (p->cfg.srch && sup34_search_late_s(p)) enter(p, DX_RN_S);
 }
 
 /* ---- echo: delay search and training during the TRN of Phase 3 ---- */
@@ -556,18 +562,19 @@ static void rx_symbol(v34dx_t *p)
         }
         break;
     case RX_DATA: {
-#ifdef P34D_TRACE
         int was_ready = p->up.rx_ready;
-#endif
         /* the error watch's symbols over the limit in a row, as they stood
          * before this one (an alarm clears them) */
         int32_t inrow = p->up.q_bad;
-        /* the watches are off during a renegotiation */
-        int ev = v34up_data(&p->up, !p->in_reneg, !p->in_reneg);
+        /* the watches are off during a renegotiation; a receiver the echo
+         * search put back coasts until its carrier's phase is found */
+        int ev = p->cfg.srch && sup34_coast(p) ? v34up_data_coast(&p->up, !p->in_reneg, !p->in_reneg)
+                                               : v34up_data(&p->up, !p->in_reneg, !p->in_reneg);
 #ifdef P34D_TRACE
         if (!was_ready && p->up.rx_ready)
             printf("          V.34 B1 good: %d errors in %d bits, mse %d\n", (int)p->up.vrx.b1_errors, (int)p->up.vrx.b1_bits, (int)r->mse);
 #endif
+        if (p->cfg.srch) ev = sup34_search_symbol(p, was_ready, ev);
         sup34_data(p, ev, inrow);
         break;
     }
@@ -581,7 +588,7 @@ static void rx_symbol(v34dx_t *p)
 
 int16_t v34dx_tick(v34dx_t *p, int16_t rxs)
 {
-    int16_t y, x;
+    int16_t y, x, x1;
     int32_t lim;
 
     p->now++; p->t++;
@@ -603,11 +610,11 @@ int16_t v34dx_tick(v34dx_t *p, int16_t rxs)
 #endif
     if (p->far_on) {
         /* both learn from what is left after both */
-        x = ec_tick(&p->ec, ecdly_ref(&p->ecd, 0), rxs, -1);
-        x = ec_tick(&p->fec, ecdly_ref(&p->ecd, p->far_back), x, p->ec_mu);
+        x1 = ec_tick(&p->ec, ecdly_ref(&p->ecd, 0), rxs, -1);
+        x = ec_tick(&p->fec, ecdly_ref(&p->ecd, p->far_back), x1, p->ec_mu);
         ec_adapt(&p->ec, x, p->ec_mu);
     } else {
-        x = ec_tick(&p->ec, ecdly_ref(&p->ecd, 0), rxs, p->ec_mu);
+        x = x1 = ec_tick(&p->ec, ecdly_ref(&p->ecd, 0), rxs, p->ec_mu);
     }
     ecdly_next(&p->ecd);
     p->pw_in += ((int32_t)rxs * rxs - p->pw_in) >> 8;
@@ -623,6 +630,10 @@ int16_t v34dx_tick(v34dx_t *p, int16_t rxs)
             (void)sdet_tick(&p->sdet, x);
             if (p->sdet.present >= SDET_PRESENT) s_heard(p);
         }
+    }
+    if (p->cfg.srch) {
+        sup34_search_sample(p, rxs, x1, x);
+        if (p->state == DX_FAILED || p->state == DX_RETRAIN) return y;
     }
     /* the far modem's retrain tone; not during our cleardown, which goes on
      * to its own end (DX_ERR_HANGUP) */
@@ -712,6 +723,7 @@ int16_t v34dx_tick(v34dx_t *p, int16_t rxs)
             p->up_flags = (uint8_t)(p->up_flags & ~DX_RN_FRAMES);
             /* (after a resync: when, for the error watch's next alarm) */
             p->up_flags2 = (uint8_t)((p->up_flags2 & DX_RESYNC) ? (DX_RS_ENTRY | (p->up_flags2 & 0x3Cu)) : 0u);
+            if (p->cfg.srch) sup34_search_data(p);
             enter(p, DX_DATA);
         }
         break;
@@ -741,6 +753,7 @@ int v34dx_cleardown(v34dx_t *p)
 {
     if (p->state != DX_DATA) return -1;
     p->clearing = 1;
+    if (p->cfg.srch) sup34_search_stop(p);
     start_reneg_tx(p);
     return 0;
 }
@@ -775,3 +788,4 @@ void v34dx__retrain(v34dx_t *p, int ours) { retrain(p, ours); }
 void v34dx__fail(v34dx_t *p, int err) { fail(p, err); }
 void v34dx__set_mp_limits(v34dx_t *p, int measure) { set_mp_limits(p, measure); }
 void v34dx__start_reneg_tx(v34dx_t *p) { start_reneg_tx(p); }
+void v34dx__neg_reset(v34dx_t *p) { neg_reset(p); }

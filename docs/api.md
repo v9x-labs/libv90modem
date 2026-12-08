@@ -157,6 +157,7 @@ values. The rule:
 | `V90M_OPT_K56_V1` | 0x40000 | an option (added in 0.7.2), off by default, **experimental**. Answering, with `V90M_MOD_K56`: a client that selects K56flex version 1 is acknowledged and our (version 2) start-up runs; it may fail in training, past the point where V.34 could still be had (`V90M_END_K56_FAILED`). Without it such a client is declined (NAK(3)) and goes on to V.8 as without K56flex. For a test number; see [answering.md](answering.md), "K56flex versions". Calling (0.8.0): our MS offers versions 1 and 2 (else 2 alone) |
 | `V90M_OPT_NEG_EVENTS` | 0x200000 | an option (added in 0.8.0), off by default, either role: report `V90M_EV_NEGOTIATION`, see "The negotiation" |
 | `V90M_OPT_DECISION_EVENTS` | 0x2000 | (added in 0.9.0) in `.options` only (in `.modulations`, where bits 0 to 15 are the modulations', `V90M_EINVAL`), off by default, either role: report `V90M_EV_DECISION`, see "The link supervisor's decision records". Off, the event never comes; the records are kept either way |
+| `V90M_OPT_ECHO_SEARCH` | 0x0400 | (added in 0.9.0, #26) in `.options` only (in `.modulations` 0x0400 is `V90M_MOD_HST`), off by default, either role, V.34 when V.8 chose it (not V.90's or V.92's V.34 upstream, nor V.34 from V.90's Phase 2): the echo search, Will Sowerbutts's; see "The echo search" |
 | `V90M_OPT_K56_REAL` | 0x800000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56`: K56flex's training with a real server's lengths (Gough Lui's server, measured: TRN1C 16416, Js until the client's S is heard and 0.3 s more, TRN2A 8320, TRN2B at least 4080) instead of SM56's; no S within 11 s of Js: `V90M_END_K56_FAILED`. `v90m_k56.profile` says which ran; calling: ignored |
 | `V90M_OPT_K56_V1_NO_TRN1B` | 0x1000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_OPT_K56_V1`: a client whose MS selected version 1 gets the training without TRN1B, the grid of 24 then counted from TRN1C (our choice). Alone it changes nothing; for a live WebTV test. `v90m_k56.trn1b` says whether TRN1B went out; calling: ignored |
 | `V90M_OPT_K56_ALAW` | 0x4000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56` on an A-law line: K56flex offered there too (V.8bis with the CL's law octet 0xc0, INFO1c 0x009 taken, INFO1a 0x005, the training on A-law codes, data on the A-law tables at 0 dB; a 3 or 6 dB pad ends the call at the client's J24); see [limits.md](limits.md). Without it an A-law line offers no K56flex. Calling (0.8.0): our K56flex client on an A-law line (our MS's law octet A-law, INFO1c 0x009, MICA's data sign); without it an A-law line calls without K56flex |
@@ -917,7 +918,7 @@ their own) shows the gap.
 | `ms` | data mode this call, ms, at the end of the block it came in (it stands still in a renegotiation or retrain) |
 | `modulation` | the connection's |
 | `rule` | `v90m_rule`, the branch taken (`V90M_RULE_*`, only ever appended to): `v90m_rule_name` (below) |
-| `action` | `v90m_action`: `V90M_ACT_NONE` (nothing: a request refused, an up-step our own measure turned down), `_RENEG_SAME`, `_RATE_DOWN`, `_RETRAIN`, `_RATE_UP`, `_GIVE_UP`; `_COAST` and `_REPAIR` come with stage 3 |
+| `action` | `v90m_action`: `V90M_ACT_NONE` (nothing: a request refused, an up-step our own measure turned down), `_RENEG_SAME`, `_RATE_DOWN`, `_RETRAIN`, `_RATE_UP`, `_GIVE_UP`; `_COAST` (an alarm waits for the echo search) and `_REPAIR` (the canceller moved, the receiver put back) with `V90M_OPT_ECHO_SEARCH` |
 | `cause` | `v90m_cause`, with 0.9.0's `V90M_CAUSE_B1` (a B1 undecodable) and `V90M_CAUSE_RATE_UP` (room for a higher rate), which only records carry: `v90m_get_restarts` reports what it did |
 | `shadow` | 0: the modem acted; 1 (0.9.0, stage 2): the supervisor's own judgement, what it would have done, nothing done (`rule` one of `V90M_RULE_SUP_*`) |
 | `rx_bps`, `tx_bps` | the rates in force as it was taken |
@@ -930,8 +931,8 @@ their own) shows the gap.
 | `level_db10` | the signal out of the equaliser against its nominal |
 | `below_best_s` | seconds in a row 6 dB or more under the best, the rate failing |
 | `since_hole_ms` | since the signal was last gone (a bearer's fill); -1 none |
-| `evid` | `V90M_EVID_*`: `STEP`, `LEVEL` (3 dB from the data mode's own), `COLLAPSE` (the error 12 dB over the limit), `DEAD`, `LOST`, `HOLE` (within a second), `HOST_GAP`, `HOST_SLIP` (the host's reports within a second), `FRAMES` (the frame watch's suspicion), `B1_BAD` |
-| `echo_move` | the echo search's verdict; 0 (the search is not in 0.9.0's stage 2: #25, deferred to its port) |
+| `evid` | `V90M_EVID_*`: `STEP`, `LEVEL` (3 dB from the data mode's own), `COLLAPSE` (the error 12 dB over the limit), `DEAD`, `LOST`, `HOLE` (within a second), `HOST_GAP`, `HOST_SLIP` (the host's reports within a second), `FRAMES` (the frame watch's suspicion), `B1_BAD`; with the echo search (within a second): `ECHO_MOVED` (it moved a canceller), `TX_SLIP` (it read a slip on the path to the far end) |
+| `echo_move` | with `V90M_EVID_ECHO_MOVED`, what the echo search last moved a canceller by, samples; 0 none |
 | `link` | the host's last `v90m_link_report`; `link.size` 0: none yet (`v90m_link_counts` ends with a `reserved0`, as `v90m_echo` does) |
 
 A figure the modulation in force does not measure reads `V90M_NA`
@@ -959,6 +960,9 @@ The rules (`V90M_RULE_*`, appended to only; `v90m_rule_name`):
 | `x2_b1`, `x2_frames`, `x2_lost`, `x2_deaf` | x2's server | its retrains, or the end |
 | `v22_no_sync`, `v22_no_answer`, `v22_lost` | V.22bis, calling | its retrains |
 | `hst_ask` | HST | a rate change or retrain asked of the far end |
+| `echo_wait`, `echo_b1_wait` | V.34's echo search (`V90M_OPT_ECHO_SEARCH`) | an alarm, or a renegotiation's B1 undecodable, while it searches: it waits (coast); if it finds the echo stayed, the rule above answers |
+| `echo_moved`, `echo_b1_resume` | ... | the echo found moved: the canceller moved there and the receiver put back (repair), in data mode or where the B1 failed |
+| `echo_tx_slip`, `echo_reneg` | ... | the move was on the path to the far end (its frames out of step with ours), or the data not good again after the move: the same rates |
 | `sup_dead`, `sup_lost`, `sup_slip`, `sup_hole`, `sup_step`, `sup_long`, `sup_unknown`, `sup_noise`, `sup_room` | the supervisor, in shadow (0.9.0, stage 2; `shadow` 1 only) | the cause it named: below |
 
 `int v90m_link_report(v90m_t *m, const v90m_link_counts *c)`: the host's
@@ -1031,15 +1035,60 @@ is a named constant in `modem/sup.h` (`SUP_PERSIST_MS`, `SUP_SETTLE_MS`,
 `SUP_LONG_S`), to be tuned on real traffic before any becomes the default
 of a supervisor that acts. V.32bis has no fit, so the supervisor neither
 raises its rate nor names a lower one; the V.90 / V.92 caller likewise.
-Not in stage 2 (deferred to its port with stage 3, #26): the echo search
-(ecfind) in shadow ("would move +N") and the transmit-slip inference;
-`echo_move` stays 0 and their evidence bits are never set.
+The echo search's evidence (`ECHO_MOVED`, `TX_SLIP`, `echo_move`) comes only
+with V.34's rules, which are not shadowed: no shadow record carries it.
 
 `v90m-replay` prints them as "decision N (shadow)" lines.
 `test/api/test_sup_shadow.c` drives the policy with scripted measurements
 (the ladder, the judge, the repeat, the back-offs and hold-offs, every
 cause) and checks the records through a V.32bis call whose noise rises 30
 dB, and that a V.34 call has none.
+
+### The echo search
+
+Added in 0.9.0 (#26), Will Sowerbutts's (voip-fixes), with
+`V90M_OPT_ECHO_SEARCH`; off by default. Behind a VoIP adapter a jitter
+buffer that grows or shrinks moves our echo, and a packet lost on its way
+to us brings the echo forward and the far end's data with it. The
+cancellers in data mode no longer cancel it; without the search the error
+watch's alarm brings a renegotiation, then a lower rate, then a retrain.
+
+With it, V.34 (either role, when V.8 chose it) keeps a copy of its receiver
+every so often while data is good, and when the receiver's error rises it
+looks, in what it received, for where the echo went (the far canceller's
+echo first, when it is loud enough to be the error; then the near one's).
+An alarm of the error watch or the frame watch while it looks waits for it
+(`echo_wait`, `V90M_ACT_COAST`), as does a renegotiation's undecodable B1
+(`echo_b1_wait`). What it finds:
+
+- the echo moved: the canceller moves there and the receiver is put back
+  as it was before the move, its clock and carrier carried on to now, and
+  its carrier phase looked for again (`echo_moved` or, where a
+  renegotiation's B1 failed, `echo_b1_resume`; `V90M_ACT_REPAIR`). A move
+  that the far end's data shares (a packet lost towards us, whole symbols)
+  costs no renegotiation; one on the path to the far end leaves the far
+  end's receiver out of step with our frames, and we renegotiate at the
+  same rates (`echo_tx_slip`), as we do when the data is not good again
+  after the move (`echo_reneg`). At 3429 symbols a second no lost packet
+  is whole symbols: every move renegotiates.
+- the echo stayed, or nothing in time: what waited gets the answer V.34's
+  rules give without the search (the resync, the frames, a B1's rule).
+
+While a search our receiver's trouble began is running, a renegotiation
+does not lower our receive ceiling from the receiver's error (the move's,
+not the line's); one the far end's S began, and trouble that outlasted a
+resync of ours, are measured as without the search.
+
+The decision records carry `V90M_EVID_ECHO_MOVED` and `echo_move` (what
+it moved a canceller by, samples) and `V90M_EVID_TX_SLIP`, within a second.
+The search holds some 10 KB of the call's memory, within `v90m_mem_size()`
+(it shares the answering side's memory with x2's and K56flex's, which
+never return to V.34). Off, the modem is sample for sample as without it.
+`v90m-replay -E` runs it (`RP_EXTRA=-E tools/replay-proof.sh diff REF`
+over every recording). `test/test_echo_search.c` moves the echo and loses
+packets the ways an HT802V2 does, at 3200 baud and at 3429, with an A/B
+against the rules alone (a jump of 160 samples: one renegotiation, under a
+second, against a retrain and 11 s without data).
 
 ## Control calls
 

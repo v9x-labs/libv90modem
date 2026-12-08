@@ -34,6 +34,7 @@
 #include "v34mp.h"
 #include "../v34/v34.h"
 
+struct v34srch;
 typedef int  (*v34dx_getbit_fn)(void *user);
 typedef void (*v34dx_putbit_fn)(void *user, int bit);
 
@@ -69,6 +70,10 @@ typedef struct {
     v34dx_getbit_fn getbit; /* data to send */
     v34dx_putbit_fn putbit; /* data received */
     void *user;
+    /* (0.9.0, #26) the echo search (V90M_OPT_ECHO_SEARCH): its state, which the
+     * owner keeps (v34srch.h); its rules are the supervisor's (sup34.c).
+     * NULL: none, the rules of 0.8.0 alone */
+    struct v34srch *srch;
 } v34dx_cfg;
 
 typedef enum {

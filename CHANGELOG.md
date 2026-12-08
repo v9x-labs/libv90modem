@@ -334,6 +334,46 @@ report nothing changes, sample for sample.
   is the answering engine's and does not move (106568 on x86-64, 106256
   on armv5 and armv7).
 
+### Added, either role: V.34's echo search (the link supervisor's stage 3)
+
+Will Sowerbutts's echo search (voip-fixes 690d636, 3ebd21f, 9e5b9f6's
+transmit slip; ce2735c's `v34_rx_skip`), ported onto the supervisor's
+V.34 rules (#26), with `V90M_OPT_ECHO_SEARCH` (new, 0x0400 in
+`v90m_cfg.options`; off by default). Behind a VoIP adapter a jitter
+buffer moves our echo, or a lost packet brings it forward with the far
+end's data; the cancellers then cancel nothing, and the rules alone
+renegotiate, drop and retrain. With the search an alarm waits while it
+looks for where the echo went (`V90M_ACT_COAST`); found, the canceller
+moves there and the receiver is put back as it was before the move, its
+clock and carrier carried on (`V90M_ACT_REPAIR`); a move on the path to
+the far end renegotiates at the same rates. Where the echo stayed, the
+rules answer as without it. docs/api.md, "The echo search".
+
+- API: rules `echo_wait`, `echo_b1_wait`, `echo_moved`,
+  `echo_b1_resume`, `echo_tx_slip`, `echo_reneg` (appended);
+  `V90M_EVID_ECHO_MOVED`, `V90M_EVID_TX_SLIP`, and `echo_move` set (stage
+  2 left it 0). `v90m-replay -E`; `tools/replay-proof.sh` takes
+  `RP_EXTRA=-E` to run it over every recording against a REF without it.
+- Not Will's: his retrain policy (the SNR falling fast, or 30 s under the
+  call's best: `sup_long` in shadow has the latter) and his rate raise;
+  0.8.0's rules hold those. His search state lived in `v34dx_t`; here it
+  is `v34srch_t` (`modem/v34srch.h`), outside the engine. A renegotiation
+  while a search our receiver's trouble began runs does not lower our
+  ceiling from the receiver's error (the move's), which his tree did not
+  measure.
+- `test_echo_search` (new): his test, the cases of his own policy left
+  out; the HT802V2's jumps and lost packets at two echo strengths, all
+  with no retrain and no rate lost, lost packets with no renegotiation at
+  3200 baud (one at 3429, where no packet is whole symbols); the A/B: a
+  jump of 160 samples costs a renegotiation and 0.9 s of data, against a
+  retrain and 11 s without the search; a lost 20 ms packet nothing,
+  against a retrain, 9 s and the rate.
+- Off, nothing changes, sample for sample. Memory: `v90m_mem_size()`
+  grows by 16 octets on x86-64 (107304 to 107320) and 8 on 32-bit ARM
+  (107000 to 107008), the search's pointer in the engines' configuration;
+  its 10 KB share the answering side's memory with x2 and K56flex, and the
+  calling side's fits within it.
+
 ### Added, either role: the supervisor in shadow (the link supervisor's stage 2)
 
 `modem/sup.c` (#25): every 10 ms of a connection, after its measurements,

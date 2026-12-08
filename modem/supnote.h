@@ -56,6 +56,13 @@ enum {
     SUPR_SUP_UNKNOWN,       /* ... a collapse with no other evidence */
     SUPR_SUP_NOISE,         /* ... the mean fallen with no step: noise */
     SUPR_SUP_ROOM,          /* room for a higher rate */
+    /* (0.9.0, #26) V.34's echo search (sup34.c), when it runs */
+    SUPR_ECHO_WAIT,         /* an alarm while it searches: wait for it (coast) */
+    SUPR_ECHO_B1_WAIT,      /* a renegotiation's B1 undecodable while it searches: wait */
+    SUPR_ECHO_MOVED,        /* found: the canceller moved, the receiver put back (repair) */
+    SUPR_ECHO_B1_RESUME,    /* ... where a renegotiation's B1 failed: data mode resumed (repair) */
+    SUPR_ECHO_TX_SLIP,      /* the move was on the path to the far end: the same rates */
+    SUPR_ECHO_RENEG,        /* moved, the data not good again: the same rates */
     SUPR_COUNT
 };
 
@@ -77,6 +84,7 @@ static inline void supnote(supnote_t *n, int rule, int action, int cause, int to
     n->rule = (uint8_t)rule; n->action = (uint8_t)action; n->cause = (uint8_t)cause;
     n->to100 = (uint16_t)(to_bps > 0 ? to_bps / 100 : 0);
     n->evid = (uint8_t)(rule == SUPR_B1_OURS_STEP || rule == SUPR_B1_FAR_RETRAIN || rule == SUPR_B1_FAIL
+                        || rule == SUPR_ECHO_B1_WAIT || rule == SUPR_ECHO_B1_RESUME
                         || rule == SUPR_X2_B1);
     n->seq++;
 }

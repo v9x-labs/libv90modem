@@ -183,6 +183,7 @@
 0.3 test_answer_v34
 0.3 test_answer_v90
 0.3 test_answer_v90_v34
+29.2 test_echo_search
 2.2 test_answer_v92
 2.2 test_answer_x2
 0.0 test_belltone

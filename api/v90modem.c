@@ -15,6 +15,7 @@
 #include "../modem/pcmenc.h"
 #include "../modem/v14.h"
 #include "../modem/qc.h"
+#include "../modem/sup34.h"
 #include "../v90/v90_pcm.h"
 
 /* the public numbers are the internal ones (checked at compile time) */
@@ -75,6 +76,7 @@ typedef struct {
 typedef char dec_check_names[((int)SUPA_GIVE_UP == (int)V90M_ACT_GIVE_UP && (int)SUPA_RENEG_SAME == (int)V90M_ACT_RENEG_SAME
                               && SUP_EV_STEP == V90M_EVID_STEP && SUP_EV_B1_BAD == V90M_EVID_B1_BAD
                               && SUP_EV_FRAMES == V90M_EVID_FRAMES && SUP_EV_HOST_SLIP == V90M_EVID_HOST_SLIP
+                              && SUP_EV_TX_SLIP == V90M_EVID_TX_SLIP && SUP_EV_ECHO_MOVED == V90M_EVID_ECHO_MOVED
                               && CEV_B1 == (int)V90M_CAUSE_B1 && CEV_RATE_UP == (int)V90M_CAUSE_RATE_UP
                               && CEV_FRAMES == (int)V90M_CAUSE_RX_FRAMES && SUP_NA == V90M_NA) ? 1 : -1];
 
@@ -135,7 +137,8 @@ struct v90m {
  * analogue modem; x2 and K56flex as their client, 0.8.0) */
 #define V90M_MOD_ORIG (V90M_MOD_ALL & ~V90M_MOD_HST)
 /* options valid in .options only (0.9.0: bits 16 and up being all taken, so one below them that no modulation uses) */
-#define V90M_OPTS_FIELD (V90M_OPT_NO_V8 | V90M_OPT_HST_FWD_FULL | V90M_OPT_HST_FULL_LEVEL | V90M_OPT_DECISION_EVENTS)
+#define V90M_OPTS_FIELD (V90M_OPT_NO_V8 | V90M_OPT_HST_FWD_FULL | V90M_OPT_HST_FULL_LEVEL | V90M_OPT_DECISION_EVENTS \
+                         | V90M_OPT_ECHO_SEARCH)
 /* the option bits (bits 16 and up) */
 #define V90M_OPTS (V90M_OPT_V34_TX_CAP | V90M_OPT_K56_V2_ONLY | V90M_OPT_K56_V1 | V90M_OPT_NO_QC \
                    | V90M_OPT_NEG_EVENTS | V90M_OPT_X2_SERVER_RETRAIN | V90M_OPT_X2_ALAW | V90M_OPT_X2_UP31200 \
@@ -237,9 +240,11 @@ static unsigned modes_of(unsigned mods)
 typedef char v90m_check_opts_high[(V90M_OPTS & 0xFFFFu) == 0 && (V90M_MOD_ALL & ~0xFFFFu) == 0 ? 1 : -1];
 /* the options in .options alone (0.9.0): below bit 16. The supervisor's
  * (0x2000) is no modulation's either (in .modulations it is V90M_EINVAL),
- * and clashes with no other option */
+ * and clashes with no other option; nor does the echo search's (0x0400,
+ * V90M_MOD_HST in .modulations) */
 typedef char v90m_check_opts_field[(V90M_OPTS_FIELD & ~0xFFFFu) == 0 && (V90M_OPT_DECISION_EVENTS & V90M_MOD_ALL) == 0
                                    && (V90M_OPT_DECISION_EVENTS & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_DECISION_EVENTS))) == 0
+                                   && (V90M_OPT_ECHO_SEARCH & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_ECHO_SEARCH))) == 0
                                    ? 1 : -1];
 
 /* V.23's way, answer_cfg / orig_cfg .v23_opts (ANS_V23_OPT_*, the same
@@ -299,6 +304,7 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
         if (cfg->modulations & V90M_OPT_K56_58_60) oc.opts |= K56C_OPT_58_60;
         if (cfg->modulations & V90M_OPT_V34_NO_3429) oc.opts |= ORIG_OPT_V34_NO_3429;
         if (cfg->modulations & V90M_MOD_V32TERBO) oc.opts |= ORIG_OPT_V32TERBO;
+        if (cfg->options & V90M_OPT_ECHO_SEARCH) oc.opts |= ORIG_OPT_ECHO_SEARCH;
         oc.getbit = cfg->getbit;
         oc.putbit = cfg->putbit;
         oc.user = cfg->user;
@@ -323,6 +329,7 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
         if (cfg->options & V90M_OPT_NO_V8) ac.v8_opts |= ANS_V8_OPT_NO_V8;
         if (cfg->options & V90M_OPT_HST_FWD_FULL) ac.v8_opts |= ANS_OPT_HST_FWD_FULL;
         if (cfg->options & V90M_OPT_HST_FULL_LEVEL) ac.v8_opts |= ANS_OPT_HST_FULL_LEVEL;
+        if (cfg->options & V90M_OPT_ECHO_SEARCH) ac.v8_opts |= ANS_V8_OPT_V34_ECHO_SEARCH;
         if (cfg->modulations & V90M_MOD_V32TERBO) ac.v8_opts |= ANS_V8_OPT_V32TERBO;
         if (cfg->modulations & V90M_OPT_X2_SERVER_RETRAIN) ac.modes |= ANS_MODE_X2_SERVER_RT;
         if (cfg->modulations & V90M_OPT_X2_ALAW) ac.modes |= ANS_MODE_X2_ALAW;
@@ -489,7 +496,8 @@ static void sup_measure(v90m_t *m, int orig, int moving, uint32_t n)
     if (orig) {
         const orig_t *o = &m->u.o;
         switch (o->phase) {
-        case ORIG_V34: sup_from_v34up(&r, &o->e.v34.dx.up, o->e.v34.dx.cfg.sym_rate); r.rungs = RUNGS_V34; policy = 0; break;
+        case ORIG_V34: sup_from_v34up(&r, &o->e.v34.dx.up, o->e.v34.dx.cfg.sym_rate); r.rungs = RUNGS_V34;
+                       sup34_measure(&r, &o->e.v34.dx); policy = 0; break;
         case ORIG_V90: sup_from_v90a(&r, &o->e.v90); r.rungs = RUNGS_V34; break;
         case ORIG_V32: sup_from_v32(&r, &o->e.leg.v32); r.rungs = RUNGS_V34; break;
         default: break;
@@ -497,7 +505,8 @@ static void sup_measure(v90m_t *m, int orig, int moving, uint32_t n)
     } else {
         const answer_t *a = &m->u.a;
         switch (a->phase) {
-        case ANS_V34: sup_from_v34up(&r, &a->v34.dx.up, a->v34.dx.cfg.sym_rate); r.rungs = RUNGS_V34; policy = 0; break;
+        case ANS_V34: sup_from_v34up(&r, &a->v34.dx.up, a->v34.dx.cfg.sym_rate); r.rungs = RUNGS_V34;
+                      sup34_measure(&r, &a->v34.dx); policy = 0; break;
         case ANS_V90: sup_from_v34up(&r, &a->p34.up, a->p34.cfg.sym_rate); r.rungs = RUNGS_V34; break;
         case ANS_X2:  sup_from_v34up(&r, &a->u.x2.up, a->u.x2.sym_rate); r.rungs = SUP_RUNG_RETRAIN | SUP_RUNG_GIVE_UP; break;
         case ANS_K56: sup_from_v34up(&r, &a->u.k56.up, K56D_SYM_RATE); break;
@@ -1554,7 +1563,8 @@ typedef char dec_check_rules[(int)V90M_RULE_RESYNC == SUPR_RESYNC && (int)V90M_R
                               && (int)V90M_RULE_V90A_UP == SUPR_V90A_UP && (int)V90M_RULE_V32_GIVE_UP == SUPR_V32_GIVE_UP
                               && (int)V90M_RULE_X2_DEAF == SUPR_X2_DEAF && (int)V90M_RULE_V22_LOST == SUPR_V22_LOST
                               && (int)V90M_RULE_HST_ASK == SUPR_HST_ASK && (int)V90M_RULE_SUP_DEAD == SUPR_SUP_DEAD
-                              && (int)V90M_RULE_SUP_ROOM == SUPR_SUP_ROOM && SUPR_SUP_ROOM + 1 == SUPR_COUNT ? 1 : -1];
+                              && (int)V90M_RULE_SUP_ROOM == SUPR_SUP_ROOM && (int)V90M_RULE_ECHO_WAIT == SUPR_ECHO_WAIT
+                              && (int)V90M_RULE_ECHO_RENEG == SUPR_ECHO_RENEG && SUPR_ECHO_RENEG + 1 == SUPR_COUNT ? 1 : -1];
 
 const char *v90m_rule_name(v90m_rule rule)
 {
@@ -1567,7 +1577,8 @@ const char *v90m_rule_name(v90m_rule rule)
         "x2_b1", "x2_frames", "x2_lost", "x2_deaf",
         "v22_no_sync", "v22_no_answer", "v22_lost",
         "hst_ask",
-        "sup_dead", "sup_lost", "sup_slip", "sup_hole", "sup_step", "sup_long", "sup_unknown", "sup_noise", "sup_room" };
+        "sup_dead", "sup_lost", "sup_slip", "sup_hole", "sup_step", "sup_long", "sup_unknown", "sup_noise", "sup_room",
+        "echo_wait", "echo_b1_wait", "echo_moved", "echo_b1_resume", "echo_tx_slip", "echo_reneg" };
     typedef char rows[sizeof names / sizeof names[0] == SUPR_COUNT ? 1 : -1];
     (void)sizeof(rows);
     return (unsigned)rule < sizeof names / sizeof names[0] ? names[rule] : "?";
