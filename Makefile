@@ -681,9 +681,10 @@ hst-scan: $(BUILD)/hst-scan
 # receiver (tools/v32_scan.c): the tones, S, S-bar, TRN, every rate signal
 # (R1, R2, R3, E: the 16 bits, the rates we know in them, the reserved B13
 # and B14) and the points of the data after E; for V.32terbo's bench
-# captures (issue #42, docs/v32terbo.md). make v32-scan runs its self-test (a
+# captures (issue #42, docs/v32terbo-spec.md). make v32-scan runs its self-test (a
 # simulated call: the rate words and the points against what the
-# independent calling peer sent), and with RECS=<dir> of recordings (*.raw;
+# independent calling peer sent; -r 4 on it; -r 5 and 6 on synthetic
+# terbo-like signals), and with RECS=<dir> of recordings (*.raw;
 # CALLED=1 if we were the caller) the lines of each one's rate signals.
 # check-v32-scan is the self-test alone, in make check. Host only.
 $(BUILD)/v32-scan: tools/v32_scan.c tools/rec.h v32/test/calltest.h $(DEV) $(LIB_HDR) $(HDRS)
