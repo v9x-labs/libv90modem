@@ -1,14 +1,16 @@
 /* The link supervisor's measurements (issue #23, stage 1): every 10 ms
  * while connected, what the receiver of the modulation in force says of
- * the line, in one form for every pump (sup_meas_t). Stage 1 measures
- * only: nothing here changes what the modem does. A decision record
- * carries a copy of the last tick's. One per modem (struct v90m). */
+ * the line, in one form for every pump (sup_meas_t). A decision record
+ * carries a copy of the last tick's. Stage 2 (#25) adds the policy, in
+ * shadow: what it would have done, recorded, nothing done (below). Nothing
+ * here changes what the modem does. One per modem (struct v90m). */
 #ifndef V90D_MODEM_SUP_H
 #define V90D_MODEM_SUP_H
 #include <stdint.h>
 #include "v34up.h"
 #include "v90a.h"
 #include "../v32/v32.h"
+#include "supnote.h"
 
 #define SUP_NA         (-32768)     /* a figure the pump in force does not measure */
 #define SUP_NONE_MS    0xFFFFu      /* since_hole_ms, hole_ms: none */
@@ -46,8 +48,14 @@ enum { SUP_PH_NONE = 0, SUP_PH_DATA, SUP_PH_RENEG, SUP_PH_RETRAIN };
 #define SUP_EV_HOST_SLIP  0x0080u   /* ... a slip or a hint (v90m_line_slip, _hint) */
 #define SUP_EV_FRAMES     0x0100u   /* the decoder's frame watch suspects a slip */
 #define SUP_EV_B1_BAD     0x0200u   /* a B1 undecodable (decision records only) */
-#define SUP_EV_TX_SLIP    0x0400u   /* (stage 2) */
-#define SUP_EV_ECHO_MOVED 0x0800u   /* (stage 2) */
+/* Deferred hook (#25): the echo search (ecfind) and the transmit-slip
+ * inference of Will Sowerbutts's voip-fixes (690d636, 9e5b9f6) are not in
+ * this tree. When they are ported (#26) they set these two and echo_move,
+ * and the policy (sup_policy in sup.c) names them as causes of their own:
+ * an echo that moved starts at REPAIR, a transmit slip at RENEG_SAME. Until
+ * then nothing sets them and the policy reads neither. */
+#define SUP_EV_TX_SLIP    0x0400u
+#define SUP_EV_ECHO_MOVED 0x0800u
 
 typedef struct {
     uint32_t ms;            /* data mode this call, ms (it stands still outside data mode) */
@@ -74,6 +82,78 @@ typedef struct {
     int32_t  tx_bps, rx_bps;
 } sup_meas_t;
 
+/* ---- stage 2 (#25): the supervisor's own judgement, in shadow ----
+ * Each tick, after the measurements, the policy names a cause from them
+ * and picks the cheapest rung the pump in force has for it; when the same
+ * cause comes back it climbs, per cause, with a back-off. It acts on
+ * nothing: it writes a note (sup_t.note, as a pump writes its own) that the
+ * API makes a record of with shadow 1. The pumps decide as before.
+ *
+ * The time constants, all here, tunable (#23: to be checked on real ISP
+ * traffic before any becomes the default of a supervisor that acts). */
+/* within an episode (ms; each at most 8000, counted in 16 bits of samples) */
+#define SUP_GRACE_MS     500u       /* data mode again: its first figures not judged (the mean
+                                       and the margin settle at the new rate) */
+#define SUP_PERSIST_MS   200u       /* trouble this long in data mode before it is judged (or
+                                       at once, if the pump stops data first) */
+#define SUP_CLEAR_MS     1000u      /* ... none this long: the trouble is over, undecided or not */
+#define SUP_SETTLE_MS    5000u      /* the trouble still there this long after a decision, data
+                                       mode unbroken: that decision did not hold, a rung up */
+/* across episodes (s: the policy's memory keeps whole seconds) */
+#define SUP_JUDGE_S      30u        /* the same cause again within this of its last decision: it
+                                       did not hold, a rung up (#23's 30 s judge) */
+#define SUP_REPEAT_S     300u       /* ... again later, within this: the same rung as last; later
+                                       still: the cause's first rung, its hold-off reset (5 min) */
+#define SUP_HOLD_MIN_S   60u        /* a retrain for a cause not again within this (the rung
+                                       under it instead); doubled by each retrain that did not hold */
+#define SUP_HOLD_DOUBLINGS 4u       /* ... this often at most: to 16 min. A retrain that fails at
+                                       16 min gives up */
+#define SUP_UP_S         10u        /* room for a higher rate this long: rate up */
+#define SUP_UP_HOLD_S    60u        /* ... not again within this; a raise that did not hold (any
+                                       trouble within SUP_JUDGE_S) doubles it, as far as a retrain's */
+#define SUP_LONG_S       30         /* below_best_s that names the long-run cause (b0118df's 30 s) */
+#define SUP_HOLD_MAX_S   (SUP_HOLD_MIN_S << SUP_HOLD_DOUBLINGS)
+#define SUP_FORGET_S     1000u      /* memory older than this is forgotten (it is past every
+                                       window above), swept each 4.5 h: the 16-bit clock wraps in 18 h */
+
+/* the causes, in the order they are named when more than one shows
+ * (SUPR_SUP_DEAD + c - 1 is c's rule) */
+enum { SUPC_NONE = 0, SUPC_DEAD, SUPC_LOST, SUPC_SLIP, SUPC_HOLE, SUPC_STEP, SUPC_LONG,
+       SUPC_UNKNOWN, SUPC_NOISE, SUPC_ROOM, SUPC_N };
+
+/* per trouble cause, 8 octets (v90m_mem_size: the policy's state is kept
+ * small, 0.5.0's promise of 11500 octets less holds) */
+#define SUP_M_SEEN 1u               /* sup_mem_t.flags: a decision taken (at, rung valid) */
+#define SUP_M_RT   2u               /* ... a retrain taken (rt_at valid) */
+typedef struct {
+    uint16_t at;            /* the policy's second at its last decision */
+    uint16_t rt_at;         /* ... at its last retrain */
+    uint8_t  rung;          /* the rung of the last (SUP_RUNG_* bit index) */
+    uint8_t  dbl;           /* its retrain's hold-off: SUP_HOLD_MIN_S doubled this often */
+    uint8_t  flags;         /* SUP_M_* */
+    uint8_t  pad;
+} sup_mem_t;
+
+typedef struct {
+    sup_mem_t c[SUPC_ROOM - 1];     /* the trouble causes' memory (SUPC_DEAD .. SUPC_NOISE) */
+    uint16_t sec;           /* the policy's clock: seconds since sup_init, every phase (wraps) */
+    uint16_t sec_n;         /* ... samples past it */
+    uint16_t ep_n;          /* samples since the episode's trouble began, or its last decision */
+    uint16_t ok_n;          /* ... of the episode with no trouble since it last showed */
+    uint16_t in_n;          /* ... of data mode since it began again (SUP_GRACE_MS) */
+    uint16_t room_ms;       /* ms in a row with room for a higher rate */
+    uint16_t up_at;         /* the second of the last rate up */
+    uint16_t top100;        /* the highest receive rate of the call's data mode, 100 bit/s */
+    uint8_t  ep;            /* the episode's cause (the first in order seen since its last
+                               decision); SUPC_NONE: none */
+    uint8_t  ep_dec;        /* the cause decided last in it; SUPC_NONE: none yet */
+    uint8_t  ep_stop;       /* nothing more this episode (given up, or nothing to do) */
+    uint8_t  up_dbl;        /* the raise's hold-off: SUP_UP_HOLD_S doubled this often */
+    uint8_t  up_flags;      /* SUP_M_SEEN: a raise taken (up_at valid); SUP_M_RT: and trouble
+                               came within SUP_JUDGE_S of it */
+    uint8_t  pad[3];
+} sup_pol_t;
+
 typedef struct {
     sup_meas_t m;           /* the last tick's */
     int16_t  hist[SUP_HIST];    /* avg_db10 each SUP_HIST_SAMPLES of data mode, a ring */
@@ -88,13 +168,16 @@ typedef struct {
     unsigned gaps, slips;   /* the host's report counts as last seen */
     int16_t  level_ref;     /* this data mode's own level (SUP_LEVEL_MS in) */
     uint16_t pad;
+    sup_pol_t pol;          /* stage 2: the policy's state */
+    supnote_t note;         /* ... its last decision (shadow: nothing acts on it) */
 } sup_t;
 #define SUP_AGE_NONE 0xFFFFFFFFu
 
 void sup_init(sup_t *s);
 /* raw: the pump's own figures now (phase, rungs, rates and what a
  * sup_from_* filled; the rest SUP_NA); n: the samples since the last tick;
- * gaps, slips: the host's report counts (v90m_line_events) */
+ * gaps, slips: the host's report counts (v90m_line_events). Measures, then
+ * runs the policy (stage 2): s->note.seq moves on when it decides */
 void sup_tick(sup_t *s, const sup_meas_t *raw, uint32_t n, unsigned gaps, unsigned slips);
 /* raw with no figures (every one SUP_NA, none of the evidence) */
 void sup_raw_clear(sup_meas_t *m);

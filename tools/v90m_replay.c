@@ -522,7 +522,8 @@ static long load_recording(const char *path, uint8_t **buf)
     return rec_read("v90m-replay", path, *buf, (size_t)size);
 }
 
-/* the link supervisor's decision records (0.9.0, stage 1): one line each */
+/* the link supervisor's decision records (0.9.0, stage 1): one line each;
+ * the supervisor's own, in shadow (stage 2), marked so and numbered apart */
 static void db(char *b, size_t n, int v) { if (v == V90M_NA) snprintf(b, n, "-"); else snprintf(b, n, "%.1f", v / 10.0); }
 static void print_decisions(v90m_t *m, long i)
 {
@@ -531,8 +532,8 @@ static void print_decisions(v90m_t *m, long i)
         char snr[16], avg[16], mg[16], st[16], bs[16], lv[16];
         db(snr, sizeof snr, d.snr_db10); db(avg, sizeof avg, d.avg_db10); db(mg, sizeof mg, d.margin_db10);
         db(st, sizeof st, d.step_db10); db(bs, sizeof bs, d.best_db10); db(lv, sizeof lv, d.level_db10);
-        printf("%7.3f s    decision %u: %s, %s (%s); rx %d -> %d, tx %d; SNR %s mean %s margin %s fit %d step %s best %s level %s,"
-               " below best %d s, hole %d ms ago; evidence %03x", i / 8000.0, (unsigned)d.seq, v90m_rule_name(d.rule),
+        printf("%7.3f s    decision %u%s: %s, %s (%s); rx %d -> %d, tx %d; SNR %s mean %s margin %s fit %d step %s best %s level %s,"
+               " below best %d s, hole %d ms ago; evidence %03x", i / 8000.0, (unsigned)d.seq, d.shadow ? " (shadow)" : "", v90m_rule_name(d.rule),
                v90m_action_name(d.action), v90m_cause_name(d.cause), d.rx_bps, d.rx_bps_to, d.tx_bps, snr, avg, mg,
                d.fit_bps == V90M_NA ? -1 : d.fit_bps, st, bs, lv, d.below_best_s, d.since_hole_ms, d.evid);
         if (d.link.size) printf("; link I %u again %u REJ %u/%u bad %u T401 %u%s", d.link.i_sent, d.link.i_again,

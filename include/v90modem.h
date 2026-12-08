@@ -1312,8 +1312,10 @@ typedef struct {
 /* ------------------------------------------- the link supervisor (0.9.0)
  * Stage 1 of the link supervisor (#23, #24): every decision the modem takes
  * about the line is recorded (V90M_EV_DECISION, v90m_get_decision): which
- * rule fired, what it did and why, and the line as measured then. Nothing
- * here changes what the modem does. */
+ * rule fired, what it did and why, and the line as measured then. Stage 2
+ * (#25): the supervisor's own judgement every 10 ms of data mode, recorded
+ * beside them as shadow records (shadow 1) when it would have acted.
+ * Nothing here changes what the modem does. */
 
 /* The host's error-control counters (V.42 or MNP, the library's own
  * v90m_ec or another), for the decision records and, later, the
@@ -1368,7 +1370,18 @@ typedef enum {
     /* V.22bis, calling */
     V90M_RULE_V22_NO_SYNC, V90M_RULE_V22_NO_ANSWER, V90M_RULE_V22_LOST,
     /* HST */
-    V90M_RULE_HST_ASK
+    V90M_RULE_HST_ASK,
+    /* (appended, 0.9.0) the supervisor's own judgement (stage 2, shadow
+     * records only): the cause it named, in the order it names them */
+    V90M_RULE_SUP_DEAD,         /* nothing received */
+    V90M_RULE_SUP_LOST,         /* the signal gone */
+    V90M_RULE_SUP_SLIP,         /* the frame watch's suspicion, or the host's slip with the rate failing */
+    V90M_RULE_SUP_HOLE,         /* the rate failing after a hole or the host's fill */
+    V90M_RULE_SUP_STEP,         /* ... after a step (echo or noise: unknown) */
+    V90M_RULE_SUP_LONG,         /* ... 30 s under the call's best */
+    V90M_RULE_SUP_UNKNOWN,      /* ... a collapse, no other evidence */
+    V90M_RULE_SUP_NOISE,        /* ... the mean fallen with no step */
+    V90M_RULE_SUP_ROOM          /* room for a higher rate */
 } v90m_rule;
 
 /* what the decision did (v90m_decision.action), cheapest first */
@@ -1400,14 +1413,15 @@ typedef enum {
 typedef struct {
     size_t      size;           /* octets filled (set by v90m_get_decision) */
     uint32_t    seq;            /* counts every decision this call from 1: a gap is records
-                                   lost (more than four waiting, the oldest dropped) */
+                                   lost (more than four waiting, the oldest dropped). The
+                                   shadow records (shadow 1) are counted on their own */
     uint32_t    ms;             /* data mode this call, ms, at the end of the block it came in */
     v90m_conn   modulation;
     v90m_cause  cause;
     v90m_action action;
     v90m_rule   rule;           /* the branch taken: v90m_rule_name ("resync", "drop", ...) */
-    int         shadow;         /* 0: the modem acted (stage 1's records all); 1 (stage 2):
-                                   what the supervisor would have done, nothing done */
+    int         shadow;         /* 0: the modem acted; 1 (0.9.0, stage 2): what the supervisor
+                                   would have done (rule V90M_RULE_SUP_*), nothing done */
     int         rx_bps, tx_bps; /* the rates in force as it was taken */
     int         rx_bps_to;      /* the receive rate (or ceiling) asked for; 0 the same or none */
     /* the line as measured then (the last 10 ms measurement), 0.1 dB, each

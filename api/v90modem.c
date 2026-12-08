@@ -67,7 +67,7 @@ typedef struct {
     uint32_t seq;
     uint8_t  rule, action, cause, mod;      /* SUPR_*, SUPA_*, CEV_*, V90M_CONN_* */
     uint16_t to100;
-    uint8_t  b1, pad;
+    uint8_t  b1, shadow;     /* shadow: the supervisor's own (stage 2) */
     int32_t  rx_bps, tx_bps;
     sup_meas_t meas;
     dec_link_t link;
@@ -109,13 +109,16 @@ struct v90m {
         uint32_t gap_len;       /* LINE_GAP_TAIL after, in the modem's count (ev.now); 0: none */
         v90m_line_events n;     /* the reports taken */
     } line;
-    sup_t    sup;               /* the link supervisor's measurements (0.9.0, #23 stage 1) */
+    sup_t    sup;               /* the link supervisor's measurements (0.9.0, #23 stage 1) and,
+                                   in shadow, its policy (stage 2) */
     struct {                    /* its decision records (v90m_get_decision) */
         dec_rec_t q[DEC_Q];
         uint8_t  head, n;       /* the oldest's slot; how many wait */
         uint8_t  src;           /* the note last read (src_of), 0 none */
         uint8_t  last;          /* its seq as last seen */
         uint32_t seq;           /* decisions this call */
+        uint32_t sseq;          /* the supervisor's shadow decisions this call (stage 2; its
+                                   note's seq moves on with each: their low 8 bits match) */
         dec_link_t link;        /* the host's last v90m_link_report */
     } dec;
     union { answer_t a; orig_t o; } u;     /* by cfg.role */
@@ -638,38 +641,58 @@ static const supnote_t *note_of(const v90m_t *m, uint8_t *src)
     return NULL;
 }
 
-/* a new decision in the note of the engine in force: a record of it (the
- * oldest dropped when four wait), and V90M_EV_DECISION. A note of none (an
- * engine made afresh in a retrain) or another engine's is taken as seen */
-static void dec_check(v90m_t *m)
+/* a record of note nt (the oldest dropped when four wait), and
+ * V90M_EV_DECISION; shadow: the supervisor's (stage 2), numbered on its own */
+static void dec_push(v90m_t *m, const supnote_t *nt, int shadow)
 {
-    uint8_t src;
-    const supnote_t *nt = note_of(m, &src);
     dec_rec_t *r;
-    if (!nt) { m->dec.src = 0; return; }
-    if (src != m->dec.src || nt->seq == m->dec.last) { m->dec.src = src; m->dec.last = nt->seq; return; }
-    m->dec.last = nt->seq;
-    if (nt->rule == SUPR_NONE) return;
     if (m->dec.n == DEC_Q) { m->dec.head = (uint8_t)((m->dec.head + 1) % DEC_Q); m->dec.n--; }
     r = &m->dec.q[(m->dec.head + m->dec.n) % DEC_Q];
     m->dec.n++;
-    r->seq = ++m->dec.seq;
+    r->seq = shadow ? ++m->dec.sseq : ++m->dec.seq;
     r->rule = nt->rule; r->action = nt->action; r->cause = nt->cause; r->mod = (uint8_t)m->was_mod;
-    r->to100 = nt->to100; r->b1 = nt->evid;
+    r->to100 = nt->to100; r->b1 = nt->evid; r->shadow = (uint8_t)(shadow != 0);
     r->tx_bps = m->was_tx; r->rx_bps = m->was_rx;
     r->meas = m->sup.m;
     r->link = m->dec.link;
     if (m->cfg.options & V90M_OPT_DECISION_EVENTS) event(m, V90M_EV_DECISION);
 }
 
+/* a new decision in the note of the engine in force: a record of it. A
+ * note of none (an engine made afresh in a retrain) or another engine's is
+ * taken as seen */
+static void dec_check(v90m_t *m)
+{
+    uint8_t src;
+    const supnote_t *nt = note_of(m, &src);
+    if (!nt) { m->dec.src = 0; return; }
+    if (src != m->dec.src || nt->seq == m->dec.last) { m->dec.src = src; m->dec.last = nt->seq; return; }
+    m->dec.last = nt->seq;
+    if (nt->rule == SUPR_NONE) return;
+    dec_push(m, nt, 0);
+}
+
+/* the supervisor's own (stage 2, shadow): a new decision in its note, after
+ * the tick that took it */
+static void dec_check_shadow(v90m_t *m)
+{
+    /* (one decision a tick at most, each recorded at its tick: the note's
+     * seq and the records' count move on together) */
+    if (m->sup.note.seq == (uint8_t)m->dec.sseq) return;
+    dec_push(m, &m->sup.note, 1);
+}
+
 static int block_end(v90m_t *m, size_t i, size_t n, uint8_t *tx8, int16_t *tx16)
 {
     if (!m->dead) {
+        int ticked = 0;
         if (m->was_connected && !m->was_ended && sup_measured(m) && (m->sup.due += (uint32_t)i) >= SUP_TICK) {
             sup_measure(m, ORIGINATING(m), m->was_moving, m->sup.due);
             m->sup.due = 0;
+            ticked = 1;
         }
         dec_check(m);       /* (its events may destroy the modem: m->dead below) */
+        if (ticked && !m->dead) dec_check_shadow(m);    /* (after the pump's: it took its own mid-block) */
     }
     m->busy = 0;
     if (!m->dead) return V90M_OK;
@@ -1494,7 +1517,7 @@ int v90m_get_decision(v90m_t *m, v90m_decision *d, size_t size)
     if (!m->dec.n) return V90M_ESTATE;
     r = &m->dec.q[m->dec.head];
     memset(&t, 0, sizeof t);
-    t.seq = r->seq; t.ms = r->meas.ms;
+    t.seq = r->seq; t.ms = r->meas.ms; t.shadow = r->shadow;
     t.modulation = (v90m_conn)r->mod; t.cause = (v90m_cause)r->cause; t.action = (v90m_action)r->action;
     t.rule = (v90m_rule)r->rule;
     t.rx_bps = r->rx_bps; t.tx_bps = r->tx_bps; t.rx_bps_to = r->to100 * 100;
@@ -1528,7 +1551,8 @@ const char *v90m_action_name(v90m_action a)
 typedef char dec_check_rules[(int)V90M_RULE_RESYNC == SUPR_RESYNC && (int)V90M_RULE_UP_REFUSED == SUPR_UP_REFUSED
                               && (int)V90M_RULE_V90A_UP == SUPR_V90A_UP && (int)V90M_RULE_V32_GIVE_UP == SUPR_V32_GIVE_UP
                               && (int)V90M_RULE_X2_DEAF == SUPR_X2_DEAF && (int)V90M_RULE_V22_LOST == SUPR_V22_LOST
-                              && (int)V90M_RULE_HST_ASK == SUPR_HST_ASK && SUPR_HST_ASK + 1 == SUPR_COUNT ? 1 : -1];
+                              && (int)V90M_RULE_HST_ASK == SUPR_HST_ASK && (int)V90M_RULE_SUP_DEAD == SUPR_SUP_DEAD
+                              && (int)V90M_RULE_SUP_ROOM == SUPR_SUP_ROOM && SUPR_SUP_ROOM + 1 == SUPR_COUNT ? 1 : -1];
 
 const char *v90m_rule_name(v90m_rule rule)
 {
@@ -1540,7 +1564,8 @@ const char *v90m_rule_name(v90m_rule rule)
         "v32_drop", "v32_up", "v32_retrain", "v32_give_up",
         "x2_b1", "x2_frames", "x2_lost", "x2_deaf",
         "v22_no_sync", "v22_no_answer", "v22_lost",
-        "hst_ask" };
+        "hst_ask",
+        "sup_dead", "sup_lost", "sup_slip", "sup_hole", "sup_step", "sup_long", "sup_unknown", "sup_noise", "sup_room" };
     typedef char rows[sizeof names / sizeof names[0] == SUPR_COUNT ? 1 : -1];
     (void)sizeof(rows);
     return (unsigned)rule < sizeof names / sizeof names[0] ? names[rule] : "?";

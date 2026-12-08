@@ -7,6 +7,8 @@
  *     the noisier line), one event each, in order, with the rates, the cause
  *     and the line as measured; the noise back down: an up-step's;
  *   - V.32bis: the same step: its policy's drop;
+ *   - the supervisor in shadow (stage 2): its own records beside them,
+ *     printed (shadow 1, numbered apart: test_sup_shadow checks them);
  *   - the event only with V90M_OPT_DECISION_EVENTS (in .options; in
  *     .modulations V90M_EINVAL): one a record with it, none without, the
  *     records kept either way;
@@ -28,21 +30,25 @@ static int ev_on;
 static void on_ev(void *u, v90m_event ev) { (void)u; if (ev_on && ev == V90M_EV_DECISION) events++; }
 
 #define MAXR 32
-static v90m_decision rec[MAXR];
-static int nrec;
+static v90m_decision rec[MAXR];  /* the modem's (the shadow ones only counted: nsrec) */
+static int nrec, nsrec;
 
 static void show(const v90m_decision *d)
 {
-    printf("  %u at %.2f s: %s, %s (%s); rx %d -> %d; snr %d avg %d margin %d step %d best %d evid %03x; link %s%u\n",
-           (unsigned)d->seq, d->ms / 1000.0, v90m_rule_name(d->rule), v90m_action_name(d->action), v90m_cause_name(d->cause),
-           d->rx_bps, d->rx_bps_to, d->snr_db10, d->avg_db10, d->margin_db10, d->step_db10, d->best_db10, d->evid,
-           d->link.size ? "I " : "none ", d->link.size ? d->link.i_sent : 0u);
+    printf("  %s%u at %.2f s: %s, %s (%s); rx %d -> %d; snr %d avg %d margin %d step %d best %d evid %03x; link %s%u\n",
+           d->shadow ? "shadow " : "", (unsigned)d->seq, d->ms / 1000.0, v90m_rule_name(d->rule), v90m_action_name(d->action),
+           v90m_cause_name(d->cause), d->rx_bps, d->rx_bps_to, d->snr_db10, d->avg_db10, d->margin_db10, d->step_db10,
+           d->best_db10, d->evid, d->link.size ? "I " : "none ", d->link.size ? d->link.i_sent : 0u);
 }
 
 static void drain(v90m_t *m)
 {
     v90m_decision d;
-    while (v90m_get_decision(m, &d, sizeof d) > 0) { show(&d); if (nrec < MAXR) rec[nrec++] = d; }
+    while (v90m_get_decision(m, &d, sizeof d) > 0) {
+        show(&d);
+        if (d.shadow) nsrec++;
+        else if (nrec < MAXR) rec[nrec++] = d;
+    }
 }
 
 /* a cp_end's configuration again, with our event hook (cp_init made it);
@@ -66,7 +72,7 @@ static void step_call(const char *name, unsigned mods, v90m_conn conn, int opt)
     long k;
     int i, ok = 1, isv32 = conn == V90M_CONN_V32BIS;
     printf("%s\n", name);
-    nrec = 0; events = 0;
+    nrec = nsrec = 0; events = 0;
     bearer_cfg_clear(&bc);
     bc.noise_a = bc.noise_b = 20;
     if (cp_init(&p, mods, mods, conn, &bc)) { CHECK(0); return; }
@@ -76,15 +82,17 @@ static void step_call(const char *name, unsigned mods, v90m_conn conn, int opt)
     CHECK(p.t_data >= 0);
     k = p.t_data + 8000L * 25;
     while (p.k < k && cp_step(&p)) drain(p.a.m);
-    CHECK_EQ_I(nrec, 0);                                /* a clean line: nothing decided */
+    CHECK_EQ_I(nrec + nsrec, 0);                        /* a clean line: nothing decided, nor in shadow */
     p.line.c.noise_a *= isv32 ? 30 : 10;                /* +20 dB (V.32bis: +30, its own noise is low) */
     k = p.k + 8000L * 15;
     while (p.k < k && cp_step(&p)) drain(p.a.m);
     p.line.c.noise_a = 20;
     k = p.k + 8000L * (isv32 ? 140 : 80);               /* (an up-step waits out its hold-off) */
     while (p.k < k && cp_step(&p)) drain(p.a.m);
-    printf("  %d records, %ld events (V90M_OPT_DECISION_EVENTS %s)\n", nrec, events, opt ? "on" : "off");
-    CHECK(nrec >= 2); CHECK_EQ_I(events, opt ? (long)nrec : 0L);
+    /* (one event a record, the shadow ones too: test_sup_shadow checks
+     * those; the modem's counted here) */
+    printf("  %d records, %ld events (V90M_OPT_DECISION_EVENTS %s)\n", nrec, opt ? events - nsrec : events, opt ? "on" : "off");
+    CHECK(nrec >= 2); CHECK_EQ_I(events, opt ? (long)(nrec + nsrec) : 0L);
     for (i = 0; i < nrec; i++) {
         ok &= rec[i].seq == (uint32_t)i + 1 && rec[i].size == sizeof rec[i] && rec[i].shadow == 0;
         ok &= i == 0 || rec[i].ms >= rec[i - 1].ms;
