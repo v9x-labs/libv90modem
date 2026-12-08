@@ -38,7 +38,7 @@ enum {
     SUPR_V90A_SPENT,        /* ... the retrains spent: cleardown */
     SUPR_V90A_NOISE,        /* degraded, only the noise rose: renegotiate down */
     SUPR_V90A_UP,           /* good again after an automatic drop: renegotiate up */
-    /* V.32bis's policy (v32_policy_default, or the host's) */
+    /* V.32bis's and V.32terbo's rules (the supervisor's, sup32.c, or a host policy) */
     SUPR_V32_DROP, SUPR_V32_UP, SUPR_V32_RETRAIN, SUPR_V32_GIVE_UP,
     /* x2's server (x2d) */
     SUPR_X2_B1, SUPR_X2_FRAMES, SUPR_X2_LOST, SUPR_X2_DEAF,

@@ -956,7 +956,7 @@ The rules (`V90M_RULE_*`, appended to only; `v90m_rule_name`):
 | `host_slip`, `host_slip_bypass`, `host_slip_refused` | ... the host's slip report | the resync it brings sooner; refused (a relapse, the budget) |
 | `up_step`, `far_restore`, `up_refused` | ... | a higher rate; the far end's renegotiation after our drop restores the ceiling; an up-step our measure turned down |
 | `v90a_level`, `v90a_collapse`, `v90a_regrace`, `v90a_spent`, `v90a_noise`, `v90a_up` | the V.90 / V.92 caller's watch | retrain (level moved, collapse, soon again), the retrains spent, a renegotiation down (noise), up again |
-| `v32_drop`, `v32_up`, `v32_retrain`, `v32_give_up` | V.32bis's policy | |
+| `v32_drop`, `v32_up`, `v32_retrain`, `v32_give_up` | V.32bis's and V.32terbo's rules (the supervisor's, `modem/sup32.c`, from stage 5; or a host's `v32_set_policy`) | a lower rate, a higher one, a retrain, the end |
 | `x2_b1`, `x2_frames`, `x2_lost`, `x2_deaf` | x2's server | its retrains, or the end |
 | `v22_no_sync`, `v22_no_answer`, `v22_lost` | V.22bis, calling | its retrains |
 | `hst_ask` | HST | a rate change or retrain asked of the far end |
@@ -995,9 +995,10 @@ on real traffic and on the bearer harness before a supervisor that acts
 replaces the pumps' own rules (stages 3 to 7). It runs where the
 measurements do: not HST (stage 6, #51), and not where the modulation has
 no action it could pick (K56flex, V.22bis). Nor, from stage 3 (#26), V.34,
-and from stage 4 (#27), V.90 and V.92 (the answerer's V.34 upstream, the
-caller's PCM downstream): their rules are the supervisor's own there
-(`modem/sup34.c`, `modem/sup90d.c`, `modem/sup90a.c`), their records
+from stage 4 (#27), V.90 and V.92 (the answerer's V.34 upstream, the
+caller's PCM downstream), and from stage 5 (#28), V.32bis and V.32terbo:
+their rules are the supervisor's own there (`modem/sup34.c`,
+`modem/sup90d.c`, `modem/sup90a.c`, `modem/sup32.c`), their records
 `shadow` 0, and nothing is shadowed.
 
 The causes (`rule`), in the order it names them when more than one shows,
@@ -1035,16 +1036,17 @@ is a named constant in `modem/sup.h` (`SUP_PERSIST_MS`, `SUP_SETTLE_MS`,
 `SUP_GRACE_MS`, `SUP_CLEAR_MS`, `SUP_JUDGE_S`, `SUP_REPEAT_S`,
 `SUP_HOLD_MIN_S`, `SUP_HOLD_DOUBLINGS`, `SUP_UP_S`, `SUP_UP_HOLD_S`,
 `SUP_LONG_S`), to be tuned on real traffic before any becomes the default
-of a supervisor that acts. V.32bis has no fit, so the supervisor neither
-raises its rate nor names a lower one.
+of a supervisor that acts.
 The echo search's evidence (`ECHO_MOVED`, `TX_SLIP`, `echo_move`) comes only
 with V.34's rules, which are not shadowed: no shadow record carries it.
 
 `v90m-replay` prints them as "decision N (shadow)" lines.
 `test/api/test_sup_shadow.c` drives the policy with scripted measurements
 (the ladder, the judge, the repeat, the back-offs and hold-offs, every
-cause) and checks the records through a V.32bis call whose noise rises 30
-dB, and that a V.34 call and a V.90 call have none.
+cause), and checks that a V.32bis call (its noise raised 30 dB), a V.34
+call and a V.90 call (20 dB) have none: no pump that a call between two
+of ours reaches is shadowed any more (x2's shadow is checked with
+scripted measurements only).
 
 ### The echo search
 

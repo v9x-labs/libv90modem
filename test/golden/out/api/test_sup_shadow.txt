@@ -56,10 +56,10 @@ K56flex: no rungs, nothing
 x2: retrain and give up only
      5.21 s: sup_step, retrain (rx_errors), rx 28800 -> 0
 through the API: a V.32bis call, the noise raised 30 dB
-  shadow 1 at 25.43 s: sup_step, reneg_same (rx_errors); rx 14400 -> 0; margin -21 step 314 evid 001
-  1 shadow records, 1 of the modem's, 2 events
+  0 shadow records, 1 of the modem's, 1 events
 through the API: a V.34 call, the noise raised 20 dB
   0 shadow records, 2 of the modem's, 2 events
 through the API: a V.90 call, the noise raised 20 dB
   0 shadow records, 2 of the modem's, 2 events
-sup_shadow: 157 checks, 0 failures
+rule names through the API
+sup_shadow: 150 checks, 0 failures

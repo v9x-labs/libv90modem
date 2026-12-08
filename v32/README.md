@@ -31,7 +31,7 @@ verified").
 | 7.1 retrain, call mode | `v32_call.c` | `v32_retrain()`, the answerer's AC for more than 128 T in data mode, and by itself when reception stays poor at the lowest rate |
 | 8.2 rate renegotiation, responding, either mode | `v32_rn.c` | the far preamble (AC 56 T, CA 8 T from the answerer; AA 56 T, CC 8 T from the caller; its reversal, which a retrain's has not) clamps 104; R4; our preamble, R5 (scrambler from zero) for 64 T: the rate our receiver's error in data mode allows and those below it, never below the lowest rate of R4 that we have (with all ours below it, as 8.2 asks), E naming the highest rate common to R4 and R5, ones 24 T, data; the far E unclamps 104 after 24 T; nothing in common: E for 64 T, then cleardown |
 | 8.1 rate renegotiation, initiating, either mode | `v32_rn.c` | `v32_renegotiate()` or the policy: 106 OFF, our preamble, R4 (the rate asked for and our enabled rates below it) until the far rate signal is read and R4 has gone on 64 T; the far preamble clamps 104; E, ones 24 T, data; both ends at once: each reads the other's R4 as R5. Not begun when no rate of R4 is one the far end's own rate signal had (R1 calling, R2 answering). Ending in a retrain for any reason (no far preamble within 1 s and the round trip, no end within 3 s and the round trip, the far end's retrain): the policy asks for no more until the far end renegotiates (8 Note 3) |
-| data mode's decisions | `v32_rn.c` | every 10 ms of data mode one policy call (`v32_policy_fn`, default `v32_policy_default`) gets the measurements (`v32_meas`) and returns the action: renegotiate (down for a poor error, up when there is room), retrain, give up. A link supervisor takes over with `v32_set_policy` |
+| data mode's decisions | `v32_rn.c` | every 10 ms of data mode one policy call (`v32_policy_fn`; by default the link supervisor's rules, `sup32_rules` in `../modem/sup32.c`, 0.9.0 #28) gets the measurements (`v32_meas`) and returns the action: renegotiate (down for a poor error, up when there is room), retrain, give up. A host's policy takes over with `v32_set_policy` |
 | AC / CA detector (call mode) | `v32_rx.c` (`ac_detect`) | the alternating part of the T/2 samples, in which any 1800 Hz (our own AA / CC echo) cancels; reversals with their latency `V32_AC_LAT` |
 | Table 5 cleardown | `v32.c` | no common rate: R3 without a rate for 64 T, then silence |
 | A.2.2 answering automode: AA during the answer tone | `v32_rx.c` (`v32_aadet_*`) | detector only; the sequencing belongs to `modem/answer.c` (see below) |
@@ -144,7 +144,8 @@ count of V.32bis's rates, for a loop over them.
   it); the retrain's `rt_why` is `V32_WHY_OURS` (the far end's
   `V32_WHY_FAR` when it was its retrain).
 * The policy: every 10 ms of data mode (unless `cfg.no_auto_retrain`),
-  `v32_set_policy(&m, fn, ctx)`'s function, else `v32_policy_default`
+  `v32_set_policy(&m, fn, ctx)`'s function, else the link supervisor's
+  rules (`sup32_rules`, `../modem/sup32.c`, 0.9.0 #28)
   (its state in `m.pol`), gets a `v32_meas` (the rate, the rates both ends
   are known to have and those it may try for a raise (answering, not
   V.32terbo's two when the caller's R2 had neither), the error now and

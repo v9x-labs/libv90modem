@@ -334,6 +334,22 @@ report nothing changes, sample for sample.
   is the answering engine's and does not move (106568 on x86-64, 106256
   on armv5 and armv7).
 
+### Changed, either role: V.32bis and V.32terbo under the supervisor (the link supervisor's stage 5)
+
+V.32bis's rules (0.9.0's: the leaky error count's drop, the raise with
+3 dB in hand and its hold-off, the retrains and giving up) move out of
+the engine (`v32_policy_default`, `v32/v32_rn.c`) into the supervisor's
+`modem/sup32.c` (#28) as `sup32_rules`, unchanged: what V.32bis and
+V.32terbo decide, and when, is as before. V.32terbo's 16800 and 19200 are
+two more rungs of the same ladder, so a step up or down crosses them and
+the V.32bis rates alike (`v32/test/test_policy`'s Terbo cases). A host's
+`v32_set_policy` still replaces them. The supervisor no longer shadows
+V.32bis. With stage 4's V.90, no pump that a call between two of ours
+reaches is shadowed any more: `test_sup_shadow`'s API leg checks that
+V.32bis, V.34 and V.90 calls have no shadow records (x2's shadow keeps
+its scripted check), and it and `test_decision` lose their V.32bis
+shadow lines (re-recorded, those lines alone).
+
 ### Changed, either role: V.90 and V.92 under the supervisor (the link supervisor's stage 4)
 
 The V.90 / V.92 modems' rules move out of their engines into the

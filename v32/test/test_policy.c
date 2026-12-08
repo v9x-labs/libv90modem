@@ -1,6 +1,6 @@
-/* v32_policy_default alone (v32/v32_rn.c), driven with made-up
- * measurements every 10 ms as the modem would give them: what it asks for
- * and when.
+/* The supervisor's V.32 rules alone (modem/sup32.c: sup32_rules), driven
+ * with made-up measurements every 10 ms as the modem would give them: what
+ * it asks for and when.
  *  - a poor error for 2 s: a renegotiation down to a rate both ends have,
  *    never below the lowest of them; none lower: a retrain;
  *  - renegotiations of ours that end in retrains (V32_PEV_RN_FAILED, 8
@@ -12,6 +12,7 @@
 #include <string.h>
 #include "test.h"
 #include "../v32.h"
+#include "sup32.h"
 
 static v32pol_t P;
 static v32_meas X;
@@ -19,7 +20,7 @@ static v32_meas X;
 /* one 10 ms tick; the measurement's clock moves on */
 static v32_act tick(void)
 {
-    v32_act a = v32_policy_default(&P, &X);
+    v32_act a = sup32_rules(&P, &X);
     X.ms += 10;
     X.ev = V32_PEV_NONE;
     return a;
@@ -53,7 +54,7 @@ static void event(int ev, int from, int far, int why)
 static void reset(void)
 {
     memset(&X, 0, sizeof X);
-    v32pol_init(&P);
+    sup32_init(&P);
 }
 
 int main(void)

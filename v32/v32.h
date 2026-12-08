@@ -351,8 +351,8 @@ typedef enum {
  * and carries out the action the policy returns. Every decision to change
  * the rate, retrain or give up is the policy's; the modem keeps the
  * mechanics (8.1, 7) and the far end's requests (8.2, 7), which are
- * followed whatever the policy. v32_policy_default unless v32_set_policy
- * gave another (the link supervisor of issue #23, modem/sup.c, later). */
+ * followed whatever the policy. The link supervisor's rules (modem/sup32.c,
+ * 0.9.0 #28: sup32_rules) unless v32_set_policy gave another. */
 #define V32_PEV_NONE      0
 #define V32_PEV_RENEG     1    /* a renegotiation ended, data moves again: ev_from the rate before, ev_far who began it */
 #define V32_PEV_RETRAIN   2    /* data moves again after a retrain, either end's (ev_from the rate before) */
@@ -394,20 +394,8 @@ typedef struct {
 } v32_act;
 typedef v32_act (*v32_policy_fn)(void *ctx, const v32_meas *meas);
 
-/* The default policy (v32_rn.c), its state in v32_t.pol:
- *  - the error over the rate's limit (margin_db10 < 0) for 2 s, counted
- *    leakily: renegotiate down to `fit`, a rate both ends have (one lower
- *    at least); with none lower, or no renegotiation possible, retrain. A
- *    renegotiation down that ends in a retrain counts as that retrain; a
- *    fourth such retrain with no minute of good reception between them
- *    gives up;
- *  - room for a higher rate with 3 dB to spare (fit3 > rate) for 10 s in a
- *    row, past the hold-off: renegotiate up to fit3. The hold-off is 1 min
- *    from the start of data mode and after any drop or retrain; a raise
- *    that the far end's R5 refused (8 Note 1), that ended in a retrain, or
- *    that is followed within 30 s by a drop or a retrain (either end's)
- *    doubles it, up to 16 min; a raise that holds 30 s halves it, to 1 min
- *    at least. */
+/* The supervisor's rules (modem/sup32.c, which says what they do): their
+ * constants and their state in v32_t.pol */
 #define V32POL_BAD_TICKS    200        /* 10 ms ticks: 2 s */
 #define V32POL_UP_TICKS     1000       /* 10 s */
 #define V32POL_FORGIVE      6000       /* a minute of good reception forgives one retrain */
@@ -425,8 +413,6 @@ typedef struct {
     uint32_t raised_at;        /* a raise of ours being judged: when it ended (0: none) */
     int      asked;            /* a raise of ours under way: the rate asked for (-1: none) */
 } v32pol_t;
-void    v32pol_init(v32pol_t *p);
-v32_act v32_policy_default(void *ctx, const v32_meas *meas);
 
 typedef struct {
     int           level;       /* transmit RMS, 16-bit sample units */
@@ -498,7 +484,7 @@ typedef struct {
     int       rn_rate;         /* the highest rate common to R4 and R5 (-1: none) */
     int32_t   mse_data;        /* the receiver's error in data mode before the preamble came */
     /* data mode's decisions (v32_rn.c), every 10 ms of data mode */
-    v32_policy_fn policy;      /* v32_set_policy's; NULL: v32_policy_default on pol */
+    v32_policy_fn policy;      /* v32_set_policy's; NULL: the supervisor's (sup32_rules on pol) */
     void     *policy_ctx;
     v32pol_t  pol;
     int       pol_div;         /* samples to the next 10 ms */
@@ -539,7 +525,8 @@ int     v32_renegotiate(v32_t *m, int rate);
 int     v32_snr_db10(const v32_t *m, int32_t mse);
 int     v32_margin_db10(const v32_t *m, int32_t mse);
 /* the policy asked every 10 ms of data mode (see v32_meas); NULL: the
- * default's again. Set at any time; the default's state stays in v32_t.pol */
+ * supervisor's again. Set at any time; the supervisor's state stays in
+ * v32_t.pol */
 void    v32_set_policy(v32_t *m, v32_policy_fn fn, void *ctx);
 
 /* ---------------- AA detector for the V.25 / V.8 answer sequence ----------------

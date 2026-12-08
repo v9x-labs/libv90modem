@@ -12,13 +12,15 @@
  * after its own E. Both ends beginning at once (8.1's parenthesis) is the
  * same exchange with two R4s: each reads the other's as its R5.
  *
- * Every decision to begin one (or to retrain, or give up) is the policy's,
- * asked every 10 ms of data mode (v32rn_watch); the far end's requests are
- * followed whatever it says.
+ * Every decision to begin one (or to retrain, or give up) is the link
+ * supervisor's (modem/sup32.c, 0.9.0 #28), or a host policy's
+ * (v32_set_policy), asked every 10 ms of data mode (v32rn_watch); the far
+ * end's requests are followed whatever it says.
  */
 #include <stddef.h>
 #include "v32_priv.h"
 #include "probe.h"
+#include "sup32.h"
 
 /* ---------------- helpers ---------------- */
 
@@ -192,7 +194,7 @@ void v32rn_init(v32_t *m)
     m->renegotiations = 0; m->reneg_ours = 0; m->reneg_deaf = 0; m->rn_failed = 0;
     m->r4_word = m->r5_word = 0; m->rn_rate = -1; m->mse_data = 0;
     m->policy = NULL; m->policy_ctx = NULL;
-    v32pol_init(&m->pol);
+    sup32_init(&m->pol);
     m->pol_div = (int)MS(10); m->data_ms = 0; m->mse_avg = 0;
     m->pol_ev = V32_PEV_NONE; m->pol_ev_from = -1; m->pol_ev_far = 0; m->pol_ev_why = V32_WHY_FAR;
     m->hold_quiet = 0;
@@ -247,7 +249,7 @@ void v32rn_watch(v32_t *m)
     x.can_reneg = !m->v32_only && !m->reneg_deaf;
     x.ev = m->pol_ev; x.ev_from = m->pol_ev_from; x.ev_far = m->pol_ev_far; x.ev_why = m->pol_ev_why;
     m->pol_ev = V32_PEV_NONE;
-    a = m->policy ? m->policy(m->policy_ctx, &x) : v32_policy_default(&m->pol, &x);
+    a = m->policy ? m->policy(m->policy_ctx, &x) : sup32_rules(&m->pol, &x);
     why = a.why == V32_WHY_RX_ERRORS ? V32_WHY_RX_ERRORS : V32_WHY_OURS;
     /* (the cause: callev.h's CEV_OF(why), why + 1 for these two; up a raise's) */
     if (a.op == V32_ACT_RENEG)
@@ -394,113 +396,6 @@ void v32rn_tail(v32_t *m)
         m->hold_quiet = 0;
         far_pre_clear(m);
     }
-}
-
-/* ---------------- the default policy ---------------- */
-
-void v32pol_init(v32pol_t *p)
-{
-    p->bad = 0; p->up_run = 0; p->good = 0; p->auto_rt = 0;
-    p->hold_ms = V32POL_HOLD0_MS; p->hold_until = V32POL_HOLD0_MS;
-    p->raised_at = 0; p->asked = -1;
-}
-
-/* no raise for the hold-off from now */
-static void hold(v32pol_t *p, uint32_t ms)
-{
-    if ((int32_t)(ms + p->hold_ms - p->hold_until) > 0) p->hold_until = ms + p->hold_ms;
-}
-
-/* a raise of ours that did not hold: the hold-off doubles */
-static void raise_failed(v32pol_t *p, uint32_t ms)
-{
-    p->hold_ms = p->hold_ms * 2 > V32POL_HOLD_MAX_MS ? V32POL_HOLD_MAX_MS : p->hold_ms * 2;
-    p->hold_until = ms + p->hold_ms;
-    p->raised_at = 0;
-}
-
-/* reception too poor and no renegotiation down to make: a retrain (7), or,
- * the fourth of ours with no good minute between, the end */
-static v32_act retrain_or_end(v32pol_t *p)
-{
-    v32_act a;
-    a.rate = -1; a.why = V32_WHY_RX_ERRORS;
-    if (p->auto_rt >= V32POL_RT_MAX) { a.op = V32_ACT_GIVE_UP; return a; }
-    p->auto_rt++; p->good = 0;
-    a.op = V32_ACT_RETRAIN;
-    return a;
-}
-
-v32_act v32_policy_default(void *ctx, const v32_meas *x)
-{
-    v32pol_t *p = ctx;
-    v32_act a;
-    int k;
-    a.op = V32_ACT_NONE; a.rate = -1; a.why = V32_WHY_OURS;
-    if (x->ev != V32_PEV_NONE) {
-        /* a raise of ours still being judged (30 s) that this undoes */
-        int judged = p->raised_at && x->ms - p->raised_at < V32POL_JUDGE_MS;
-        int raising = p->asked >= 0;
-        p->bad = 0; p->up_run = 0; p->asked = -1;
-        if (raising && x->ev == V32_PEV_RENEG && !x->ev_far) {
-            /* our raise: refused by the far R5 (8 Note 1) is a failed one */
-            if (x->rate <= x->ev_from) raise_failed(p, x->ms);
-            else { p->raised_at = x->ms ? x->ms : 1; p->hold_until = x->ms + p->hold_ms; }
-        } else if (x->ev == V32_PEV_RN_FAILED) {
-            /* ours ended in a retrain (8 Note 3; can_reneg is 0 from now):
-             * a raise failed; a drop is counted as the retrain it became */
-            if (raising || judged) raise_failed(p, x->ms); else { p->raised_at = 0; hold(p, x->ms); }
-            if (x->ev_why == V32_WHY_RX_ERRORS) { p->auto_rt++; p->good = 0; }
-        } else if (x->ev == V32_PEV_REFUSED) {
-            /* not begun: a raise as a failed one; a drop becomes a retrain */
-            if (raising) raise_failed(p, x->ms);
-            else if (x->ev_why == V32_WHY_RX_ERRORS) return retrain_or_end(p);
-        } else if (x->ev == V32_PEV_RETRAIN || x->rate < x->ev_from) {
-            /* a drop, or a retrain (either end's): no raise for a while; a
-             * raise of ours undone within 30 s failed */
-            if (judged) raise_failed(p, x->ms); else { p->raised_at = 0; hold(p, x->ms); }
-        }
-    }
-    /* a raise that has held: the hold-off halves */
-    if (p->raised_at && x->ms - p->raised_at >= V32POL_JUDGE_MS) {
-        p->raised_at = 0;
-        p->hold_ms = p->hold_ms / 2 < V32POL_HOLD0_MS ? V32POL_HOLD0_MS : p->hold_ms / 2;
-    }
-    /* reception too poor for the rate (leaky, as long as it lasts) */
-    if (x->margin_db10 < 0) p->bad++;
-    else {
-        if (p->bad > 0) p->bad--;
-        if (p->auto_rt > 0 && ++p->good > V32POL_FORGIVE) { p->auto_rt--; p->good = 0; }
-    }
-    if (p->bad > V32POL_BAD_TICKS) {
-        p->bad = 0; p->up_run = 0;
-        if (p->raised_at && x->ms - p->raised_at < V32POL_JUDGE_MS) raise_failed(p, x->ms);
-        else hold(p, x->ms);
-        /* three retrains of ours already (renegotiations down that ended in
-         * one included) with no good minute between: the line is given up,
-         * even with a lower rate left to try */
-        if (p->auto_rt >= V32POL_RT_MAX) { a.op = V32_ACT_GIVE_UP; a.why = V32_WHY_RX_ERRORS; return a; }
-        /* down to what the line carries now, a rate both ends have, one
-         * lower at least */
-        k = x->fit;
-        if (k >= x->rate) for (k = x->rate - 1; k >= 0 && !(x->rates & (1u << k)); k--) ;
-        if (x->can_reneg && k >= 0 && k < x->rate && (x->rates & (1u << k))) {
-            a.op = V32_ACT_RENEG; a.rate = k; a.why = V32_WHY_RX_ERRORS;
-            return a;
-        }
-        /* none lower in common, or the far end does not renegotiate */
-        return retrain_or_end(p);
-    }
-    /* room for a higher rate, 3 dB to spare, for 10 s, past the hold-off */
-    if (x->can_reneg && x->fit3 > x->rate && (int32_t)(x->ms - p->hold_until) >= 0) {
-        if (++p->up_run >= V32POL_UP_TICKS) {
-            p->up_run = 0;
-            p->asked = x->fit3;
-            a.op = V32_ACT_RENEG; a.rate = x->fit3;
-            return a;
-        }
-    } else p->up_run = 0;
-    return a;
 }
 
 int v32_snr_db10(const v32_t *m, int32_t mse)
