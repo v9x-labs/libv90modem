@@ -16,7 +16,8 @@ typedef enum {
 
 #define VC_TXL 14          /* pulse length, symbols */
 #define VC_TXD 6           /* the line signal trails the echo canceller's reference by this many symbols */
-#define VC_NPTS 128
+#define VC_NPTS 512        /* V.32terbo's 19200: 512 labels */
+#define VC_NRATES 7        /* 4800 .. 14400, and V.32terbo's 16800, 19200 */
 
 typedef struct {
     int      answer;                 /* 1: use the answer mode scrambler (to play an answerer) */
@@ -29,12 +30,12 @@ typedef struct {
     int      scr[24];                /* scrambler: the last 23 output bits, [1] newest */
     int      y1, y2;                 /* differential encoder memory */
     int      ta, tb, tc;             /* trellis encoder delay elements */
-    int      rate;                   /* 0..4 */
+    int      rate;                   /* 0..6 */
     unsigned rword; int rbit;
     int      (*getbit)(void *); void *user;
     double   ref;                    /* echo canceller reference of the last sample */
     int      newsym;
-    double   pts[5][VC_NPTS][2];     /* signal space, from v32spec.h, common scale */
+    double   pts[VC_NRATES][VC_NPTS][2];   /* signal space, from v32spec.h, Figure 2-1's scale */
 } vc_tx;
 
 void   vc_tx_init(vc_tx *t, int answer, double level, int (*getbit)(void *), void *user);
@@ -60,7 +61,7 @@ typedef enum {
 
 typedef struct {
     double   level;
-    unsigned rates;                  /* V32_R* style mask: bit 0 = 4800 .. bit 4 = 14400 (bits 5, 6: V.32terbo, no tables yet) */
+    unsigned rates;                  /* V32_R* style mask: bit 0 = 4800 .. bit 4 = 14400 (bits 5, 6: V.32terbo) */
     int      trn_len;                /* TRN symbols (>= 1280) */
     int      (*getbit)(void *);
     void     (*putbit)(void *, int);

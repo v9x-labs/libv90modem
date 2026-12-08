@@ -212,6 +212,7 @@ static void symbol(v32rx_t *r)
     int64_t ar = 0, ai = 0;
     int32_t zr, zi, c, s, pr, pi_, er, ei, fr, fi, im, perr, e2;
     int dx, dy, k, st = -1, out = -1, sh, kp, kf, rnd;
+    int fine = 0;                 /* dx, dy in V32_PQ units (V.32terbo's data), else Figure 2-1's */
 
     for (k = 0; k < V32_EQN; k++) {
         ar += (int64_t)r->wr[k] * r->xr[k] - (int64_t)r->wi[k] * r->xi[k];
@@ -247,19 +248,26 @@ static void symbol(v32rx_t *r)
         } else {
             int hard;
             out = v32_vit_step(&r->vit, pr, pi_, &hard);
-            v32_point(r->rate, hard, &dx, &dy);
+            if (r->rate < V32_NRATES_BIS) v32_point(r->rate, hard, &dx, &dy);
+            else { v32_point_q(r->rate, hard, &dx, &dy); fine = 1; }
         }
         sh = 10; kp = 5215; kf = 20;
         break;
     }
 
-    er = pr - dx * U; ei = pi_ - dy * U;
+    if (!fine) { er = pr - dx * U; ei = pi_ - dy * U; }
+    else { er = pr - dx * (U / V32_PQ); ei = pi_ - dy * (U / V32_PQ); }
     e2 = ((er >> 3) * (er >> 3) + (ei >> 3) * (ei >> 3));        /* 4096 per unit^2 */
     r->mse += (e2 - r->mse) >> 5;
 
-    /* carrier loop update: phase error in radians, Q12 */
+    /* carrier loop update: phase error in radians, Q12. In V32_PQ units im is
+     * 64 times larger and |d|^2 4096 times: |d|^2 / 64 keeps the ratio (to
+     * 4 % at worst, the innermost point, |d|^2 / 64 = 13: a loop gain, not a
+     * decision),
+     * and im . 8 stays under 2^27 (|p| <= 16 U sqrt 2, |d| <= 602) */
     im = pi_ * dx - pr * dy;
-    perr = im * 8 / (dx * dx + dy * dy);
+    if (!fine) perr = im * 8 / (dx * dx + dy * dy);
+    else perr = im * 8 / ((dx * dx + dy * dy + V32_PQ / 2) / V32_PQ);
     if (perr > 2048) perr = 2048; else if (perr < -2048) perr = -2048;
     r->freq += perr * kf;
     if (r->freq > FREQ_MAX) r->freq = FREQ_MAX; else if (r->freq < -FREQ_MAX) r->freq = -FREQ_MAX;

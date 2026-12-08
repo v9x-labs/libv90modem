@@ -74,9 +74,23 @@ static const v32spec_row *spec_rows(int rate)
     }
 }
 
-static void load_points(double pts[5][VC_NPTS][2])
+/* V.32terbo (docs/v32terbo-spec.md, section 5): the label's lattice site Z
+ * (Appendices A, B), at s.Z.(1 + a.r^2), r = s.|Z|, in double: this peer's
+ * points are the spec's model, not v32/'s rounded table */
+static void load_terbo(double pts[VC_NPTS][2], const v32spec_tpoint *tp, int n, double s, double a)
+{
+    int k;
+    for (k = 0; k < n; k++) {
+        double x = s * tp[k].i, y = s * tp[k].j, g = 1 + a * (x * x + y * y);
+        pts[tp[k].label][0] = x * g; pts[tp[k].label][1] = y * g;
+    }
+}
+
+static void load_points(double pts[VC_NRATES][VC_NPTS][2])
 {
     int rate;
+    load_terbo(pts[5], v32spec_16800, 256, V32SPEC_S16800, V32SPEC_A16800);
+    load_terbo(pts[6], v32spec_19200, 512, V32SPEC_S19200, V32SPEC_A19200);
     for (rate = 0; rate < 5; rate++) {
         const v32spec_row *row = spec_rows(rate);
         int nb = rate == 0 ? 2 : 3 + rate, sc = rate >= 3 ? 1 : 2, i;
@@ -160,7 +174,7 @@ void vc_tx_set(vc_tx *t, vc_txmode mode)
 static void tx_symbol(vc_tx *t)
 {
     double x = 0, y = 0;
-    int i, s = -1, d1, d2, q[6] = { 0, 0, 0, 0, 0, 0 }, n;
+    int i, s = -1, d1, d2, q[8] = { 0, 0, 0, 0, 0, 0, 0, 0 }, n;
     for (i = VC_TXL + VC_TXD - 1; i > 0; i--) { t->ar[i] = t->ar[i - 1]; t->ai[i] = t->ai[i - 1]; }
     switch (t->mode) {
     case VC_SILENCE: break;

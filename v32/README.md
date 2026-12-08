@@ -71,8 +71,10 @@ against the independent caller `../sim/v32call.c`.
 objects), `make cost-arm` (instructions per sample), `make tables`.
 
 Size on the ARM target: 14.7 KB of code, 7.9 KB of tables in this directory
-(plus the sine table of `../modem/sintab.h`, 2 KB); `sizeof(v32_t)` is 36264
-bytes, of which 32 KB are the far echo canceller's 2 s of transmit history.
+and V.32terbo's 3 KB (plus the sine table of `../modem/sintab.h`, 2 KB);
+`sizeof(v32_t)` is 37152 bytes (ARMv5; the transmitter's symbols are 16-bit
+since V.32terbo), of which 32 KB are the far echo canceller's 2 s of transmit
+history.
 
 ## API
 
@@ -219,9 +221,9 @@ the calls above and, for callers without V.8, `v32_aadet_init/tick`.
 |---|---|
 | `test_code` | scrambler sequences against vectors worked by hand from the polynomials; Table 1 (as mod-4 addition) and Table 2 against the hand-typed tables; every constellation point against the hand-typed rows of Figures 2-1 to 2-5; point counts, symmetry, mean power; the trellis encoder's state table; rate words of Table 5 |
 | `test_viterbi` | decoder against the encoder at each trellis rate: no noise, all four 90 degree rotations, and Gaussian noise at a level where plain decisions make about 3.5 % symbol errors |
-| `test_tx` | line level, spectrum at 600 / 3000 Hz and out of band, and every transmit signal demodulated by an ideal receiver and compared with the Recommendation's states: AC, CA, AA, CC, S, S-bar, TRN (both scramblers, 5.2.3 and Table 4), rate sequences, data at 14400 |
+| `test_tx` | line level, spectrum at 600 / 3000 Hz and out of band, and every transmit signal demodulated by an ideal receiver and compared with the Recommendation's states: AC, CA, AA, CC, S, S-bar, TRN (both scramblers, 5.2.3 and Table 4), rate sequences, data at 14400; V.32terbo's 16800 and 19200 too (level, spectrum, and every label of the encoder decoded back from the line) |
 | `test_ec` | echo canceller alone on synthetic hybrids: convergence in 1280 symbols, far echo with the bulk delay right and wrong, long delay, behaviour in double talk |
-| `test_rx` | receiver alone against a double-precision signal built from the tables: S, S-bar, TRN, R, E, data at every rate, levels from 160 to 8000 RMS, a long TRN, noise |
+| `test_rx` | receiver alone against a double-precision signal built from the tables: S, S-bar, TRN, R, E, data at every rate, levels from 160 to 8000 RMS, a long TRN, noise; V.32terbo's 16800 and 19200 from the spec's model points (sim/v32spec.h): clean, 19200 at 160 and 8000 RMS and after a long TRN, 19200 at 37 dB and 16800 at 34 dB |
 | `test_startup` | whole calls against the test peer with every segment's length asserted: AC >= 128 T and even, the 64 +- 2 T turn-round at the line (both ends), MT and NT against the line's true round trip, 16 T of silence, S 256 T, S-bar 16 T, TRN within 1280..8192, silence >= MT after the caller's S, second S / S-bar / TRN, R3 in whole sequences, E 8 T, B1 128 T, the contents of R1 R2 R3 E; one-way delays of 8, 53 and 303 ms; restricted rate sets at either end |
 | `test_call` | end-to-end bit error counts, both directions, each rate: clean line, G.711 mu-law (through `sim/channel`), hybrid echo, -30 dBm0, +-100 ppm clock offset, +2 / -7 Hz carrier offset, white noise from 32 down to 9 dB SNR; retrain from each end; the line turning noisy: our renegotiation down, which this caller does not answer, then a retrain by itself (8 Note 3); a renegotiation of ours unanswered; driver buffering; carrier loss; no common rate |
 | `test_v8` | V.8 (`modem/v8ans` against `sim/v8call`) handing over to V.32bis; the AA detector; a caller without V.8 |

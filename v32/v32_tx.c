@@ -87,18 +87,23 @@ static void next_symbol(v32tx_t *t)
         n = 2 + t->rate;
         for (q = 0, i = 0; i < n; i++)
             q = (q << 1) | sbit(t, t->mode == V32_TX_DATA ? (t->getbit(t->user) & 1) : 1);
-        v32_encode(&t->enc, t->rate, q, &x, &y);
-        x /= V32_PQ; y /= V32_PQ;           /* (V.32bis's points: whole units of Figure 2-1) */
+        v32_encode(&t->enc, t->rate, q, &x, &y);        /* (V32_PQ units) */
         if (t->rate == 0) t->abcd = v32_label_abcd[t->enc.y];
         break;
     }
-    if (s >= 0) { t->abcd = s; v32_state_point(s, &x, &y); }
+    if (s >= 0) { t->abcd = s; v32_state_point(s, &x, &y); x *= V32_PQ; y *= V32_PQ; }
     /* carrier: (-j)^k */
     for (i = 0; i < t->rot; i++) { tmp = x; x = y; y = -tmp; }
     t->rot = (t->rot + 1) & 3;
-    t->br[0] = (int8_t)x; t->bi[0] = (int8_t)y;
+    t->br[0] = (int16_t)x; t->bi[0] = (int16_t)y;
     t->nsym++;
 }
+
+/* the symbols are in V32_PQ = 2^PQ_SHIFT units: the pulse sums are that much
+ * larger, and shifted back with the gain. Their bound: |symbol| <= 9.4 units
+ * (602), |tap| <= 32767, 30 taps: 2 x 602 x 32767 x 30 < 2^31 */
+#define PQ_SHIFT 6
+typedef char v32_check_pq[(1 << PQ_SHIFT) == V32_PQ ? 1 : -1];
 
 int16_t v32tx_tick(v32tx_t *t)
 {
@@ -117,10 +122,10 @@ int16_t v32tx_tick(v32tx_t *t)
         w = v32_ech[t->acc];
         for (j = 0; j < V32_TXL; j++)
             ref += t->br[j] * w[j][0] - t->bi[j] * w[j][1];
-        v = ((int64_t)ref * t->gain + (1 << 13)) >> 14;
+        v = ((int64_t)ref * t->gain + (1 << (13 + PQ_SHIFT))) >> (14 + PQ_SHIFT);
         t->ref = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
     }
-    v = ((int64_t)acc * t->gain + (1 << 13)) >> 14;
+    v = ((int64_t)acc * t->gain + (1 << (13 + PQ_SHIFT))) >> (14 + PQ_SHIFT);
     t->acc += 3;
     if (v > 32767) v = 32767; else if (v < -32768) v = -32768;
     return (int16_t)v;

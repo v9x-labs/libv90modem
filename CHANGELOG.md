@@ -724,6 +724,15 @@ measured from our own USR Courier recordings; nothing else.
   `v32_encode` now writes its point in `V32_PQ` units at every rate (its
   callers divide by 64 where they want Figure 2-1's units); the decoder
   scans the 256 or 512 points of the terbo tables as it scans V.32bis's.
+- The transmitter and the receiver at 16800 and 19200. The transmitter's
+  symbol history is 16-bit, in `V32_PQ` units, and its filter shifts the 64
+  back out with the gain: the same samples as before at V.32bis's rates
+  (`sizeof(v32_t)` +72 bytes). The receiver's decision point and its error,
+  and the carrier loop's phase error, take the terbo point at its fine
+  scale. `test_tx`: level, spectrum, and every label at the line within
+  0.14 units of its point; `test_rx`: both rates from the test peer (its
+  points the spec's model in double), clean, at 160 and 8000 RMS, after a
+  long TRN, and with noise (19200 at 37 dB, 16800 at 34 dB: no errors).
 
 ## 0.8.2 (2026-12-03)
 

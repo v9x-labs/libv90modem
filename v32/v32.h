@@ -113,8 +113,9 @@ typedef struct {
     v32_txmode mode;
     /* symbols, carrier rotation applied, newest first. The line signal is
      * built from the ones V32_TXD back; the echo canceller's reference from
-     * the newest, so that it leads the echo it has to model */
-    int8_t     br[V32_TXL_MAX + V32_TXD], bi[V32_TXL_MAX + V32_TXD];
+     * the newest, so that it leads the echo it has to model. V32_PQ units
+     * (V.32terbo's points are not on Figure 2-1's grid) */
+    int16_t    br[V32_TXL_MAX + V32_TXD], bi[V32_TXL_MAX + V32_TXD];
     const int16_t *pulse;         /* the line pulse: [10][pulse_len][2], v32_txh's layout */
     int        pulse_len;         /* symbols */
     int        acc;               /* pulse phase 0..9 (thirds of a sample) */
