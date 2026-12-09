@@ -74,6 +74,8 @@ enum {
     SUPR_V92_OFF,           /* the decisions off the points (no caller, or a collapse): a step down */
     SUPR_V92_MILD,          /* fewer near their points than the rate was designed for: a step down */
     SUPR_V92_FRAMES,        /* the decoder's frames flagged two seconds running: a step down */
+    /* (0.9.0, #61) V.90's and V.92's analogue receiver's slip watch (v90arx_slip_watch), when it runs */
+    SUPR_V90A_SLIP,         /* a sample dropped or repeated: the symbols numbered again (repair) */
     SUPR_COUNT
 };
 

@@ -160,6 +160,20 @@ static void ec_train(v90a_t *a, int16_t rx)
     }
 }
 
+/* with the slip watch on: this tick's decisions to their phase
+ * (v90a__on_dec), and its repair (v90arx_slip_found) where it came among
+ * them */
+static void on_decs(v90a_t *a, int nd)
+{
+    int32_t m0 = 0;
+    int i, n = 0, at = 0, c = v90arx_slip_found(&a->rx, &m0, &n, &at);
+    for (i = 0; i < nd && a->state != V90A_ENDED; i++) {
+        if (c && i == at) { v90a__slip_found(a, m0, n); c = 0; }
+        v90a__on_dec(a, &a->rx.out[i]);
+    }
+    if (c && a->state != V90A_ENDED) v90a__slip_found(a, m0, n);
+}
+
 static int16_t tick(v90a_t *a, int16_t rx)
 {
     int32_t y;
@@ -265,7 +279,8 @@ static int16_t tick(v90a_t *a, int16_t rx)
         a->erle_rx += (int64_t)rx * rx;
         a->erle_res += (int64_t)a->rx.eout * a->rx.eout;
     }
-    for (i = 0; i < nd && a->state != V90A_ENDED; i++) v90a__on_dec(a, &a->rx.out[i]);
+    if (a->cfg.slip_watch) on_decs(a, nd);
+    else for (i = 0; i < nd && a->state != V90A_ENDED; i++) v90a__on_dec(a, &a->rx.out[i]);
     if (a->state == V90A_DATA && a->ds == D_DATA && clk_diff(a->rx.n, a->rx.n0) >= CLK_REBASE_AT) v90a__rebase(a);
     if (a->state != V90A_ENDED) v90a__watch(a);
     if (a->job != JOB_NONE && a->state != V90A_ENDED && !a->rx.dsn_ran) {

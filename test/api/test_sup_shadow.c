@@ -329,8 +329,8 @@ static void api_call(unsigned mods, v90m_conn conn, const char *name, int db)
 }
 
 /* the rules' names through the API, once: the supervisor's last, then
- * (stage 3, #26) the echo search's, then (#58) V.32's slip watch's, the
- * last of them */
+ * (stage 3, #26) the echo search's, then (#58) V.32's slip watch's, then
+ * (#61) V.90's, the last of them */
 static void api_rule_names(void)
 {
     printf("rule names through the API\n");
@@ -343,7 +343,8 @@ static void api_rule_names(void)
     CHECK(strcmp(v90m_rule_name(V90M_RULE_V92_OFF), "v92_off") == 0);
     CHECK(strcmp(v90m_rule_name(V90M_RULE_V92_MILD), "v92_mild") == 0);
     CHECK(strcmp(v90m_rule_name(V90M_RULE_V92_FRAMES), "v92_frames") == 0);
-    CHECK(strcmp(v90m_rule_name((v90m_rule)(V90M_RULE_V92_FRAMES + 1)), "?") == 0);
+    CHECK(strcmp(v90m_rule_name(V90M_RULE_V90A_SLIP), "v90a_slip") == 0);
+    CHECK(strcmp(v90m_rule_name((v90m_rule)(V90M_RULE_V90A_SLIP + 1)), "?") == 0);
 }
 
 static void pumps(void)

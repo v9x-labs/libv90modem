@@ -102,6 +102,16 @@ void    v90a__job_finish(v90a_t *a, int kind);
 void    v90a__dil_finish(v90a_t *a);
 void    v90a__rebase(v90a_t *a);
 void    v90a__on_dec(v90a_t *a, const v90arx_dec_t *d);
+/* the slip watch's repair or its undo (v90arx_slip_found: m0, n): what the
+ * decisions it made again had counted under their old numbers taken out,
+ * and the decision noted (0.9.0, #61) */
+void    v90a__slip_found(v90a_t *a, int32_t m0, int n);
+/* (0.9.0, #61) Jd' complete, the slip watch on: the DIL begins at a data
+ * frame boundary (dil_m0 a multiple of 6, as TRN1d's first symbol, n0,
+ * is one); not so, a sample was dropped or repeated since, where every
+ * interval looked alike to the receiver: the numbers move back in step
+ * (v90arx_renumber), dil_m0 and jdp_m with them, and the decision is noted */
+void    v90a__jdp_check(v90a_t *a);
 /* modem/v90a_watch.c */
 int     v90a__renegotiate(v90a_t *a, int kind);
 void    v90a__line_watch(v90a_t *a);

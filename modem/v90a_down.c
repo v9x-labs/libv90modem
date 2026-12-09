@@ -96,6 +96,7 @@ static void jd_bit(v90a_t *a, const v90arx_dec_t *d)
         if (bit) { a->jdp_zeros = 0; a->dil_m0 = -1; v90arx_hold(&a->rx, 0); }     /* a Jd after all */
         else if (++a->jdp_zeros == 12) {
             int s;
+            v90a__jdp_check(a);
             a->t_jdp = a->now;
             for (s = 0; s < 6; s++) a->sig_jd[s] = (uint32_t)v90arx_mse_slot(&a->rx, s);
             v90dil_acc_init(&a->acc);
@@ -210,6 +211,7 @@ void v90a__dil_finish(v90a_t *a)
 static void dil_dec(v90a_t *a, const v90arx_dec_t *d)
 {
     int32_t m = d->m;
+    if (a->cfg.slip_watch) a->swr_k[m & (V90A_SWR - 1)] = 0;     /* (below: what it counts) */
     if (a->dil_m0 < 0 || m < a->dil_m0 || (a->dil_end >= 0 && m >= a->dil_end)) return;
     if (a->dsf[m & 63]) {
         int mn = a->acc_on ? v90dil_acc_min(&a->acc) : 0;
@@ -220,7 +222,46 @@ static void dil_dec(v90a_t *a, const v90arx_dec_t *d)
         if (a->acc_on && mn >= 2 && a->rx.hold) v90arx_hold(&a->rx, 0);
         if (a->acc_on && mn >= DIL_MIN) { v90a__dil_finish(a); if (a->state == V90A_ENDED) return; }
     }
-    if (a->acc_on) v90dil_acc_add(&a->acc, d->slot, a->dsu[m & 63], a->dsp[m & 63], d->y);
+    /* the slip watch on: a symbol off by more than its level and far off
+     * (8 sigma: the other sign, a slip the watch has yet to find, some 24
+     * symbols) is not counted, or the level its next symbols are known at
+     * would be the slip's (a 6 dB pad, the most a line takes off, is half
+     * a level) */
+    if (a->cfg.slip_watch) {
+        int64_t e2 = (int64_t)d->e * d->e, l = (int64_t)d->y - d->e;
+        if (e2 > l * l && e2 > 64 * v90arx_sw_gate(&a->rx)) return;
+    }
+    if (a->acc_on && v90dil_acc_add(&a->acc, d->slot, a->dsu[m & 63], a->dsp[m & 63], d->y) && a->cfg.slip_watch) {
+        int i = (int)(m & (V90A_SWR - 1));
+        a->swr_y[i] = d->y;
+        a->swr_k[i] = (uint16_t)(V90A_SWR_ON | (unsigned)d->slot << 8 | (a->dsp[m & 63] ? 0x80u : 0u) | a->dsu[m & 63]);
+    }
+}
+
+void v90a__slip_found(v90a_t *a, int32_t m0, int n)
+{
+    int32_t m;
+    for (m = m0; a->acc_on && m < m0 + n; m++) {     /* (the DIL's sums, while it counts) */
+        int i = (int)(m & (V90A_SWR - 1));
+        unsigned k = a->swr_k[i];
+        if (!(k & V90A_SWR_ON)) continue;
+        v90dil_acc_sub(&a->acc, (int)(k >> 8) & 7, (int)(k & 127), (k & 0x80u) != 0, a->swr_y[i]);
+        a->swr_k[i] = 0;
+    }
+    supnote(&a->note, SUPR_V90A_SLIP, SUPA_REPAIR, CEV_FRAMES, 0);
+}
+
+void v90a__jdp_check(v90a_t *a)
+{
+    int c;
+    if (!a->cfg.slip_watch) return;
+    memset(a->swr_k, 0, sizeof a->swr_k);      /* the DIL's records begin */
+    c = (int)(((a->dil_m0 % 6) + 6) % 6);
+    if (c == 0) return;
+    c = c > 3 ? 6 - c : -c;             /* (-3 .. 2, as v90arx_renumber takes it) */
+    v90arx_renumber(&a->rx, c);
+    a->jdp_m += c; a->dil_m0 += c; a->dil_mnext = a->dil_m0;
+    supnote(&a->note, SUPR_V90A_SLIP, SUPA_REPAIR, CEV_FRAMES, 0);
 }
 
 static void ri_dec(v90a_t *a, const v90arx_dec_t *d)
