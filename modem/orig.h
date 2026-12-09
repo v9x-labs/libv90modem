@@ -173,7 +173,7 @@ typedef enum {
  * own answerer only (test/api/test_v32terbo); the SNR probe has no terbo
  * figure yet (v32_pw) */
 #define ORIG_OPT_V32TERBO    0x20000u
-/* V.34's echo search (0.9.0, #26; V90M_OPT_ECHO_SEARCH): orig_t.srch, modem/sup34.c */
+/* V.34's echo search (0.9.0, #26; unless V90M_OPT_NO_ECHO_SEARCH): orig_t.srch, modem/sup34.c */
 #define ORIG_OPT_ECHO_SEARCH 0x40000u
 /* V.32bis's and V.32terbo's slip watch (0.9.0, #58; V90M_OPT_V32_SLIP_REPAIR): start_v32 */
 #define ORIG_OPT_V32_SLIP    0x80000u

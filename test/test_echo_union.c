@@ -1,4 +1,4 @@
-/* The echo search's storage (V90M_OPT_ECHO_SEARCH, #26): the answering
+/* The echo search's storage (#26; unless V90M_OPT_NO_ECHO_SEARCH): the answering
  * modem keeps it in answer_t's union (u.v34w.srch), which x2's, K56flex's,
  * V.32bis's, V.92's and the others' engines share; the calling modem in
  * orig_t, a member of its own. The union is safe only if the V.34 engine,

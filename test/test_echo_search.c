@@ -1,4 +1,4 @@
-/* V.34's echo search (V90M_OPT_ECHO_SEARCH: modem/sup34.c, modem/ecfind,
+/* V.34's echo search (unless V90M_OPT_NO_ECHO_SEARCH: modem/sup34.c, modem/ecfind,
  * qamrx_put_back), the library's two ends over test/line34.h: our echo moves
  * during data mode as a VoIP ATA moves it, or packets towards us are lost,
  * which brings the echo forward and the far end's data with it. The

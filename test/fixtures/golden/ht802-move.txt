@@ -20,19 +20,34 @@ the modem starts at sample 0 of the recording (0.000 s); times are the recording
               our cfg: symbol rate 3200, tx carrier 3/5, rx carrier 4/7, tx pre-emphasis 0
  10.321 s    V.34 state 7 (error 0), rates tx 31200 rx 28800
           V.34 B1 good: 0 errors in 1152 bits, mse 10
+ 10.573 s    decision 1: echo_armed, none (none); rx 28800 -> 0, tx 31200; SNR - mean - margin - fit -1 step - best - level -, below best 0 s, hole -1 ms ago; evidence 000
  10.573 s    V.42 state 0, retrains 0, p34 state 0
  10.573 s    modem connected 1 moving 1 retraining 0
  10.573 s    V.34 state 8 (error 0), rates tx 31200 rx 28800
  11.096 s    V.42 state 1, retrains 0, p34 state 0
  11.518 s    V.42 state 2, retrains 0, p34 state 0
  11.783 s    V.42 state 5, retrains 0, p34 state 0
- 13.751 s    decision 1: resync, reneg_same (rx_errors); rx 28800 -> 0, tx 31200; SNR 26.2 mean 25.3 margin -6.0 fit 12000 step 12.4 best - level -0.1, below best 0 s, hole -1 ms ago; evidence 001; link I 0 again 0 REJ 0/0 bad 0 T401 0
- 13.751 s    modem connected 1 moving 0 retraining 0
- 13.751 s    V.34 state 5 (error 0), rates tx 31200 rx 28800
- 13.898 s    V.34 state 6 (error 0), rates tx 31200 rx 28800
-modulation 5, 31200 bit/s down, 28800 up, SNR 27.6 dB, round trip 1274, echo delay -1, 0 retrains, 0 renegotiations; 91512 bits received
+          V.34 echo search, 1024 samples: +102 (z 7.1, gain 1.06), where it was: z 1.0, gain 0.12
+          V.34 echo search: the near echo moved +102 samples
+ 12.942 s    decision 2: echo_moved, repair (rx_errors); rx 28800 -> 0, tx 31200; SNR 23.4 mean 27.3 margin -4.0 fit 14400 step 10.8 best - level 0.1, below best 0 s, hole -1 ms ago; evidence 001; link I 0 again 0 REJ 0/0 bad 0 T401 0
+          V.34 resumed: receiver put back (4096 symbols of timing)
+          V.34 resumed: phase 254 of 256 (+1), 9 dB better than the average
+          V.34 resumed: echo moved 102, so the far end's signal skipped 0 symbols, ours 102 samples
+ 13.047 s    decision 3: echo_tx_slip, reneg_same (rx_frames); rx 28800 -> 0, tx 31200; SNR 34.9 mean 27.5 margin -3.8 fit 14400 step 10.6 best - level -0.5, below best 0 s, hole -1 ms ago; evidence 801; link I 0 again 0 REJ 0/0 bad 0 T401 0
+ 13.047 s    modem connected 1 moving 0 retraining 0
+ 13.047 s    V.34 state 5 (error 0), rates tx 31200 rx 28800
+          V.34 echo search, 1024 samples: -9 (z 3.1, gain 0.44), where it was: z 6.7, gain 1.00
+ 13.193 s    V.34 state 6 (error 0), rates tx 31200 rx 28800
+          V.34 echo search, 2048 samples: +223 (z 2.8, gain 0.31), where it was: z 9.5, gain 1.06
+          V.34 echo search, 1024 samples: +272 (z 3.3, gain 0.50), where it was: z 6.1, gain 0.94
+          V.34 echo search, 2048 samples: +64 (z 2.7, gain 0.31), where it was: z 8.2, gain 0.88
+          V.34 echo search, 3072 samples: +165 (z 3.2, gain 0.31), where it was: z 11.1, gain 0.94
+          V.34 echo search, 1024 samples: -149 (z 3.2, gain 0.50), where it was: z 5.8, gain 0.88
+ 13.877 s    V.34 state 5 (error 0), rates tx 31200 rx 28800
+          V.34 echo search, 2048 samples: -170 (z 2.5, gain 0.25), where it was: z 8.4, gain 0.88
+modulation 5, 31200 bit/s down, 28800 up, SNR 37.7 dB, round trip 1274, echo delay -1, 0 retrains, 0 renegotiations; 98640 bits received
   second 3: 300 samples differ
   second 11: 3805 samples differ
   second 12: 7936 samples differ
-  second 13: 7939 samples differ
-112000 samples; after the answer our transmit differs from the recording in 19980 (first at 3.299 s)
+  second 13: 7933 samples differ
+112000 samples; after the answer our transmit differs from the recording in 19974 (first at 3.299 s)

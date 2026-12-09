@@ -72,6 +72,8 @@ typedef struct v34srch {
     uint32_t     moved_t, slip_t;   /* when it last moved one; when it last read a slip
                                        towards the far end */
     int32_t      moved, slipped;    /* there has been one (moved_t, slip_t hold) */
+    int32_t      armed;             /* (#69) 1: this start-up's data mode reached; 2: the API
+                                       has recorded it (SUPR_ECHO_ARMED, its armed_check) */
 } v34srch_t;
 
 #endif

@@ -27,8 +27,8 @@ void sup34_far_reneg(v34dx_t *p);
  * the training watch's (suptrn.h) */
 void sup34_trained(v34dx_t *p);
 
-/* The echo search (V90M_OPT_ECHO_SEARCH, sup34.c), where p->cfg.srch is
- * set; the engine calls each only then. At v34dx_init */
+/* The echo search (on unless V90M_OPT_NO_ECHO_SEARCH; sup34.c), where
+ * p->cfg.srch is set; the engine calls each only then. At v34dx_init */
 void sup34_search_init(v34dx_t *p);
 
 /* What the search does on every sample and data symbol while it is not

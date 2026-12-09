@@ -477,6 +477,82 @@ mapping and points checked against the Courier's own data at that rate).
   41.9 M at 14400 before. ARMv5 code +6.4 KB (`libv90modem.a` text,
   +1.0 %).
 
+### Changed, either role: V.34's echo search on by default (#69)
+
+The echo search (#26) now runs unless `V90M_OPT_NO_ECHO_SEARCH` (0x0002,
+new, in `.options` only; in `.modulations` 0x0002 is `V90M_MOD_V22`) is
+set. `V90M_OPT_ECHO_SEARCH` (0x0400), which turned it on, is still taken
+and changes nothing; with both set the search is off. A program that set
+0x0400 (v90d's `echo_search=on`) gets what it got. Live bench calls with
+it on (es69, 4 calls, V.34 both ways and V.90): no BLER, retrain or
+resend, no search loop. It runs in V.34 chosen by V.8, either role; V.90's
+and V.92's V.34 upstream have no search (#27), and neither option changes
+anything there.
+
+- `echo_armed` (`V90M_RULE_ECHO_ARMED`, appended after `V90M_RULE_V34_SLIP`;
+  `SUPR_ECHO_ARMED`): one record, action none, cause none, for each
+  start-up that reaches data mode with the search, so that a call's log
+  shows it ran on a line where it finds nothing (the bench's gap). Its
+  `ms` is 0 (data mode's own clock) and its measurements not yet taken.
+  The API records it (`armed_check`, at the end of the block): an engine
+  note written as data mode begins is taken as seen, as every first note
+  of a new connection is.
+- The host's slip report (`v90m_line_slip`) now outranks a search that has
+  moved nothing (`sup34_rules`): with the search running, a reported slip
+  cost as much as an unreported one (`test_line_events` failed with the
+  default on). Its reported rows are the same as main's.
+- Golden outputs re-recorded, each for this:
+  - `test_sup`: V.34's rungs 7c to 7f (the search's coast and repair).
+  - `test_sup_shadow`: the `echo_armed` count per call; new V.34 calls
+    with the search off, with 0x0400 (one record), with both (none);
+    171 to 199 checks.
+  - `test_decision`: `echo_armed` is record 1 of the V.34 call, the
+    others one later (the four newest kept: seq 3 to 6); 58 to 65 checks.
+  - `test_v34align`: 60 ms of zero, late, either end: wrong 8.0 to 9.2 %
+    in the 12 s after. The far signal gone 3 s, the answerer hearing it:
+    8.7 to 18.3 % wrong in the 20 s after. Its alarm waits while the
+    search looks for the echo in the noise (`echo_wait`, coast) and the
+    resync comes 1.17 s later (2.12 s into the noise, not 0.95), the
+    retrain's data 1.17 s later too; main with 0x0400 does the same (2.12
+    s). The caller hearing it: 8.0 to 8.1 %. Same restarts, same verdicts;
+    the status SNRs read after the retrain up to 1.2 dB apart.
+  - `test_rideout`: 60 ms of zero, late: 29000 to 33225 and 26800 to
+    30832 bits unchecked (a 0.14 s coast, then the same resync).
+  - `test_slips`: V.34 irregular, seed 5: a renegotiation more at each end
+    (36 and 37), 7006075 bits checked, not 7084946 (1.1 % fewer); the same
+    45.3 s below 31200 and the same end.
+  - `test_line_events`: the unreported +-480 rows (past the search's
+    +-320: it searches, then the rules): answering +480 28982 to 33273
+    wrong, -480 29136 to 28837; calling 26782 to 30883 and 26908 to 26843.
+- Fixture traces re-recorded: `v34a` (its `echo_armed` line);
+  `ht802-move` (a live call behind an HT802 whose echo moved): the search
+  finds +102, repairs at 12.94 s and renegotiates for our transmit's slip
+  at 13.05 s, where main resynced at 13.75 s; 98640 bits, not 91512.
+- The replay manifest re-recorded: every `.bits` and `.rc` the same. The
+  V.34 recordings' traces (`v34a`, `v34b`, `v34c`, `ab_cc_v34`,
+  `ab_cl_v34`, all eight sets) gain `echo_armed` lines, one each start-up
+  (`v34b` 3: two far-end retrains), and the search's own trace lines. The
+  other changed entries (`x2r1` to `x2r4`; `f1` to `f5`, `exp_1`,
+  `fin_48000`, `pd_*`, `pw_*`, `usr3` to `usr5`, `usr_c*` in the V.92
+  sets) were stale in main's manifest: main's tool prints them so.
+- Bearer A/B against main 775d7d7 (`bearer-trial`, V.34, audiocodes,
+  clean, drift+-100, dup, ht802v2, -sntp, -wrap, late and loss, seeds 1 to
+  10, 60 s): the default against main with 0x0400, 100 of 100 trials the
+  same; `-o 2` (off) against main's default, 100 the same; on against
+  off here, 100 the same. V.90, the default against main's: 100 the same.
+- #69's last point, #30's training watch: still needed. `test_slips`'
+  V.34 retrain in a burst without the watch is the same with the search
+  on: data again at 12000, 21600 at the end, 172 s below 31200; with the
+  watch, back to 31200 16.4 s after the burst. The search answers an echo
+  that moved; on the clean line after the burst no alarm comes, so it
+  never searches, and the cancellers trained on the noise stay as they
+  are. `V90M_OPT_RETRAIN_CLEAN` stays.
+- Tools: `v90m-replay -E0` turns it off (`-E` sets 0x0400: nothing now);
+  `bearer-trial -o 2` off; `RP_EXTRA=-E0 tools/replay-proof.sh diff REF`
+  for a run as before #69.
+- Cost: #32's (above), 0.77 % over off on ARMv5. Memory: `v34srch_t`
+  4 octets more (`armed`); `v90m_mem_size()` the same (107320 on x86-64).
+
 ### Changed, either role: V.34's echo search costs less (#32)
 
 With the echo search on and nothing to search, V.34 now costs

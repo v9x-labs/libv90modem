@@ -52,7 +52,7 @@ enum { SUP_PH_NONE = 0, SUP_PH_DATA, SUP_PH_RENEG, SUP_PH_RETRAIN };
 #define SUP_EV_B1_BAD     0x0200u   /* a B1 undecodable (decision records only) */
 /* The echo search (ecfind) and the transmit-slip inference of Will
  * Sowerbutts's voip-fixes (690d636, 9e5b9f6), V.34's from stage 3 (#26,
- * V90M_OPT_ECHO_SEARCH): sup34_measure sets these two and echo_move for a
+ * unless V90M_OPT_NO_ECHO_SEARCH): sup34_measure sets these two and echo_move for a
  * second after the search moved a canceller or read a transmit slip. Only
  * V.34 has them, whose rules are the supervisor's own (sup34.c), so the
  * shadow policy (sup_policy in sup.c) reads neither; the decision records

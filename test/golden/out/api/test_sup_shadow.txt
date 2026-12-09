@@ -56,13 +56,21 @@ K56flex: no rungs, nothing
 x2: retrain and give up only
      5.21 s: sup_step, retrain (rx_errors), rx 28800 -> 0
 through the API: a V.32bis call, the noise raised 30 dB
-  0 shadow records, 1 of the modem's, 1 events
+  0 shadow records, 1 of the modem's, 0 echo_armed, 1 events
 through the API: a V.34 call, the noise raised 20 dB
-  0 shadow records, 2 of the modem's, 2 events
+  record 1 at 0.00 s: echo_armed, none
+  0 shadow records, 2 of the modem's, 1 echo_armed, 3 events
+through the API: a V.34 call, the echo search off, the noise raised 20 dB
+  0 shadow records, 2 of the modem's, 0 echo_armed, 2 events
+through the API: a V.34 call, V90M_OPT_ECHO_SEARCH, the noise raised 20 dB
+  record 1 at 0.00 s: echo_armed, none
+  0 shadow records, 2 of the modem's, 1 echo_armed, 3 events
+through the API: a V.34 call, V90M_OPT_ECHO_SEARCH, the echo search off, the noise raised 20 dB
+  0 shadow records, 2 of the modem's, 0 echo_armed, 2 events
 through the API: a V.90 call, the noise raised 20 dB
-  0 shadow records, 2 of the modem's, 2 events
+  0 shadow records, 2 of the modem's, 0 echo_armed, 2 events
 through the API: a V.92 call, the noise raised 20 dB
   record 1: v92_off, rate_down, rx 38666 -> 34600, margin -8.4 dB
-  0 shadow records, 1 of the modem's, 1 events
+  0 shadow records, 1 of the modem's, 0 echo_armed, 1 events
 rule names through the API
-sup_shadow: 171 checks, 0 failures
+sup_shadow: 199 checks, 0 failures

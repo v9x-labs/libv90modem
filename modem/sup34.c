@@ -5,8 +5,9 @@
  * each decision a note (supnote.h) that the API records as the supervisor's
  * (shadow 0). The engine carries them out (v34dxi.h): a renegotiation at the
  * same ceilings or lower or higher ones, a retrain, the end of the call.
- * With V90M_OPT_ECHO_SEARCH, two rungs under those: the echo search's
- * coast and repair (below, "the echo search"). See sup34.h. */
+ * With the echo search (on unless V90M_OPT_NO_ECHO_SEARCH), two rungs under
+ * those: the echo search's coast and repair (below, "the echo search").
+ * See sup34.h. */
 #include <string.h>
 #ifdef P34D_TRACE
 #include <stdio.h>
@@ -393,8 +394,8 @@ static void alarm_rule(v34dx_t *p, int32_t inrow)
     else resync_rule(p, inrow);
 }
 
-/* ---- the echo search (V90M_OPT_ECHO_SEARCH; Will Sowerbutts's voip-fixes
- * 690d636, 3ebd21f and 9e5b9f6, ported onto the rules above) ----
+/* ---- the echo search (on unless V90M_OPT_NO_ECHO_SEARCH; Will Sowerbutts's
+ * voip-fixes 690d636, 3ebd21f and 9e5b9f6, ported onto the rules above) ----
  *
  * In data mode the echo cancellers do not adapt. A packet network's jitter
  * buffer that grows or shrinks moves our echo, which is then no longer
@@ -912,6 +913,10 @@ void sup34_search_data(v34dx_t *p)
 {
     v34srch_t *s = p->cfg.srch;
     search_stop(s);
+    /* (#69) the first data mode of this start-up: the API records that the
+     * search runs (echo_armed: api/v90modem.c's armed_check), for a call's
+     * log on a line where it never finds anything */
+    if (!s->armed) s->armed = 1;
     /* (likely: its history then goes back) */
     s->find_far = p->far_on && echo_matters(&p->fec, error_power(p, p->up.mse_limit));
 }
@@ -971,7 +976,15 @@ void sup34_rules(v34dx_t *p, int ev, int32_t inrow)
     /* nothing wrong: is the line good again for more? (0.8.0) Not while
      * the search runs, nor (up-steps) while it checks the data after it */
     case V34UP_NONE:
-        if (s && s->find.on) break;
+        /* (#69) the host's slip report outranks a search that has moved
+         * nothing: the slip's run that the report names is the resync's,
+         * sooner than the search's verdicts and the alarm they hold (a
+         * reported slip cost as much as an unreported one with the search
+         * on: test_line_events' slips) */
+        if (s && s->find.on) {
+            if ((p->up_spare & DX_SLIP_ON) && !s->find_moved && !s->find_wait && rs_slip(p)) { search_stop(s); rs_tick(p); }
+            break;
+        }
         rs_tick(p);
         if (p->state == DX_DATA && !p->in_reneg && !(s && s->sane_on)) up_watch(p);
         /* (0.9.0, #30) the training watch, where nothing above began a renegotiation */

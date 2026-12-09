@@ -4,7 +4,7 @@
  *
  *   rec_v34 [-s] [-m BY] SECONDS OUT [NOISE-DB-DOWN]      mu-law line, near echo
  *
- * -s: the answering modem's echo search on (V90M_OPT_ECHO_SEARCH:
+ * -s: the answering modem's echo search on (the API's default since #69:
  * modem/sup34.c; rig/bench_v34 -s replays it so). -m BY: at 10 s the path
  * from the answering modem to the line grows by BY samples (BY < 0: shrinks),
  * as a VoIP adapter's jitter buffer moves it: our echo moves by as much, and

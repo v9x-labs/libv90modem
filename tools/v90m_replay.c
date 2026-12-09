@@ -2,15 +2,17 @@
  * it made of it, phase by phase. The tool to run on a recording that comes
  * with a bug report (README: "Reporting a bug").
  *
- *   v90m-replay [-a] [-V] [-3] [-E] [-T] [-N] [-9] [-Q] [-x [-A]] [-k | -K] [-1] [-R] [-L] [-W] [-B] [-H] [-C] [-M] [-F] [-X] [-u BPS] [-d BPS] [-l DBM0 | -r RMS] [-e SAMPLES] [-P CODE] [-q DB10] [-s SAMPLE] [-b FILE] RECORDING
+ *   v90m-replay [-a] [-V] [-3] [-E | -E0] [-T] [-N] [-9] [-Q] [-x [-A]] [-k | -K] [-1] [-R] [-L] [-W] [-B] [-H] [-C] [-M] [-F] [-X] [-u BPS] [-d BPS] [-l DBM0 | -r RMS] [-e SAMPLES] [-P CODE] [-q DB10] [-s SAMPLE] [-b FILE] RECORDING
  *
  *   -a          A-law line (mu-law otherwise)
  *   -V          V.90 not offered (V.34 and below)
  *   -3          V.34 without 3429 symbols a second (V90M_OPT_V34_NO_3429, 0.8.0
  *               F19): the INFO0a and the choice of 0.7.x
- *   -E          V.34's echo search (V90M_OPT_ECHO_SEARCH, 0.9.0, #26): the
- *               canceller follows an echo that moved, as behind a VoIP ATA;
- *               the replay proof's RP_EXTRA=-E runs it on every recording
+ *   -E          V.34's echo search (0.9.0, #26): the canceller follows an
+ *               echo that moved, as behind a VoIP ATA. On by default since
+ *               #69, so -E changes nothing; kept for the scripts that give it
+ *   -E0         ... off (V90M_OPT_NO_ECHO_SEARCH, #69): the replay proof's
+ *               RP_EXTRA=-E0 replays every recording as before #69
  *   -T          V.32bis's and V.32terbo's slip watch (V90M_OPT_V32_SLIP_REPAIR,
  *               0.9.0, #58): a sample dropped or repeated on the way repaired
  *               in place; RP_EXTRA=-T runs it on every recording
@@ -518,7 +520,7 @@ static void configure(v90m_cfg *c, int lin)
                      | (opt_k56_real ? V90M_OPT_K56_REAL : 0) | (opt_k56_alaw ? V90M_OPT_K56_ALAW : 0)
                      | (opt_hst && opt_xid ? V90M_OPT_HST_XID : 0) | (opt_no3429 ? V90M_OPT_V34_NO_3429 : 0)
                      | (opt_vfc ? V90M_MOD_VFC : 0);
-    c->options = (opt_nov8 ? V90M_OPT_NO_V8 : 0) | (opt_echosrch ? V90M_OPT_ECHO_SEARCH : 0)
+    c->options = (opt_nov8 ? V90M_OPT_NO_V8 : 0) | (opt_echosrch > 0 ? V90M_OPT_ECHO_SEARCH : opt_echosrch < 0 ? V90M_OPT_NO_ECHO_SEARCH : 0)
                  | (opt_v32slip ? V90M_OPT_V32_SLIP_REPAIR : 0);
     c->tx_level = opt_rms ? (int)opt_rms : level_rms(opt_hund);
     c->max_down_bps = opt_down;
@@ -592,7 +594,8 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "-Q")) opt_noqc = 1;
         else if (!strcmp(o, "-3")) opt_no3429 = 1;
         else if (!strcmp(o, "-N")) opt_nov8 = 1;
-        else if (!strcmp(o, "-E")) opt_echosrch = 1;
+        else if (!strcmp(o, "-E")) opt_echosrch = 1;           /* (the default since #69) */
+        else if (!strcmp(o, "-E0")) opt_echosrch = -1;
         else if (!strcmp(o, "-T")) opt_v32slip = 1;
         else if (!strcmp(o, "-A")) opt_x2a = 1;
         else if (!strcmp(o, "-x")) opt_x2 = 1;
@@ -622,7 +625,7 @@ int main(int argc, char **argv)
         else break;
     }
     if (bad || arg >= argc || (len = load_recording(argv[arg], &file)) < 0) {
-        fprintf(stderr, "usage: v90m-replay [-a] [-V] [-3] [-E] [-T] [-N] [-9] [-Q] [-x [-A]] [-k | -K] [-1] [-R] [-L] [-W] [-B] [-H] [-C] [-M] [-F] [-X] [-u BPS] [-d BPS] [-l DBM0 | -r RMS] [-e SAMPLES] [-P CODE] [-q DB10] [-s SAMPLE] [-b FILE] RECORDING\n"
+        fprintf(stderr, "usage: v90m-replay [-a] [-V] [-3] [-E | -E0] [-T] [-N] [-9] [-Q] [-x [-A]] [-k | -K] [-1] [-R] [-L] [-W] [-B] [-H] [-C] [-M] [-F] [-X] [-u BPS] [-d BPS] [-l DBM0 | -r RMS] [-e SAMPLES] [-P CODE] [-q DB10] [-s SAMPLE] [-b FILE] RECORDING\n"
                         "  -l: a number with up to two decimals, e.g. -14.4; -r: the transmit rms, 1..16384;\n"
                         "  -s: a sample index, 0 or more; -B: Bell 103 and 212A offered too;\n"
                         "  -K: K56flex as 0.7.1 offered it (version 2 alone); -1: K56flex version 1 accepted;\n"

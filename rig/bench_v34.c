@@ -7,7 +7,7 @@
  *
  *   bench_v34 [-s] RECORDING
  *
- * -s: V.34's echo search on (V90M_OPT_ECHO_SEARCH: modem/sup34.c), as
+ * -s: V.34's echo search on (the API's default since #69: modem/sup34.c), as
  * tools/rec_v34 -s had it while it recorded.
  *
  * For exact instruction counts run it under qemu on two truncated copies of

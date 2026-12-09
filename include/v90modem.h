@@ -511,22 +511,30 @@ typedef enum {
  * (docs/history/hst-facts.md `Level`, [REC] 2026-12-08). Calling:
  * ignored. */
 #define V90M_OPT_HST_FULL_LEVEL 0x0800u
-/* (0.9.0, #26) An option, in v90m_cfg.options only (in .modulations 0x0400
- * is V90M_MOD_HST): V.34's echo search, Will Sowerbutts's (voip-fixes).
- * Through a VoIP adapter, a jitter buffer that grows or shrinks moves our
- * echo, which the cancellers in data mode then no longer cancel; without
- * the search the error watch's alarm brings a renegotiation, a lower rate,
- * then a retrain. With it, an alarm waits while the search looks for where
- * the echo went: found, the canceller moves there and the receiver is put
- * back as it was before the move (a decision with rule
- * V90M_RULE_ECHO_MOVED, action V90M_ACT_REPAIR); a move on the path to the
- * far end renegotiates at the same rates (V90M_RULE_ECHO_TX_SLIP). Where
- * the echo stayed, the rules without the search answer. V.34 in both roles,
- * when V.8 chose it (not V.90's or V.92's V.34 upstream, nor V.34 chosen by
- * V.90's Phase 2). Some 10 KB of the call's memory, within
- * v90m_mem_size(); off, a test a sample. Off by default (docs/api.md
- * "The echo search") */
+/* (0.9.0, #26; on by default since #69) V.34's echo search, Will
+ * Sowerbutts's (voip-fixes). Through a VoIP adapter, a jitter buffer that
+ * grows or shrinks moves our echo, which the cancellers in data mode then
+ * no longer cancel; without the search the error watch's alarm brings a
+ * renegotiation, a lower rate, then a retrain. With it, an alarm waits
+ * while the search looks for where the echo went: found, the canceller
+ * moves there and the receiver is put back as it was before the move (a
+ * decision with rule V90M_RULE_ECHO_MOVED, action V90M_ACT_REPAIR); a move
+ * on the path to the far end renegotiates at the same rates
+ * (V90M_RULE_ECHO_TX_SLIP). Where the echo stayed, the rules without the
+ * search answer. Each start-up that reaches data mode with it records one
+ * decision, rule V90M_RULE_ECHO_ARMED, action V90M_ACT_NONE, so that a
+ * call's log shows it ran on a line where it found nothing to do. V.34 in
+ * both roles, when V.8 chose it (not V.90's or V.92's V.34 upstream, nor
+ * V.34 chosen by V.90's Phase 2: there neither option changes anything).
+ * Some 10 KB of the call's memory, within v90m_mem_size(); 0.7 % of V.34's
+ * data mode on ARMv5 while it finds nothing to search (#32). docs/api.md
+ * "The echo search". Both options are in v90m_cfg.options only.
+ * V90M_OPT_ECHO_SEARCH (0x0400; in .modulations 0x0400 is V90M_MOD_HST)
+ * turned it on before #69; it is still taken, and changes nothing now.
+ * V90M_OPT_NO_ECHO_SEARCH (0x0002, #69; in .modulations 0x0002 is
+ * V90M_MOD_V22) turns it off, and wins when both are set */
 #define V90M_OPT_ECHO_SEARCH    0x0400u
+#define V90M_OPT_NO_ECHO_SEARCH 0x0002u
 /* (0.9.0, #58) An option, in v90m_cfg.options only (in .modulations 0x1000
  * is V90M_MOD_V32TERBO): V.32bis's and V.32terbo's slip watch, both roles.
  * A packet bearer whose clock runs apart from ours drops or repeats a
@@ -1601,7 +1609,7 @@ typedef enum {
     V90M_RULE_SUP_UNKNOWN,      /* ... a collapse, no other evidence */
     V90M_RULE_SUP_NOISE,        /* ... the mean fallen with no step */
     V90M_RULE_SUP_ROOM,         /* room for a higher rate */
-    /* (appended, 0.9.0, #26) V.34's echo search (V90M_OPT_ECHO_SEARCH) */
+    /* (appended, 0.9.0, #26) V.34's echo search (on unless V90M_OPT_NO_ECHO_SEARCH) */
     V90M_RULE_ECHO_WAIT,        /* an alarm while it searches: it waits (coast) */
     V90M_RULE_ECHO_B1_WAIT,     /* a renegotiation's B1 undecodable while it searches: it waits */
     V90M_RULE_ECHO_MOVED,       /* the echo found moved: the canceller moved there, the receiver
@@ -1639,8 +1647,11 @@ typedef enum {
     V90M_RULE_V92D_SLIP,        /* a sample dropped or repeated on the way: the upstream's
                                    decoder moved back in step (repair) */
     /* (appended, 0.9.0, #68) V.34's slip watch, either role (V90M_OPT_UP_SLIP_REPAIR) */
-    V90M_RULE_V34_SLIP          /* a sample dropped or repeated on the way: our V.34 receiver
+    V90M_RULE_V34_SLIP,         /* a sample dropped or repeated on the way: our V.34 receiver
                                    moved back in step (repair) */
+    /* (appended, 0.9.0, #69) V.34's echo search, either role */
+    V90M_RULE_ECHO_ARMED        /* a start-up reached data mode with the search on (none; once a
+                                   start-up): it runs from here, whether or not it finds anything */
 } v90m_rule;
 
 /* what the decision did (v90m_decision.action), cheapest first */
@@ -1667,7 +1678,7 @@ typedef enum {
 #define V90M_EVID_HOST_SLIP  0x0080u    /* ... a slip or a hint (v90m_line_slip, _hint) */
 #define V90M_EVID_FRAMES     0x0100u    /* the decoder's frame watch suspected a slip */
 #define V90M_EVID_B1_BAD     0x0200u    /* a B1 could not be decoded */
-/* (0.9.0, #26) V.34's echo search (V90M_OPT_ECHO_SEARCH), within a second */
+/* (0.9.0, #26) V.34's echo search (on unless V90M_OPT_NO_ECHO_SEARCH), within a second */
 #define V90M_EVID_TX_SLIP    0x0400u    /* it read a slip on the path to the far end */
 #define V90M_EVID_ECHO_MOVED 0x0800u    /* it moved a canceller to where the echo went (echo_move) */
 #define V90M_NA              (-32768)   /* a figure the modulation in force does not measure */

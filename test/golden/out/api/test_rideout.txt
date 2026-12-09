@@ -85,7 +85,7 @@ ride-out: a missing packet in data mode, the fill zero or comfort noise (-50 dBm
   V.34    answerer hears 20 ms noise, late: data stopped 2x (longest 461 ms), retrains 0, renegotiations 2; 28998 bits unchecked, 0 wrong; last 2 s 62389 bits, 0 wrong -> recovered
   V.34    answerer hears 40 ms zero, late: data stopped 2x (longest 505 ms), retrains 0, renegotiations 2; 29001 bits unchecked, 0 wrong; last 2 s 62390 bits, 0 wrong -> recovered
   V.34    answerer hears 40 ms noise, late: data stopped 2x (longest 506 ms), retrains 0, renegotiations 2; 29002 bits unchecked, 0 wrong; last 2 s 62389 bits, 0 wrong -> recovered
-  V.34    answerer hears 60 ms zero, late: data stopped 2x (longest 437 ms), retrains 0, renegotiations 2; 29000 bits unchecked, 0 wrong; last 2 s 62389 bits, 0 wrong -> recovered
+  V.34    answerer hears 60 ms zero, late: data stopped 2x (longest 437 ms), retrains 0, renegotiations 2; 33225 bits unchecked, 0 wrong; last 2 s 62390 bits, 0 wrong -> recovered
   V.34    answerer hears 60 ms noise, late: data stopped 2x (longest 438 ms), retrains 0, renegotiations 2; 29001 bits unchecked, 0 wrong; last 2 s 62389 bits, 0 wrong -> recovered
   V.34    caller   hears 10 ms zero, late: data stopped 2x (longest 434 ms), retrains 0, renegotiations 2; 26800 bits unchecked, 0 wrong; last 2 s 57590 bits, 0 wrong -> recovered
   V.34    caller   hears 10 ms noise, late: data stopped 2x (longest 436 ms), retrains 0, renegotiations 2; 26814 bits unchecked, 0 wrong; last 2 s 57590 bits, 0 wrong -> recovered
@@ -93,7 +93,7 @@ ride-out: a missing packet in data mode, the fill zero or comfort noise (-50 dBm
   V.34    caller   hears 20 ms noise, late: data stopped 2x (longest 459 ms), retrains 0, renegotiations 2; 26815 bits unchecked, 0 wrong; last 2 s 57590 bits, 0 wrong -> recovered
   V.34    caller   hears 40 ms zero, late: data stopped 2x (longest 503 ms), retrains 0, renegotiations 2; 26801 bits unchecked, 0 wrong; last 2 s 57590 bits, 0 wrong -> recovered
   V.34    caller   hears 40 ms noise, late: data stopped 2x (longest 504 ms), retrains 0, renegotiations 2; 26815 bits unchecked, 0 wrong; last 2 s 57590 bits, 0 wrong -> recovered
-  V.34    caller   hears 60 ms zero, late: data stopped 2x (longest 434 ms), retrains 0, renegotiations 2; 26800 bits unchecked, 0 wrong; last 2 s 57590 bits, 0 wrong -> recovered
+  V.34    caller   hears 60 ms zero, late: data stopped 2x (longest 434 ms), retrains 0, renegotiations 2; 30832 bits unchecked, 0 wrong; last 2 s 57590 bits, 0 wrong -> recovered
   V.34    caller   hears 60 ms noise, late: data stopped 2x (longest 434 ms), retrains 0, renegotiations 2; 68144 bits unchecked, 0 wrong; last 2 s 57590 bits, 0 wrong -> recovered
   V.90    answerer hears 10 ms zero, lost: data stopped 0x (longest 0 ms), retrains 0, renegotiations 0; 615 bits unchecked, 0 wrong; last 2 s 62390 bits, 0 wrong -> held
   V.90    answerer hears 10 ms noise, lost: data stopped 0x (longest 0 ms), retrains 0, renegotiations 0; 615 bits unchecked, 0 wrong; last 2 s 62390 bits, 0 wrong -> held

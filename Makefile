@@ -894,7 +894,7 @@ cost-k56: bench-k56 bench-v90 $(CNT_DEP)
 
 # ---- V.34 answering: record a simulated call, replay it on host and ARM ----
 V34_REC ?= $(BUILD)/v34_call.rec
-# ... and one with the echo search on (V90M_OPT_ECHO_SEARCH), where at 10 s
+# ... and one with the echo search on (the engine's srch: rec_v34 -s), where at 10 s
 # our echo moves 160 samples (rec_v34 -s -m 160: a VoIP adapter's jitter
 # buffer that grew); the search runs some 0.65 s of the second after
 V34M_REC := $(BUILD)/v34_move.rec

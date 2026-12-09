@@ -88,6 +88,8 @@ enum {
     SUPR_V92D_SLIP,         /* a sample dropped or repeated: the decoder moved back in step (repair) */
     /* (0.9.0, #68) the same watch as SUPR_V90D_SLIP's, V.34's own (v34dx_tick_slip), either role */
     SUPR_V34_SLIP,          /* a sample dropped or repeated: a receiver a sample away took the place (repair) */
+    /* (0.9.0, #69) V.34's echo search (sup34.c) */
+    SUPR_ECHO_ARMED,        /* a start-up reached data mode with it on: it runs from here (none) */
     SUPR_COUNT
 };
 

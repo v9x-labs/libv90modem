@@ -290,21 +290,22 @@ static void long_run(void)
  * shadow, the one left, is checked above with scripted measurements.) */
 static long events;
 static void on_ev(void *u, v90m_event ev) { (void)u; if (ev == V90M_EV_DECISION) events++; }
-static void api_call(unsigned mods, v90m_conn conn, const char *name, int db)
+static void api_call(unsigned mods, v90m_conn conn, const char *name, int db, uint32_t opts)
 {
     static cpair_t p;
     bearer_cfg bc;
     v90m_cfg c;
     v90m_decision r;
     long k;
-    int nsh = 0, npump = 0, nv92 = 0, i;
-    printf("through the API: a %s call, the noise raised %d dB\n", name, db);
+    int nsh = 0, npump = 0, nv92 = 0, narm = 0, i;
+    printf("through the API: a %s call%s%s, the noise raised %d dB\n", name, opts & V90M_OPT_ECHO_SEARCH ? ", V90M_OPT_ECHO_SEARCH" : "",
+           opts & V90M_OPT_NO_ECHO_SEARCH ? ", the echo search off" : "", db);
     bearer_cfg_clear(&bc);
     bc.noise_a = bc.noise_b = 20;
     if (cp_init(&p, mods, mods, conn, &bc)) { CHECK(0); return; }
     v90m_cfg_default(&c);
     c.role = V90M_ROLE_ANSWER; c.modulations = mods;
-    c.getbit = cp_get; c.putbit = cp_put; c.user = &p.a; c.on_event = on_ev; c.options = V90M_OPT_DECISION_EVENTS;
+    c.getbit = cp_get; c.putbit = cp_put; c.user = &p.a; c.on_event = on_ev; c.options = V90M_OPT_DECISION_EVENTS | opts;
     CHECK_EQ_I(v90m_reset(p.a.m, &c), V90M_OK);
     events = 0;
     while (p.t_data < 0 && p.k < 8000L * 40) if (!cp_step(&p)) break;
@@ -314,6 +315,12 @@ static void api_call(unsigned mods, v90m_conn conn, const char *name, int db)
         if (i) p.line.c.noise_a *= db >= 30 ? 30 : 10;         /* (V.32bis: +30 dB, its own noise is low, as test_decision) */
         while (p.k < k && cp_step(&p)) {
             while (v90m_get_decision(p.a.m, &r, sizeof r) > 0) {
+                /* (#69) the echo search armed: V.34's one record at its data mode, by
+                 * default, the line clean or not (it says the search runs) */
+                if (!r.shadow && r.rule == V90M_RULE_ECHO_ARMED) {
+                    printf("  record %u at %.2f s: %s, %s\n", (unsigned)r.seq, r.ms / 1000.0, v90m_rule_name(r.rule), v90m_action_name(r.action));
+                    CHECK_EQ_I(r.action, V90M_ACT_NONE); narm++; continue;
+                }
                 if (!r.shadow) {
                     /* (the V.92 stage) the V.92 answerer's: its rules, a margin */
                     if (conn == V90M_CONN_V92) {
@@ -330,8 +337,9 @@ static void api_call(unsigned mods, v90m_conn conn, const char *name, int db)
         }
         if (!i) { CHECK_EQ_I(nsh + npump, 0); }                     /* the clean line: none */
     }
-    printf("  %d shadow records, %d of the modem's, %ld events\n", nsh, npump, events);
-    CHECK(npump >= 1); CHECK_EQ_I(events, (long)(nsh + npump));
+    printf("  %d shadow records, %d of the modem's, %d echo_armed, %ld events\n", nsh, npump, narm, events);
+    CHECK(npump >= 1); CHECK_EQ_I(events, (long)(nsh + npump + narm));
+    CHECK_EQ_I(narm, conn == V90M_CONN_V34 && !(opts & V90M_OPT_NO_ECHO_SEARCH) ? 1 : 0);   /* (V.90's upstream: no search) */
     CHECK_EQ_I(nsh, 0);
     if (conn == V90M_CONN_V92) CHECK(nv92 >= 1);
     cp_free(&p);
@@ -361,7 +369,8 @@ static void api_rule_names(void)
     CHECK(strcmp(v90m_rule_name(V90M_RULE_V90D_SLIP), "v90d_slip") == 0);
     CHECK(strcmp(v90m_rule_name(V90M_RULE_V92D_SLIP), "v92d_slip") == 0);
     CHECK(strcmp(v90m_rule_name(V90M_RULE_V34_SLIP), "v34_slip") == 0);
-    CHECK(strcmp(v90m_rule_name((v90m_rule)(V90M_RULE_V34_SLIP + 1)), "?") == 0);
+    CHECK(strcmp(v90m_rule_name(V90M_RULE_ECHO_ARMED), "echo_armed") == 0);
+    CHECK(strcmp(v90m_rule_name((v90m_rule)(V90M_RULE_ECHO_ARMED + 1)), "?") == 0);
     CHECK(strcmp(v90m_cause_name(V90M_CAUSE_TX_AGAIN), "tx_again") == 0);
 }
 
@@ -388,10 +397,15 @@ int main(void)
     room();
     long_run();
     pumps();
-    api_call(V90M_MOD_V32BIS, V90M_CONN_V32BIS, "V.32bis", 30);
-    api_call(V90M_MOD_V34, V90M_CONN_V34, "V.34", 20);
-    api_call(V90M_MOD_V90 | V90M_MOD_V34, V90M_CONN_V90, "V.90", 20);
-    api_call(V90M_MOD_V92 | V90M_MOD_V90 | V90M_MOD_V34, V90M_CONN_V92, "V.92", 20);
+    api_call(V90M_MOD_V32BIS, V90M_CONN_V32BIS, "V.32bis", 30, 0);
+    api_call(V90M_MOD_V34, V90M_CONN_V34, "V.34", 20, 0);
+    api_call(V90M_MOD_V34, V90M_CONN_V34, "V.34", 20, V90M_OPT_NO_ECHO_SEARCH);
+    /* (#69) the option that turned it on before: on as by default; with the
+     * off switch as well, off (NO wins) */
+    api_call(V90M_MOD_V34, V90M_CONN_V34, "V.34", 20, V90M_OPT_ECHO_SEARCH);
+    api_call(V90M_MOD_V34, V90M_CONN_V34, "V.34", 20, V90M_OPT_ECHO_SEARCH | V90M_OPT_NO_ECHO_SEARCH);
+    api_call(V90M_MOD_V90 | V90M_MOD_V34, V90M_CONN_V90, "V.90", 20, 0);
+    api_call(V90M_MOD_V92 | V90M_MOD_V90 | V90M_MOD_V34, V90M_CONN_V92, "V.92", 20, 0);
     api_rule_names();
     T_REPORT("sup_shadow");
 }
