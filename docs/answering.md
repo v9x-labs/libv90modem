@@ -710,7 +710,7 @@ details and `v90m_v23_rts` / `v90m_v23_turn`: [api.md](api.md), "V.23".
 
 With `V90M_MOD_VFC` (off by default, experimental, issue #43) the answer
 tone carries V.FC's ID (a PN with "ROCK" frames, 800 baud on 2000 Hz,
--21.2 dBm0, about 11 dB under the tone) from its first sample: what makes
+11 dB under the tone) from its first sample: what makes
 a V.FC caller send its 800 Hz. Every caller hears it, V.FC or not. The
 answerer listens during V.8's answer tone for that 800 Hz (10 ms blocks,
 four in a row, more than half of each block's power at 800 Hz), before any
@@ -721,7 +721,10 @@ after, then the start-up of the spec (`vfc/README.md`): the 800-baud part
 bits a Courier connected to; A0 298 ms after the caller's
 1025 Hz begins), our training 1 (3429 baud), the caller's, sequence 2 with the rate
 sequences, then data mode at 14400 bit/s both ways (`CONNECTED`,
-`tx_bps` and `rx_bps` 14400). Any other caller is answered exactly as
+`tx_bps` and `rx_bps` 14400). Every V.FC signal sits under `tx_level`
+(the answer tone's level) as a Courier's sit under its answer tone: the
+ID 11 dB, the 2400 Hz channel 1.5 dB, the training and the data 7.1 dB
+(`vfc/README.md`, "Level"). Any other caller is answered exactly as
 without the flag (tested: V.8 and V.32bis, AA and V.32bis, V.22bis
 without V.8).
 

@@ -22,7 +22,7 @@ yet tried live against a real V.FC modem in either role. From our own spec of th
   `rx_bps` 14400); the caller's carrier gone for 1 s, `V90M_END_LOST`.
   Every other caller is answered as before.
 - With it the answer tone carries V.FC's ID from its first sample (a PN
-  with "ROCK" frames, 800 baud on 2000 Hz, -21.2 dBm0): every caller
+  with "ROCK" frames, 800 baud on 2000 Hz, 11 dB under the tone): every caller
   hears it, V.FC or not. After the tone, the 800-baud start-up (marker,
   probe, our 2400 Hz channel with its message and frames A0-A6); the
   frames are the spec's fixed bits, the ones vfc_p10 sent; the caller's
@@ -34,6 +34,14 @@ yet tried live against a real V.FC modem in either role. From our own spec of th
   the data with no error). The ID under V.8's ANSam is untried (p10 used
   the plain tone). Simulation: `vfc/test/test_s800`, `test_ans`,
   `test_answer_vfc`, api `test_vfc_api`, 0 bits wrong both ways.
+- Levels, either role: every V.FC signal sits under `tx_level` as a
+  Courier's sit under its answer tone (`vfc/vfc.h` `VFC_ANS_RMS`, the
+  spec's -10.2 dBm0 tone): the ID 11 dB, the 800-baud channels 1 to 1.5
+  dB, the trainings and the data 7.1 dB. First live calls (our answerer
+  at the bench's -12 dBm0, every V.FC signal at it): CONNECT 14400/VFC/LAPM
+  2 of 2, but the Courier counted 4 and 6 block errors in 26 s of our
+  data while all of its frames reached us good, and the ID only 4 dB
+  under the tone (`vfc/README.md`, "Level").
 - `v90m_get_vfc` and `v90m_status.vfc` (`v90m_vfc`, appended after
   `echo`, versioned by size): the caller's frames and ours, for the call
   log; `v90m-replay -C` offers V.FC and prints them. ABI: `v90m_status`

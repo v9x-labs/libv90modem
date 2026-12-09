@@ -236,6 +236,9 @@ decides 11,540 samples (1.4425 s) after the onset:
   start-up with our frames C0-C4, the trainings, sequence 2 and data at
   14400 both ways. The answerer's six message records must be zero (what
   a Courier sends): otherwise the call ends, `VFCC_ERR_RECORDS`.
+- Our V.FC signals go under `tx_level` as the answerer's under its
+  answer tone (`vfc/README.md`, "Level"): the 800 Hz 1 dB, the
+  training and the data 7.1 dB.
 - No ID: the call goes on as without the flag from where it stopped:
   V.8's CM (or Annex A's AA, or Bell) 1.44 s later than without it.
   With V.FC alone, `V90M_END_NO_COMMON`.

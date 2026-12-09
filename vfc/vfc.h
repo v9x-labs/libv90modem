@@ -33,6 +33,26 @@
 #define VFC_FRAME       8           /* symbols per mapping frame */
 #define VFC_M           5           /* rings of the shell mapper at 14400 */
 
+/* ---- level ------------------------------------------------------------ */
+
+/* The spec's answer tone, -10.2 dBm0 (spec 2), as an RMS: what gain 4096
+ * is measured against. A modem sends its answer tone at its configured
+ * level, so V.FC's gain is that level * 4096 / VFC_ANS_RMS: every V.FC
+ * signal sits under the configured level as the Courier's sit under its
+ * answer tone (the ID 11 dB, the 800-baud channel 1.5 dB, the training and
+ * the data 7.1 dB). Why: at the data's -12 dBm0 a USR Courier V.Everything
+ * counted 4 and 6 block errors in 26 s of our data, none of its own
+ * reaching us bad; at -17.3 dBm0 (vfc_p9, vfc_p10) it took 348 of 348
+ * text lines clean (vfc/README.md, "Level"). The same Courier's HST took
+ * our data clean at -18 dBm0 and lost a third of it at -12
+ * (docs/history/hst-facts.md, "Level"). */
+#define VFC_ANS_RMS     4873
+static inline int vfc_gain_of_level(int level_rms)
+{
+    int64_t g = (int64_t)level_rms * 4096 / VFC_ANS_RMS;
+    return (int)(g > 32767 ? 32767 : g < 0 ? 0 : g);
+}
+
 /* ---- scramblers (spec 0) -------------------------------------------- */
 
 /* V.34's polynomials: GPA (answerer, tap 5), GPC (caller, tap 18): V34_GPA,

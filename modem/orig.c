@@ -61,14 +61,6 @@ typedef char orig_check_k56c[sizeof(k56c_t) <= sizeof(v90a_t) ? 1 : -1];
 
 static void fail(orig_t *o, int why) { o->phase = ORIG_FAILED; o->connected = 0; o->end = why; o->t = 0; }
 
-/* V.FC's engine at the configured level: its gain 4096 is the spec's
- * -17.3 dBm0, an RMS of 2153 (as modem/ans_vfc.c) */
-#define VFC_RMS 2153
-static int vfc_gain(const orig_cfg *cfg)
-{
-    int64_t g = (int64_t)cfg->level * 4096 / VFC_RMS;
-    return (int)(g > 32767 ? 32767 : g < 0 ? 0 : g);
-}
 
 static void start_v22(orig_t *o)
 {
@@ -398,7 +390,9 @@ void orig_init(orig_t *o, const orig_cfg *cfg)
     if (cfg->modes & BELL_MODES) belltone_init(&o->btone, 0);
     if (cfg->opts & ORIG_OPT_VFC) {
         o->vfc_on = 1;
-        vfc_call_init(&o->vfc, vfc_gain(cfg), cfg->getbit, cfg->putbit, cfg->user);
+        /* the levels under the configured one as the answerer's (vfc/vfc.h
+         * VFC_ANS_RMS): the 800 Hz 1 dB, the data 7.1 dB */
+        vfc_call_init(&o->vfc, vfc_gain_of_level(cfg->level), cfg->getbit, cfg->putbit, cfg->user);
     }
     o->phase = ORIG_V8;
 }

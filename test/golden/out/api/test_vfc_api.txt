@@ -24,4 +24,7 @@ our caller and our answerer, both with V.FC
 our caller with V.FC, an answerer without
   without V.FC: V.34 at 8.39 s; with: V.34 at 9.77 s (+1.38 s), V.8 1
   V.FC alone: end 7 (V90M_END_NO_COMMON 7)
-test_vfc_api: 137 checks, 0 failures
+the levels at tx_level 3961
+  the answer tone -0.4 dB re tx_level, the ID 11.1 dB under it
+  data: the caller's -7.1 dB re tx_level, the answerer's -7.1 dB
+test_vfc_api: 146 checks, 0 failures

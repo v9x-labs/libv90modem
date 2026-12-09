@@ -7,9 +7,12 @@
  * through the API: V.FC both ways with the frames each logs; our caller
  * with V.FC against an answerer without it (the same modulation as
  * without V.FC, CM 1.44 s later), and with V.FC alone (V90M_END_NO_COMMON).
+ * Last the levels: the ID under our answer tone, each end's data under
+ * tx_level.
  * Linked with the development archive (sim/vfccall). */
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 #include <stdint.h>
 #include "v90modem.h"
 #include "test.h"
@@ -182,6 +185,7 @@ static void e_put(void *u, int bit) { v90m_async_putbit(((end_t *)u)->a, bit); }
 static void e_event(void *u, v90m_event ev) { if (ev == V90M_EV_CONNECTED) ((end_t *)u)->connects++; }
 static end_t ec, ea;
 static int16_t ec_rx, ea_rx;
+static int end_level;   /* v90m_cfg.tx_level of the ends opened, 0: the default */
 
 static void open_end(end_t *e, v90m_role role, unsigned mods)
 {
@@ -191,6 +195,7 @@ static void open_end(end_t *e, v90m_role role, unsigned mods)
     e->a = v90m_async_create(&err);
     v90m_cfg_default(&c);
     c.role = role; c.modulations = mods;
+    if (end_level) c.tx_level = end_level;
     c.getbit = e_get; c.putbit = e_put; c.on_event = e_event; c.user = e;
     e->m = v90m_create(&c, &err);
     CHECK(e->m != NULL);
@@ -200,12 +205,14 @@ static void close_ends(void)
     v90m_destroy(ec.m); v90m_async_destroy(ec.a);
     v90m_destroy(ea.m); v90m_async_destroy(ea.a);
 }
+static double ec_ss, ea_ss;     /* each end's sent, summed squares (step2) */
 static void step2(long n)
 {
     while (n-- > 0) {
         int16_t ct, at;
         v90m_process_linear(ec.m, &ec_rx, &ct, 1);
         v90m_process_linear(ea.m, &ea_rx, &at, 1);
+        ec_ss += (double)ct * ct; ea_ss += (double)at * at;
         ea_rx = ct; ec_rx = at;
         ec.n += v90m_async_read(ec.a, (uint8_t *)ec.got + ec.n, sizeof ec.got - 1 - ec.n);
         ea.n += v90m_async_read(ea.a, (uint8_t *)ea.got + ea.n, sizeof ea.got - 1 - ea.n);
@@ -335,11 +342,59 @@ static void caller_others(void)
     close_ends();
 }
 
+/* the levels (vfc/vfc.h VFC_ANS_RMS), at the bench's tx_level 3961
+ * (-12 dBm0): our answer tone at it; the ID under the tone 11.0 dB as the
+ * spec's (the tone with V.FC less the tone without: the same tone, so the
+ * difference is the ID); each end's data 7.1 dB under tx_level (the
+ * spec's -17.3 dBm0 under its -10.2 tone). At -12 dBm0 for the data a
+ * Courier counted block errors, and with the ID 4 dB under the tone it
+ * missed a V.32bis start-up (vfc/README.md, "Level") */
+static double db(double a, double b) { return 10.0 * log10(a / b); }
+static void levels(void)
+{
+    const int lv = 3961;
+    end_t *with = &ea, *without = &ec;
+    double tone = 0, id = 0;
+    long k;
+    printf("the levels at tx_level %d\n", lv);
+    end_level = lv;
+    open_end(with, V90M_ROLE_ANSWER, V90M_MOD_V34 | V90M_MOD_VFC);
+    open_end(without, V90M_ROLE_ANSWER, V90M_MOD_V34);
+    if (!with->m || !without->m) return;
+    for (k = 0; k < 8000L * 2; k++) {
+        int16_t z = 0, a, b;
+        v90m_process_linear(with->m, &z, &a, 1);
+        v90m_process_linear(without->m, &z, &b, 1);
+        tone += (double)b * b; id += (double)(a - b) * (a - b);
+    }
+    printf("  the answer tone %.1f dB re tx_level, the ID %.1f dB under it\n",
+           db(tone / (8000.0 * 2), (double)lv * lv), db(tone, id));
+    CHECK(id > 0);
+    CHECK(fabs(db(tone, id) - 11.0) < 0.3);
+    close_ends();
+    ec_rx = ea_rx = 0;
+    open_end(&ec, V90M_ROLE_ORIGINATE, V90M_MOD_V34 | V90M_MOD_VFC);
+    open_end(&ea, V90M_ROLE_ANSWER, V90M_MOD_V34 | V90M_MOD_VFC);
+    end_level = 0;
+    if (!ec.m || !ea.m) return;
+    k = to_data();
+    CHECK(k > 0);
+    step2(4000);
+    ec_ss = ea_ss = 0;
+    step2(16000);
+    printf("  data: the caller's %.1f dB re tx_level, the answerer's %.1f dB\n",
+           db(ec_ss / 16000.0, (double)lv * lv), db(ea_ss / 16000.0, (double)lv * lv));
+    CHECK(fabs(db(ec_ss / 16000.0, (double)lv * lv) + 7.1) < 0.3);
+    CHECK(fabs(db(ea_ss / 16000.0, (double)lv * lv) + 7.1) < 0.3);
+    close_ends();
+}
+
 int main(void)
 {
     test_cfg();
     test_call();
     both_vfc();
     caller_others();
+    levels();
     T_REPORT("test_vfc_api");
 }

@@ -6,14 +6,10 @@
  * and no rate change: the spec has none yet (vfc_impl_spec.md 12). */
 #include "ans_scheme.h"
 
-/* the engine's level at gain 4096 (the spec's -17.3 dBm0), RMS */
-#define VFC_RMS 2153
-
-int ans_vfc_gain(const answer_t *a)
-{
-    int64_t g = (int64_t)a->cfg.level * 4096 / VFC_RMS;
-    return (int)(g > 32767 ? 32767 : g);
-}
+/* the engine's gain: our answer tone is at the configured level, and the
+ * ID under it and everything after it sit under the tone as the spec's
+ * (vfc/vfc.h VFC_ANS_RMS) */
+int ans_vfc_gain(const answer_t *a) { return vfc_gain_of_level(a->cfg.level); }
 
 void ans_start_vfc(answer_t *a)
 {

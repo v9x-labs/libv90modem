@@ -139,6 +139,46 @@ onset would cost the ID (V.25 allows 450 +- 25 ms; ours are 450).
 **Limits.** As the answerer's. The caller has no bench call yet: replayed
 c12 only.
 
+## Level
+
+The spec's levels (gain 4096) are a Courier's own: its answer tone at
+-10.2 dBm0, the ID 11 dB under it, the 800-baud channels -11.5 and -11.7
+dBm0, the trainings and the data -17.3 dBm0. The library sends its answer
+tone at `tx_level`, so both engines take gain `tx_level * 4096 / 4873`
+(`vfc.h` `VFC_ANS_RMS`, `vfc_gain_of_level`): every V.FC signal sits
+under `tx_level` as the Courier's sit under its tone. `test_vfc_api`
+("the levels") checks it at the bench's 3961 (-12 dBm0): the ID 11.1 dB
+under the tone, each end's data 7.1 dB under `tx_level`.
+
+Why, from the first live calls of the library's answerer (2026-12-08,
+`vfc-courier-calls-{1,2}`, a Courier V.Everything calling, its V.FC
+setting on), when the gain was `tx_level * 4096 / 2153` (the data at
+`tx_level`, -12 dBm0 on the bench, 5.3 dB over the spec's):
+
+- Both CONNECT 14400/VFC/LAPM/V42BIS, 0 retrains. The Courier counted 4
+  and 6 BLERs (ATI6) in about 26 s of our data. Its frames to us: all 27
+  good in both calls (our receiver on the heard side, `v90m-replay -C -F`
+  and an HDLC count; the bad ones are after its DISC, when it hung up).
+  So the errors were on our signal at its receiver.
+- Our own signal, as sent, decoded by `vfc_call`'s receiver: SNR 37.5 dB,
+  0 trellis violations in data, 27 frames all good, none sent twice (the
+  Courier acknowledged our seven I frames in turn and asked for none
+  again: its BLERs fell on the flag fill between frames). Nothing wrong
+  that our receiver can see.
+- The calls before, our signal at the spec's -17.3 dBm0 (vfc_p9, vfc_p10,
+  no error control): the Courier printed 348 of 348 test lines clean.
+- The same Courier's HST took our data clean at -18 dBm0 and lost a third
+  of it at -12 (`docs/history/hst-facts.md`, "Level"). A Courier sends
+  V.FC 5.9 dB under its V.34 (ATI11 Xmit -17.2 against -11.3); V.34 at our
+  -12 dBm0 had 0 BLERs.
+- The ID under ANSam measured on the sent side: 4 dB under the tone
+  (spec 11.1, vfc_p10 11.4). Every caller hears it.
+
+That the level caused the BLERs is inferred, not shown: a live call at the
+new level decides it. Our receiver gains too: the louder echo of our own
+data cost it 3 dB (19.4 dB with about 4 trellis violations a second in
+these calls, 22.3 dB and none in vfc_p10).
+
 ## CPU
 
 `make cost` (test/bench_vfc.c): a call recorded on the host, the answerer
@@ -171,7 +211,7 @@ and starts data mode on the symbol after E.
 in vfc_p10: CONNECT 14400/VFC). Ours equal what p10 sent to the mu-law
 limit. Checking that found the channel 40 samples later than spec 3.2
 then said (3423, not 3383); the spec is corrected. The ID goes under the answer tone from
-its first sample, at -21.2 dBm0: V.8's ANSam when V.8 is on, the plain
+its first sample, 11 dB under it ("Level"): V.8's ANSam when V.8 is on, the plain
 tone with `V90M_OPT_NO_V8`. vfc_p10 was answered with the plain tone, so
 the ID under ANSam (its 15 Hz AM) has not met a Courier yet. After the
 tone, our start-up runs as spec 3.2-3.5 give it. Where A0 goes: the

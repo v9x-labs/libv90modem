@@ -256,7 +256,10 @@ typedef enum {
  * 800 Hz heard under our answer tone, before any CM, starts it; any other
  * call goes as without the flag. With it our answer tone carries V.FC's
  * PN and "ROCK" ID from its first sample (what makes a V.FC caller send
- * its 800 Hz), some 11 dB under the tone. Every part is built from the
+ * its 800 Hz), 11 dB under the tone. Either role, every V.FC signal sits
+ * under tx_level as a Courier's under its answer tone (the 800-baud
+ * channels 1 to 1.5 dB, the trainings and the data 7.1 dB: vfc/vfc.h
+ * VFC_ANS_RMS). Every part is built from the
  * spec's rules, each part's rule verified live against a Courier (the
  * 800-baud start-up in vfc_p10, 14400 data both ways in vfc_p9); this
  * library's own answerer has not yet called a real modem (bench pending).
