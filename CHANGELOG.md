@@ -8,7 +8,9 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
-## Unreleased (0.9.0)
+## 0.8.9 (2026-12-09)
+
+Everything built for 0.9.0 so far, released to go on the ISP before 0.9.0: real traffic, the supervisor's time constants checked against it, and an audit come first (#88). The V.FC fixes from #89 are in.
 
 V.FC (issue #43), answering and calling at 14400 bit/s (14400 to 28800
 since #72: "V.FC's rates" below), EXPERIMENTAL: not
