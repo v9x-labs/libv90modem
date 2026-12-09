@@ -2,7 +2,7 @@
  * it made of it, phase by phase. The tool to run on a recording that comes
  * with a bug report (README: "Reporting a bug").
  *
- *   v90m-replay [-a] [-V] [-3] [-E] [-T] [-N] [-9] [-Q] [-x [-A]] [-k | -K] [-1] [-R] [-L] [-W] [-B] [-H] [-M] [-F] [-X] [-u BPS] [-d BPS] [-l DBM0 | -r RMS] [-e SAMPLES] [-P CODE] [-q DB10] [-s SAMPLE] [-b FILE] RECORDING
+ *   v90m-replay [-a] [-V] [-3] [-E] [-T] [-N] [-9] [-Q] [-x [-A]] [-k | -K] [-1] [-R] [-L] [-W] [-B] [-H] [-C] [-M] [-F] [-X] [-u BPS] [-d BPS] [-l DBM0 | -r RMS] [-e SAMPLES] [-P CODE] [-q DB10] [-s SAMPLE] [-b FILE] RECORDING
  *
  *   -a          A-law line (mu-law otherwise)
  *   -V          V.90 not offered (V.34 and below)
@@ -75,6 +75,13 @@
  *               code), every rate change carried out, and each reversal
  *               we grant: our LNA out, then the switch and how long
  *               after that LNA our forward carrier stopped
+ *   -C          V.FC offered (V90M_MOD_VFC, experimental, 0.9.0). When the
+ *               caller's 800 Hz came, lines after the modulation line from
+ *               v90m_get_vfc: "vfc: onset O ms, idle I bits, other N", then
+ *               "vfc: Ck BITS xCOPIES" for each of the caller's frames C0-C4
+ *               and "vfc: Ak BITS" for each of ours A0-A6 (frame bits 15-39
+ *               as sent); a run whose caller sent no 800 Hz prints nothing
+ *               more
  *   -M         in data mode transmit mark only (binary 1, the idle line)
  *               in place of what the V.42 endpoint sends: "our transmit
  *               differs in 0" then proves the recording modem sent nothing
@@ -355,7 +362,7 @@ static void hst_watch(const answer_t *a, const v90m_state *st, long i)
 }
 /* modem/answer.h's phases, each named */
 static const char *const ph[] = { "V8", "V22", "V21", "FAILED", "P2", "P3", "V90", "RETRAIN", "V34", "V32", "V32_SIL", "P3X",
-                                  "V92", "X2", "V8BIS", "K56", "K56RT", "HST_WAIT", "HST", "QC", "V23" };
+                                  "V92", "X2", "V8BIS", "K56", "K56RT", "HST_WAIT", "HST", "QC", "V23", "VFC" };
 typedef char ph_names_every_phase[sizeof ph / sizeof ph[0] == ANS_NPHASES ? 1 : -1];
 static void hst_report(const v90m_state *st)
 {
@@ -374,6 +381,7 @@ static void hst_report(const v90m_state *st)
 }
 
 static int opt_k56_real, opt_k56_alaw, opt_linhost;
+static int opt_vfc;
 static int opt_no3429, opt_echosrch, opt_v32slip, opt_nov8, opt_alaw, opt_nov90, opt_v92, opt_noqc, opt_x2, opt_x2a, opt_k56, opt_k56_v2, opt_k56_v1, opt_bell, opt_hst, opt_hund = -1200, opt_up, opt_down = 56000, opt_echo = -1, opt_code, opt_qclevel;
 /* -X with -F: the hst-xid report, gathered as the call goes (u.hst holds
  * the mailbox from the V.22bis connection on, the engine from the commit).
@@ -484,6 +492,21 @@ static void xid_report(void)
 
 static long opt_rms;    /* -r, 0 = from opt_hund */
 
+/* -C: V.FC's frames (v90m_get_vfc), for the call log */
+static void vfc_bits(uint32_t b) { int i; for (i = 0; i < 25; i++) putchar('0' + (int)((b >> i) & 1u)); }
+static void vfc_report(const v90m_t *m)
+{
+    v90m_vfc f;
+    int i;
+    (void)v90m_get_vfc(m, &f, sizeof f);
+    if (!f.valid) return;
+    printf("vfc: onset %d ms, idle %d bits, other %d\n", f.onset_ms, f.idle_bits, f.c_other);
+    for (i = 0; i < 5; i++) { printf("vfc: C%d ", i); vfc_bits(f.c[i]); printf(" x%d\n", f.c_copies[i]); }
+    for (i = 0; i < 7; i++) {
+        printf("vfc: A%d ", i); vfc_bits(f.a[i]); printf("\n");
+    }
+}
+
 static void configure(v90m_cfg *c, int lin)
 {
     v90m_cfg_default(c);
@@ -493,7 +516,8 @@ static void configure(v90m_cfg *c, int lin)
                      | (opt_k56_v2 ? V90M_OPT_K56_V2_ONLY : 0) | (opt_k56_v1 ? V90M_OPT_K56_V1 : 0)
                      | (opt_noqc ? V90M_OPT_NO_QC : 0) | (opt_x2a ? V90M_OPT_X2_ALAW : 0)
                      | (opt_k56_real ? V90M_OPT_K56_REAL : 0) | (opt_k56_alaw ? V90M_OPT_K56_ALAW : 0)
-                     | (opt_hst && opt_xid ? V90M_OPT_HST_XID : 0) | (opt_no3429 ? V90M_OPT_V34_NO_3429 : 0);
+                     | (opt_hst && opt_xid ? V90M_OPT_HST_XID : 0) | (opt_no3429 ? V90M_OPT_V34_NO_3429 : 0)
+                     | (opt_vfc ? V90M_MOD_VFC : 0);
     c->options = (opt_nov8 ? V90M_OPT_NO_V8 : 0) | (opt_echosrch ? V90M_OPT_ECHO_SEARCH : 0)
                  | (opt_v32slip ? V90M_OPT_V32_SLIP_REPAIR : 0);
     c->tx_level = opt_rms ? (int)opt_rms : level_rms(opt_hund);
@@ -579,6 +603,7 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "-L")) opt_k56_alaw = 1;
         else if (!strcmp(o, "-B")) opt_bell = 1;
         else if (!strcmp(o, "-H")) opt_hst = 1;
+        else if (!strcmp(o, "-C")) opt_vfc = 1;
         else if (!strcmp(o, "-X")) opt_xid = 1;
         else if (!strcmp(o, "-W")) opt_linhost = 1;
         else if (!strcmp(o, "-M")) opt_mark = 1;
@@ -597,12 +622,13 @@ int main(int argc, char **argv)
         else break;
     }
     if (bad || arg >= argc || (len = load_recording(argv[arg], &file)) < 0) {
-        fprintf(stderr, "usage: v90m-replay [-a] [-V] [-3] [-E] [-T] [-N] [-9] [-Q] [-x [-A]] [-k | -K] [-1] [-R] [-L] [-W] [-B] [-H] [-M] [-F] [-X] [-u BPS] [-d BPS] [-l DBM0 | -r RMS] [-e SAMPLES] [-P CODE] [-q DB10] [-s SAMPLE] [-b FILE] RECORDING\n"
+        fprintf(stderr, "usage: v90m-replay [-a] [-V] [-3] [-E] [-T] [-N] [-9] [-Q] [-x [-A]] [-k | -K] [-1] [-R] [-L] [-W] [-B] [-H] [-C] [-M] [-F] [-X] [-u BPS] [-d BPS] [-l DBM0 | -r RMS] [-e SAMPLES] [-P CODE] [-q DB10] [-s SAMPLE] [-b FILE] RECORDING\n"
                         "  -l: a number with up to two decimals, e.g. -14.4; -r: the transmit rms, 1..16384;\n"
                         "  -s: a sample index, 0 or more; -B: Bell 103 and 212A offered too;\n"
                         "  -K: K56flex as 0.7.1 offered it (version 2 alone); -1: K56flex version 1 accepted;\n"
                         "  -R: K56flex's real-server training profile; -L: K56flex on an A-law line;\n"
                         "  -H: HST offered, the V.42 endpoint linked (MNP on); -X: with -H, HST through the V.42 XID too;\n"
+                        "  -C: V.FC offered, its frames printed;\n"
                         "  -W: the host linear both ways (v90m_process_linear), a linear recording only;\n"
                         "  -M: mark only in data mode; -F: print the caller's V.42 frames\n");
         return 2;
@@ -753,6 +779,7 @@ int main(int argc, char **argv)
             printf("x2: marker %02x, retrains %d + %d, index %d, up %d\n", (unsigned)x.marker, x.retrains_far, x.retrains_ours,
                    x.asked_index, x.up_bps);
     }
+    if (opt_vfc) vfc_report(m);
     if (opt_hst) { v90m_state st; v90m_get_state(m, &st); hst_report(&st); }
     if (opt_xid && opt_frames) xid_report();
     for (i = 0; i < ndsec; i++) if (dsec[i]) printf("  second %ld: %ld samples differ\n", i, dsec[i]);

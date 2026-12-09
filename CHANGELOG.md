@@ -10,6 +10,78 @@ this library's own answering modem, never against a real modem or server.
 
 ## Unreleased (0.9.0)
 
+V.FC (issue #43), answering and calling at 14400 bit/s, EXPERIMENTAL: not
+yet tried live against a real V.FC modem in either role. From our own spec of the USR Courier's V.FC
+(`vfc/README.md`; clean room: no other implementation read).
+- `V90M_MOD_VFC` (0x4000), either role, off by default; `V90M_CONN_VFC` (14, appended), `v90m_conn_name` "V.FC". The
+  engine gets it as `ANS_V8_OPT_VFC` (0x80, in `v8_opts`).
+- With it, a caller's 800 Hz during the answer tone (V.8's ANSam, or the
+  plain tone with `V90M_OPT_NO_V8`), before any CM, takes the call to V.FC:
+  the 800-baud part, the 3429-baud trainings, sequence 2 with the rate
+  sequences, then data at 14400 both ways (`CONNECTED`, `tx_bps` and
+  `rx_bps` 14400); the caller's carrier gone for 1 s, `V90M_END_LOST`.
+  Every other caller is answered as before.
+- With it the answer tone carries V.FC's ID from its first sample (a PN
+  with "ROCK" frames, 800 baud on 2000 Hz, 11 dB under the tone): every caller
+  hears it, V.FC or not. After the tone, the 800-baud start-up (marker,
+  probe, our 2400 Hz channel with its message and frames A0-A6); the
+  frames are the spec's fixed bits, the ones vfc_p10 sent; the caller's
+  C0-C4 are decoded off its 1025 Hz channel for the call log only. A0
+  298 ms after the caller's onset. Each rule verified live against a Courier (vfc_p10, p9); ours
+  checked against the spec's reference waveforms (64.5 and 78.7 dB), what
+  the bench sent live in vfc_p10 (the mu-law limit: 26.2 and 37.8 dB) and
+  three recorded Courier calls (`make -C vfc replay`: the frames decoded,
+  the data with no error). The ID under V.8's ANSam is untried (p10 used
+  the plain tone). Simulation: `vfc/test/test_s800`, `test_ans`,
+  `test_answer_vfc`, api `test_vfc_api`, 0 bits wrong both ways.
+- Levels, either role: every V.FC signal sits under `tx_level` as a
+  Courier's sit under its answer tone (`vfc/vfc.h` `VFC_ANS_RMS`, the
+  spec's -10.2 dBm0 tone): the ID 11 dB, the 800-baud channels 1 to 1.5
+  dB, the trainings and the data 7.1 dB. First live calls (our answerer
+  at the bench's -12 dBm0, every V.FC signal at it): CONNECT 14400/VFC/LAPM
+  2 of 2, with the ID only 4 dB under the tone (`vfc/README.md`,
+  "Level"). The Courier's block errors there were our hangup's (below).
+- `v90m_cleardown` in V.FC data mode, either role: V90M_OK, our carrier held
+  700 ms with the host's bits (`VFC_CLEAR_MS`), then `V90M_END_CLEARDOWN_OURS`.
+  Before, nothing to send: the host stopped at once, and a Courier, which
+  holds its carrier about 0.5 s after V.42's DISC and UA, counted 4 to 7
+  BLERs a call on our silent line (`vfc/README.md`, "Hanging up").
+- `v90m_get_vfc` and `v90m_status.vfc` (`v90m_vfc`, appended after
+  `echo`, versioned by size): the caller's frames and ours, for the call
+  log; `v90m-replay -C` offers V.FC and prints them. ABI: `v90m_status`
+  grows from 408 to 504 octets on x86-64 (`v90m_vfc` is 96).
+- No retrain, rate change or far-echo canceller; our near echo (12 ms) is
+  cancelled.
+- `answer_t`'s union gains `vfc_ans_t` (6136 octets on x86-64), smaller
+  than its largest member: `answer_t` and `v90m_mem_size()` do not change
+  (measured on 0.9.0: 106472 and 107320).
+- The calling side's engine, `vfc/vfc_call` (spec 10): the answer tone's
+  onset and ID, our 800 Hz 11,540 samples after the onset to the sample,
+  marker, probe, our 1025 Hz channel with C0-C4, then the trainings,
+  sequence 2 (the answerer's records must be zero) and data. Against our
+  answerer in simulation (`vfc/test/test_call`, 0 bits wrong both ways),
+  and replayed on five recorded calls of v90d calling a Courier (vfc-c12,
+  `make -C vfc replay`: what it sends against what v90d sent, 36 to 40
+  dB a piece). `sim/vfccall_tabs.c` is gone: the test caller uses the
+  library's pulse table (`vfc_c8_g`, the same values).
+- Calling with `V90M_MOD_VFC` (was `V90M_ENOTSUP`): the engine watches
+  beside V.8 (`ORIG_VFC`, `ORIG_OPT_VFC` in `modem/orig`). From a 2100 Hz
+  answer tone's onset nothing else is sent until it decides, 1.44 s
+  later: V.FC's ID heard, V.FC (`V90M_CONN_VFC`, 14400 both ways);
+  otherwise the call goes on as without the flag, its CM (or AA, or
+  Bell's wait) 1.44 s later than before; with V.FC alone,
+  `V90M_END_NO_COMMON`. A failed start-up is `V90M_END_FAILED` with a
+  new cause family, `VFCC_ERR_*` (`v90m_err_name`); a lost carrier,
+  `V90M_END_LOST`. `v90m_get_vfc` calling: our C0-C4 and their copies,
+  the answerer's A0-A6 as heard, its alternation's time. Simulation: api
+  `test_vfc_api` (our caller and our answerer through the API, V.FC both
+  ways; with an answerer without V.FC, V.34 as without the flag, 1.38 s
+  later). Memory: `orig_t` gains `vfc_call_t` beside its union (8808
+  octets on x86-64; 83432 to 92248), still under `answer_t` (106472):
+  `v90m_mem_size()` does not change.
+- The ID's receiver in the caller follows V.8's ANSam (its AM and
+  reversals): our own answerer sends the ID under ANSam when V.8 is on.
+
 HST transmits 6 dB under the configured level by default (half its RMS):
 both channels, every HST signal; not the V.22bis start-up of the XID path
 before the switch, and no other modulation. `V90M_OPT_HST_FULL_LEVEL`

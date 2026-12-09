@@ -1,0 +1,235 @@
+/* v90d/vfc: the receiver (spec 7.5, 7.7).
+ *   - the decoder on points: vfc_p9's answerer data (GPA, then GPC) back to
+ *     its bits; the Courier caller's own data of vfc_p7 descrambles to ones;
+ *     with noise on the points, the Viterbi decoder against hard decisions;
+ *   - the whole receiver over a simulated line (sim/v32line: delay, loss,
+ *     noise, a carrier offset, a clock offset, G.711): a test transmitter
+ *     sends S, S-bar, known 4-point symbols and data; the receiver finds
+ *     S-bar, trains on the known symbols and decodes the data. */
+#include "test.h"
+#include "tv.h"
+#include "vfc_priv.h"
+#include "v32line.h"
+#include "noise.h"
+
+static v34_params_t sh;
+
+/* ---- the decoder on points ---- */
+
+typedef struct { uint8_t *b; int n, max, switch_at; vfc_rx_t *r; } sink_t;
+static void put_bit(void *u, int bit)
+{
+    sink_t *s = u;
+    if (s->n < s->max) s->b[s->n] = (uint8_t)bit;
+    s->n++;
+    if (s->switch_at && s->n == s->switch_at) s->r->scr.tap = 18;     /* GPC from here on */
+}
+
+#define P9_BITS 28728
+#define P9_HALF 14364
+static uint8_t p9_src[P9_BITS], got[200000];
+
+static void p9_bits(void)
+{
+    int h, i, n = 0;
+    for (h = 0; h < 2; h++) {
+        int end = (h + 1) * P9_HALF;
+        for (i = 0; i < 1000; i++) p9_src[n++] = 1;
+        for (i = 0; i < 30; i++)
+            n = tv_async(p9_src, n, h ? "VFC-TEST GPC 0123456789 libv90modem\r\n" : "VFC-TEST GPA 0123456789 libv90modem\r\n");
+        while (n < end) p9_src[n++] = 1;
+    }
+}
+
+static void test_p9_points(void)
+{
+    static vfc_pt_t pts[7000];
+    static vfc_rx_t r;
+    int np = tv_points("vfc_data14400_p9.txt", pts, 7000), i, bad = 0, rot;
+    sink_t s;
+    printf("decoder: vfc_p9's points back to its bits (GPA, then GPC)\n");
+    p9_bits();
+    for (rot = 0; rot < 4; rot++) {
+        /* any rotation by 90 degrees: the same bits (spec 7.5) */
+        memset(&s, 0, sizeof s); s.b = got; s.max = (int)sizeof got; s.switch_at = P9_HALF; s.r = &r;
+        vfc_rx_init(&r, &sh, V34_GPA, put_bit, &s);
+        for (i = 0; i < np; i++) {
+            int x = pts[i].x, y = pts[i].y, k, t;
+            for (k = 0; k < rot; k++) { t = x; x = -y; y = t; }
+            vfc_rx_put_point(&r, x * 256, y * 256);
+        }
+        vfc_rx_flush(&r);
+        CHECK_EQ_I(s.n, P9_BITS);
+        CHECK_EQ_I(r.viol, 0);
+        CHECK_EQ_I(r.shell_bad, 0);
+        CHECK_EQ_I(r.frames, np / 8);
+        /* the first symbol's two bits have no reference, and the 23 after
+         * them pass the descrambler: from bit 25 on, every bit */
+        bad = 0;
+        for (i = 25; i < P9_BITS; i++) bad += got[i] != p9_src[i];
+        CHECK_EQ_I(bad, 0);
+    }
+}
+
+static void test_p7_points(void)
+{
+    static vfc_pt_t pts[7000];
+    static vfc_rx_t r;
+    int np = tv_points("vfc_data14400_p7.txt", pts, 7000), i, zeros = 0;
+    sink_t s;
+    printf("decoder: the Courier caller's data (vfc_p7, GPC) is all ones\n");
+    CHECK_EQ_I(np, 6848);
+    memset(&s, 0, sizeof s); s.b = got; s.max = (int)sizeof got;
+    vfc_rx_init(&r, &sh, V34_GPC, put_bit, &s);
+    for (i = 0; i < np; i++) vfc_rx_put_point(&r, pts[i].x * 256, pts[i].y * 256);
+    vfc_rx_flush(&r);
+    CHECK_EQ_I(r.viol, 0);
+    CHECK_EQ_I(r.shell_bad, 0);
+    CHECK_EQ_I(s.n, (np / 40) * 168 + 33);     /* 171 superframes and a frame 0 (K 17) */
+    for (i = 25; i < s.n; i++) zeros += got[i] == 0;
+    CHECK_EQ_I(zeros, 0);
+}
+
+/* the same points with Gaussian noise: hard decisions err, the trellis
+ * code corrects (spec 7.5: a Viterbi decoder adds margin) */
+static void test_noisy_points(void)
+{
+    static vfc_pt_t pts[7000];
+    static vfc_rx_t r;
+    int np = tv_points("vfc_data14400_p9.txt", pts, 7000), i, k, hard_err = 0, bad;
+    static const int sig100[2] = { 40, 45 };
+    sink_t s;
+    rng_t g;
+    printf("decoder: noisy points, Viterbi against hard decisions\n");
+    for (k = 0; k < 2; k++) {
+        double sigma = sig100[k] / 100.0;
+        rng_seed(&g, 7u + (unsigned)k);
+        memset(&s, 0, sizeof s); s.b = got; s.max = (int)sizeof got; s.switch_at = P9_HALF; s.r = &r;
+        vfc_rx_init(&r, &sh, V34_GPA, put_bit, &s);
+        hard_err = 0;
+        for (i = 0; i < np; i++) {
+            double nx = rng_gauss(&g) * sigma, ny = rng_gauss(&g) * sigma;
+            int32_t X = (int32_t)lround((pts[i].x + nx) * 256), Y = (int32_t)lround((pts[i].y + ny) * 256);
+            int hx = (int)floor((pts[i].x + nx) / 2) * 2 + 1, hy = (int)floor((pts[i].y + ny) / 2) * 2 + 1;
+            hard_err += hx != pts[i].x || hy != pts[i].y;
+            vfc_rx_put_point(&r, X, Y);
+        }
+        vfc_rx_flush(&r);
+        bad = 0;
+        for (i = 25; i < P9_BITS; i++) bad += got[i] != p9_src[i];
+        printf("  sigma %.2f: %d of %d hard decisions wrong, %d trellis violations; %d bits wrong after Viterbi\n",
+               sigma, hard_err, np, (int)r.viol, bad);
+        CHECK(hard_err > 100);
+        CHECK(r.viol > 0);
+        CHECK_EQ_I(bad, 0);
+    }
+}
+
+/* ---- the whole receiver over a line ---- */
+
+#define N_S     420
+#define N_SBAR  17
+#define N_KNOWN 1500
+#define N_DATA  20000
+
+typedef struct {
+    vfc_mod_t m;
+    vfc_enc_t e;
+    uint32_t  lfsr;
+    int       k;            /* symbols pushed */
+    uint8_t  *q;            /* the known symbols */
+    const uint8_t *bits; int nbits, bi;
+} caller_t;
+
+static int caller_bit(void *u) { caller_t *c = u; return c->bi < c->nbits ? c->bits[c->bi++] : (c->bi++, 1); }
+
+static double caller_tick(void *u, double rx)
+{
+    caller_t *c = u;
+    (void)rx;
+    while (vfc_mod_want(&c->m)) {
+        int k = c->k++;
+        if (k < N_S) vfc_mod_push_q(&c->m, (unsigned)k & 1u);
+        else if (k < N_S + N_SBAR) vfc_mod_push_q(&c->m, 2u + ((unsigned)(k - N_S) & 1u));
+        else if (k < N_S + N_SBAR + N_KNOWN) vfc_mod_push_q(&c->m, c->q[k - N_S - N_SBAR]);
+        else if (k < N_S + N_SBAR + N_KNOWN + N_DATA) vfc_mod_push_pt(&c->m, vfc_enc_symbol(&c->e), 1);
+        else break;
+    }
+    return vfc_mod_out(&c->m);
+}
+
+typedef struct { const char *name; double noise, foff, ppm, loss; int mulaw, delay; int max_bad; } line_case;
+
+static void test_line(const line_case *lc)
+{
+    static uint8_t q[N_KNOWN], tx_bits[90000];
+    static caller_t c;
+    static vfc_rx_t r;
+    static v32line_t line;
+    v32line_cfg cfg;
+    sink_t s;
+    uint32_t lfsr = 0x1234567u;
+    int i, n, synced = 0, nsym, bad = 0, cmp, snr = 0;
+    uint32_t viol = 0;
+    int total = (N_S + N_SBAR + N_KNOWN + N_DATA + 600) * 7 / 3;
+    printf("line %s: %.0f dBm0 noise, %.1f Hz, %.0f ppm, %s\n", lc->name, lc->noise, lc->foff, lc->ppm, lc->mulaw ? "mu-law" : "linear");
+    for (i = 0; i < N_KNOWN; i++) { lfsr = lfsr * 1103515245u + 12345u; q[i] = (uint8_t)(lfsr >> 29 & 3u); }
+    for (i = 0; i < (int)sizeof tx_bits; i++) { lfsr = lfsr * 1103515245u + 12345u; tx_bits[i] = (uint8_t)(lfsr >> 30 & 1u); }
+    memset(&c, 0, sizeof c);
+    vfc_mod_init(&c.m, 4096);
+    c.q = q; c.bits = tx_bits; c.nbits = (int)sizeof tx_bits;
+    vfc_enc_init(&c.e, &sh, V34_GPC, caller_bit, &c);
+    memset(&cfg, 0, sizeof cfg);
+    cfg.loss_db = lc->loss; cfg.delay = lc->delay; cfg.mulaw = lc->mulaw;
+    cfg.near_db = cfg.far_db = cfg.c_near_db = cfg.c_far_db = 300;
+    cfg.noise_a_dbm0 = lc->noise; cfg.noise_c_dbm0 = -300;
+    cfg.freq_offset = lc->foff; cfg.ppm = lc->ppm; cfg.seed = 5;
+    v32line_init(&line, &cfg);
+    memset(&s, 0, sizeof s); s.b = got; s.max = (int)sizeof got;
+    vfc_rx_init(&r, &sh, V34_GPC, put_bit, &s);
+    for (n = 0; n < total; n++) {
+        int16_t x = v32line_tick(&line, 0, caller_tick, &c);
+        if (!synced) {
+            if (vfc_rx_sdet(&r, x)) { vfc_rx_sync(&r, 2 * N_SBAR + 1); synced = 1; }
+            (void)vfc_rx_tick(&r, x);       /* the input's power for the AGC */
+            continue;
+        }
+        if (!vfc_rx_tick(&r, x)) continue;
+        nsym = r.q.nsym - 1;
+        if (nsym < N_KNOWN) {
+            vfc_rx_known(&r, q[nsym], QRX_EQ | QRX_CARRIER | (nsym > 300 ? QRX_TIMING : 0), nsym < 600 ? 10 : 11);
+            if (nsym == N_KNOWN - 1) {
+                printf("  trained: %.1f dB\n", vfc_rx_snr_db10(&r) / 10.0);
+                vfc_rx_data_begin(&r);
+            }
+        } else {
+            vfc_rx_data(&r, QRX_EQ | QRX_CARRIER | QRX_TIMING, 12);
+            if (nsym == N_KNOWN + N_DATA - 50) { snr = vfc_rx_data_snr_db10(&r); viol = r.viol; }
+        }
+    }
+    CHECK(synced);
+    cmp = (N_DATA - 200) / 40 * 168;
+    CHECK(s.n >= cmp);
+    for (i = 64; i < cmp && i < s.n; i++) bad += got[i] != tx_bits[i];
+    printf("  data: %.1f dB, %d of %d bits wrong, %u trellis violations, %u shell errors\n",
+           snr / 10.0, bad, cmp - 64, (unsigned)viol, (unsigned)r.shell_bad);
+    CHECK(bad <= lc->max_bad);
+}
+
+int main(void)
+{
+    static const line_case lines[] = {
+        { "clean",       -70, 0.0,   0, 6, 0, 40, 0 },
+        { "noise 21 dB", -44, 0.0,   0, 6, 0, 40, 0 },
+        { "noise 17 dB", -40, 0.0,   0, 6, 0, 40, 0 },     /* a quarter of the hard decisions off the trellis */
+        { "offsets",     -50, 4.0,  20, 9, 1, 300, 0 },
+        { "offsets -",   -50, -6.0, -30, 3, 1, 777, 0 },
+    };
+    unsigned i;
+    vfc_shell_init(&sh);
+    test_p9_points();
+    test_p7_points();
+    test_noisy_points();
+    for (i = 0; i < sizeof lines / sizeof lines[0]; i++) test_line(&lines[i]);
+    T_REPORT("vfc test_rx");
+}

@@ -71,6 +71,18 @@
  * if that takes over 20 s, ORIG_END_LOST once the carrier has been gone
  * 400 ms in data mode; half duplex as modem/v23.h says.
  *
+ * V.FC (ORIG_OPT_VFC, issue #43, experimental; vfc/vfc_call.h): its watch
+ * runs from the first sample beside V.8. Once it has the onset of a 2100
+ * Hz answer tone, everything else waits (silent, its timers stopped) until
+ * it decides, 11,540 samples after the onset: with V.FC's ID under the
+ * tone, ORIG_VFC (o->vfc), our 800 Hz from that sample (spec 10 row 2), and
+ * V.8 and the rest are dropped; without, the call goes on from where it
+ * stopped, as without V.FC: CM (or V.32bis Annex A's AA, or Bell's wait)
+ * some 1.44 s later than it would have gone. With nothing else on offer,
+ * ORIG_END_NO_COMMON then. ORIG_VFC ends ORIG_END_NO_CARRIER when its
+ * start-up fails, ORIG_END_LOST once the carrier has gone 1 s in data mode;
+ * no retrain, rate change or cleardown (vfc/README.md).
+ *
  * Data: a bit pump, as in modem/answer.h. V.21 carries start-stop characters
  * (handed on as start, 8 data, stop bits); V.22bis, V.32bis and V.34 a
  * synchronous stream. One sample in, one sample out, fixed point, no allocation. */
@@ -90,6 +102,7 @@
 #include "belltone.h"
 #include "tonedet.h"
 #include "../v32/v32.h"
+#include "../vfc/vfc_call.h"
 #include "callev.h"
 
 typedef enum {
@@ -106,7 +119,8 @@ typedef enum {
                          (390/450 Hz) out, the 1200 bit/s forward channel (1300/2100 Hz)
                          in; or the other way round, or half duplex */
     ORIG_X2,          /* the x2 client (modem/x2c), from the server's L1 on */
-    ORIG_K56          /* the K56flex client (modem/k56c), from the server's flagged INFO1a on */
+    ORIG_K56,         /* the K56flex client (modem/k56c), from the server's flagged INFO1a on */
+    ORIG_VFC          /* V.FC (vfc, vfc/vfc_call), from our 800 Hz on (0.9.0) */
 } orig_phase;
 
 /* the modulation of a connection: the numbers of ANS_MOD_* (modem/answer.h) */
@@ -123,6 +137,7 @@ typedef enum {
 #define ORIG_MOD_X2      10   /* x2: PCM downstream (received), V.34 upstream (sent) */
 #define ORIG_MOD_K56     11   /* K56flex: the same */
 #define ORIG_MOD_V23     13   /* V.23: by default 75 bit/s backward (tx), 1200 bit/s forward (rx) */
+#define ORIG_MOD_VFC     14   /* V.FC: 14400 bit/s both ways */
 
 /* orig_cfg.modes: V.90 as the analogue modem, next to the V8_MOD_* bits
  * (the number of ANS_MODE_V90) */
@@ -156,6 +171,8 @@ typedef enum {
 #define ORIG_OPT_V32_SLIP    0x80000u
 /* the training watch (0.9.0, #30; V90M_OPT_RETRAIN_CLEAN): V.34's, modem/suptrn.h */
 #define ORIG_OPT_RETRAIN_CLEAN 0x100000u
+/* V.FC offered (V90M_MOD_VFC, issue #43): its watch beside V.8 (above) */
+#define ORIG_OPT_VFC         0x200000u
 /* orig_cfg.v23_opts (a field of its own: the high bits of modes are
  * other options), the numbers of ANS_V23_OPT_*, with V8_MOD_V23 or
  * V8_MOD_V23HD:
@@ -263,6 +280,11 @@ typedef struct {
      * e: V.34's engine is there. orig_t stays smaller than answer_t, which
      * sets v90m_mem_size */
     v34srch_t  srch;
+    /* V.FC (ORIG_OPT_VFC): its watch runs (until it decides); its engine,
+     * the watch's and then ORIG_VFC's (beside the union: the watch runs
+     * with V.8 and V.8bis) */
+    int        vfc_on;
+    vfc_call_t vfc;
 } orig_t;
 /* V.23's engine shares the union with the others, and fits in it */
 typedef char orig_v23_size_check[sizeof(v23_t) <= sizeof(v90a_t) ? 1 : -1];

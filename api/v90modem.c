@@ -25,7 +25,7 @@ typedef char v90m_check_conn[(SAME(V90M_CONN_V21, ANS_MOD_V21) && SAME(V90M_CONN
                               && SAME(V90M_CONN_V92, ANS_MOD_V92) && SAME(V90M_CONN_BELL103, ANS_MOD_BELL103)
                               && SAME(V90M_CONN_BELL212A, ANS_MOD_BELL212A) && SAME(V90M_CONN_X2, ANS_MOD_X2)
                               && SAME(V90M_CONN_K56FLEX, ANS_MOD_K56) && SAME(V90M_CONN_HST, ANS_MOD_HST)
-                              && SAME(V90M_CONN_V23, ANS_MOD_V23)) ? 1 : -1];
+                              && SAME(V90M_CONN_V23, ANS_MOD_V23) && SAME(V90M_CONN_VFC, ANS_MOD_VFC)) ? 1 : -1];
 typedef char v90m_check_ec[(SAME(V90M_EC_DETECT, V42EC_DETECT) && SAME(V90M_EC_ESTABLISH, V42EC_ESTABLISH) && SAME(V90M_EC_CONNECTED, V42EC_CONNECTED)
                             && SAME(V90M_EC_ASYNC, V42EC_ASYNC) && SAME(V90M_EC_RELEASING, V42EC_RELEASING) && SAME(V90M_EC_DISCONNECTED, V42EC_DISCONNECTED)
                             && SAME(V90M_EC_R_LOCAL, V42LAPM_R_LOCAL) && SAME(V90M_EC_R_NEGOTIATION, V42LAPM_R_NEGOTIATION)
@@ -128,13 +128,14 @@ struct v90m {
 
 #define ORIGINATING(m) ((m)->cfg.role == V90M_ROLE_ORIGINATE)
 #define V90M_MOD_ALL  (V90M_MOD_V21 | V90M_MOD_V22 | V90M_MOD_V32BIS | V90M_MOD_V34 | V90M_MOD_V90 | V90M_MOD_V92 \
-                       | V90M_MOD_BELL103 | V90M_MOD_BELL212A | V90M_MOD_X2 | V90M_MOD_K56 | V90M_MOD_HST | V90M_MOD_V23 | V90M_MOD_V32TERBO)
+                       | V90M_MOD_BELL103 | V90M_MOD_BELL212A | V90M_MOD_X2 | V90M_MOD_K56 | V90M_MOD_HST | V90M_MOD_V23 | V90M_MOD_V32TERBO \
+                       | V90M_MOD_VFC)
 /* the defaults: all but V.92, Bell (which would change what a caller
- * without V.8 hears from us after 4 s), x2, K56flex, HST, V.23 and V.32terbo */
+ * without V.8 hears from us after 4 s), x2, K56flex, HST, V.23, V.32terbo and V.FC */
 #define V90M_MOD_DEFAULT (V90M_MOD_ALL & ~(V90M_MOD_V92 | V90M_MOD_BELL103 | V90M_MOD_BELL212A | V90M_MOD_X2 | V90M_MOD_K56 \
-                                          | V90M_MOD_HST | V90M_MOD_V23 | V90M_MOD_V32TERBO))
+                                          | V90M_MOD_HST | V90M_MOD_V23 | V90M_MOD_V32TERBO | V90M_MOD_VFC))
 /* what the calling side can do: all but HST (V.90 and V.92 as their
- * analogue modem; x2 and K56flex as their client, 0.8.0) */
+ * analogue modem; x2 and K56flex as their client, 0.8.0; V.FC, 0.9.0) */
 #define V90M_MOD_ORIG (V90M_MOD_ALL & ~V90M_MOD_HST)
 /* options valid in .options only (0.9.0: bits 16 and up being all taken, so one below them that no modulation uses) */
 #define V90M_OPTS_FIELD (V90M_OPT_NO_V8 | V90M_OPT_HST_FWD_FULL | V90M_OPT_HST_FULL_LEVEL | V90M_OPT_DECISION_EVENTS \
@@ -162,7 +163,8 @@ typedef char v90m_check_orig[(SAME(ORIG_MOD_V21, ANS_MOD_V21) && SAME(ORIG_MOD_V
                               && SAME(ORIG_MOD_BELL212A, ANS_MOD_BELL212A) && SAME(ORIG_MODE_BELL212A, ANS_MODE_BELL212A)
                               && SAME(ORIG_MOD_X2, ANS_MOD_X2) && SAME(ORIG_MODE_X2, ANS_MODE_X2)
                               && SAME(ORIG_MODE_K56, ANS_MODE_K56) && SAME(ORIG_MOD_K56, ANS_MOD_K56)
-                              && SAME(ORIG_MOD_V23, ANS_MOD_V23) && SAME(ORIG_V23_OPT_HALF, ANS_V23_OPT_HALF)
+                              && SAME(ORIG_MOD_V23, ANS_MOD_V23) && SAME(ORIG_MOD_VFC, ANS_MOD_VFC)
+                              && SAME(ORIG_V23_OPT_HALF, ANS_V23_OPT_HALF)
                               && SAME(ORIG_V23_OPT_REV, ANS_V23_OPT_REV) && SAME(ORIG_V23_OPT_600, ANS_V23_OPT_600)) ? 1 : -1];
 
 void v90m_cfg_default(v90m_cfg *cfg)
@@ -310,6 +312,7 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
         if (cfg->options & V90M_OPT_ECHO_SEARCH) oc.opts |= ORIG_OPT_ECHO_SEARCH;
         if (cfg->options & V90M_OPT_V32_SLIP_REPAIR) oc.opts |= ORIG_OPT_V32_SLIP;
         if (cfg->options & V90M_OPT_RETRAIN_CLEAN) oc.opts |= ORIG_OPT_RETRAIN_CLEAN;
+        if (cfg->modulations & V90M_MOD_VFC) oc.opts |= ORIG_OPT_VFC;
         oc.getbit = cfg->getbit;
         oc.putbit = cfg->putbit;
         oc.user = cfg->user;
@@ -338,6 +341,7 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
         if (cfg->options & V90M_OPT_V32_SLIP_REPAIR) ac.v8_opts |= ANS_V8_OPT_V32_SLIP;
         if (cfg->options & V90M_OPT_RETRAIN_CLEAN) ac.v8_opts |= ANS_V8_OPT_RETRAIN_CLEAN;
         if (cfg->modulations & V90M_MOD_V32TERBO) ac.v8_opts |= ANS_V8_OPT_V32TERBO;
+        if (cfg->modulations & V90M_MOD_VFC) ac.v8_opts |= ANS_V8_OPT_VFC;
         if (cfg->modulations & V90M_OPT_X2_SERVER_RETRAIN) ac.modes |= ANS_MODE_X2_SERVER_RT;
         if (cfg->modulations & V90M_OPT_X2_ALAW) ac.modes |= ANS_MODE_X2_ALAW;
         if (cfg->modulations & V90M_OPT_V34_NO_3429) ac.modes |= ANS_MODE_V34_NO_3429;
@@ -509,6 +513,8 @@ static void sup_measure(v90m_t *m, int orig, int moving, uint32_t n)
                        sup34_measure(&r, &o->e.v34.dx); policy = 0; break;
         case ORIG_V90: sup_from_v90a(&r, &o->e.v90); r.rungs = RUNGS_V34; policy = 0; break;
         case ORIG_V32: sup_from_v32(&r, &o->e.leg.v32); r.rungs = RUNGS_V34; policy = 0; break;
+        /* V.FC: as answering */
+        case ORIG_VFC: sup_from_vfc(&r, &o->vfc.rx, o->vfc.rx_data_at >= 0); r.rungs = 0; break;
         default: break;
         }
     } else {
@@ -520,6 +526,8 @@ static void sup_measure(v90m_t *m, int orig, int moving, uint32_t n)
         case ANS_X2:  sup_from_v34up(&r, &a->u.x2.up, a->u.x2.sym_rate); r.rungs = SUP_RUNG_RETRAIN | SUP_RUNG_GIVE_UP; break;
         case ANS_K56: sup_from_v34up(&r, &a->u.k56.up, K56D_SYM_RATE); break;
         case ANS_V32: sup_from_v32(&r, &a->u.v32); r.rungs = RUNGS_V34; policy = 0; break;
+        /* V.FC: its SNR only; no rung (no retrain or rate change yet; it ends by itself on a lost carrier) */
+        case ANS_VFC: sup_from_vfc(&r, &a->u.vfc.rx, a->u.vfc.rx_data_at >= 0); r.rungs = 0; break;
         default: break;
         }
     }
@@ -1512,6 +1520,53 @@ int v90m_get_echo(const v90m_t *m, v90m_echo *e, size_t size)
     return (int)sizeof t;
 }
 
+/* V.FC's frames (vfc/vfc_ans.h, vfc/vfc_call.h): the engine's own record,
+ * there while the answerer's union holds it (its phase now, or the last
+ * before the end); calling, from our 800 Hz on */
+static void vfc_of_call(const v90m_t *m, v90m_vfc *f)
+{
+    const orig_t *o = &m->u.o;
+    const vfc_call_t *v = &o->vfc;
+    int i;
+    if (o->phase != ORIG_VFC && m->diag.iphase != ORIG_VFC) return;
+    f->valid = 1;
+    for (i = 0; i < 5; i++) { f->c[i] = vfc_c8_fixed[i]; f->c_copies[i] = v->c_sent[i]; }
+    for (i = 0; i < 7; i++) f->a[i] = v->af[i];
+    f->c_other = v->af_other;
+    if (v->alt_at >= 0) f->onset_ms = (int)(v->alt_at / 8);
+}
+static void vfc_of(const v90m_t *m, v90m_vfc *f)
+{
+    const vfc_ans_t *v = &m->u.a.u.vfc;
+    int i;
+    memset(f, 0, sizeof *f);
+    f->size = sizeof *f;
+    f->idle_bits = f->onset_ms = -1;
+    if (ORIGINATING(m)) { vfc_of_call(m, f); return; }
+    if (m->u.a.phase != ANS_VFC && m->diag.iphase != ANS_VFC) return;
+    f->valid = 1;
+    for (i = 0; i < 5; i++) { f->c[i] = v->cf[i]; f->c_copies[i] = v->cf_n[i]; }
+    f->c_other = v->cf_other;
+    for (i = 0; i < 7; i++) f->a[i] = vfc_a8_fixed[i];
+    if (v->state != VFCA_ANS) {
+        f->idle_bits = v->a8.n_idle;
+        if (v->onset_at >= 0) f->onset_ms = v->onset_at / 8;
+    }
+}
+
+int v90m_get_vfc(const v90m_t *m, v90m_vfc *f, size_t size)
+{
+    v90m_vfc t;
+    size_t n;
+    if (!m || !f || size < sizeof t.size) return V90M_EINVAL;
+    vfc_of(m, &t);
+    n = size < sizeof t ? size : sizeof t;
+    t.size = n;
+    memcpy(f, &t, n);
+    if (size > n) memset((uint8_t *)f + n, 0, size - n);
+    return (int)sizeof t;
+}
+
 int v90m_link_report(v90m_t *m, const v90m_link_counts *c)
 {
     v90m_link_counts t;
@@ -1618,6 +1673,7 @@ int v90m_get_status(const v90m_t *m, v90m_status *s, size_t size)
     t.line = m->line.n;
     sym_rates_of(m, &t.tx_sym_rate, &t.rx_sym_rate);
     echo_of(m, &t.echo);
+    vfc_of(m, &t.vfc);
     n = size < sizeof t ? size : sizeof t;
     t.size = n;
     memcpy(s, &t, n);

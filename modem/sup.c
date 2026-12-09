@@ -342,3 +342,9 @@ void sup_tick(sup_t *s, const sup_meas_t *raw, uint32_t n, unsigned gaps, unsign
         p->ok_n = p->in_n = p->room_ms = 0;
     }
 }
+
+void sup_from_vfc(sup_meas_t *m, const vfc_rx_t *r, int data)
+{
+    if (!data) return;
+    m->snr_db10 = db16(vfc_rx_data_snr_db10(r));
+}

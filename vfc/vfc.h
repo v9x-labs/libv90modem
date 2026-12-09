@@ -1,0 +1,300 @@
+/* v90d/vfc - V.FC (Rockwell V.Fast Class) at 14400 bit/s, 3429 baud.
+ *
+ * Written from our own spec, "V.FC implementation spec for libv90modem"
+ * (modem-research, vfc_impl_spec.md, issue #43; cited as "spec n.n"), and
+ * its test vectors; V.34's shell mapper (V.34 9.4, ../v34) is reused as the
+ * spec says. No other modem implementation was read: clean room, see
+ * README.md.
+ *
+ * Integer only, no allocation, no globals: every object is a caller-owned
+ * struct.
+ *
+ * UNITS
+ *   A data point is a lattice point (x, y), x, y odd in -7..7 (spec 7.4).
+ *   The modulator's symbols are complex Q11: a training symbol j^q is
+ *   2048 * j^q; a data point is (x + j y) * VFC_U * j^rot (spec 7.6). The
+ *   modulator's output is in the units of the spec's pulse (heard int16 on
+ *   our bench), times the gain given at vfc_mod_init (4096 = 1.0: the level
+ *   the Courier accepted in vfc_p9, -17.3 dBm0).
+ *   Bits: first in time first.
+ */
+#ifndef V90D_VFC_H
+#define V90D_VFC_H
+#include <stdint.h>
+#include "../v34/v34.h"
+#include "../modem/qamrx.h"
+#include "../modem/v34train.h"
+
+/* ---- rates (spec 5.1, 7.1) ------------------------------------------ */
+
+#define VFC_FS          8000
+#define VFC_BAUD_NUM    24000       /* symbol rate 24000 / 7 = 3428.571 baud: */
+#define VFC_BAUD_DEN    7           /* symbol k at sample 7 k / 3 */
+#define VFC_FRAME       8           /* symbols per mapping frame */
+#define VFC_M           5           /* rings of the shell mapper at 14400 */
+
+/* ---- level ------------------------------------------------------------ */
+
+/* The spec's answer tone, -10.2 dBm0 (spec 2), as an RMS: what gain 4096
+ * is measured against. A modem sends its answer tone at its configured
+ * level, so V.FC's gain is that level * 4096 / VFC_ANS_RMS: every V.FC
+ * signal sits under the configured level as the Courier's sit under its
+ * answer tone (the ID 11 dB, the 800-baud channel 1.5 dB, the training and
+ * the data 7.1 dB). Why: the Courier sends its own that way, and with the
+ * ID only 4 dB under the tone it missed a V.32bis start-up once
+ * (vfc/README.md, "Level"). The BLERs it counted at the old level were
+ * not the level's: they stayed at the new one, and come from the end of
+ * the call (VFC_CLEAR_MS). */
+#define VFC_ANS_RMS     4873
+/* A cleardown (v90m_cleardown) holds our carrier this long, the host's
+ * bits going on, then ends the call: a Courier holds its own about 0.5 s
+ * after V.42's DISC and UA, and while it hears our line silent its V.FC
+ * receiver counted 4 to 7 BLERs a call (vfc/README.md, "Hanging up") */
+#define VFC_CLEAR_MS    700
+static inline int vfc_gain_of_level(int level_rms)
+{
+    int64_t g = (int64_t)level_rms * 4096 / VFC_ANS_RMS;
+    return (int)(g > 32767 ? 32767 : g < 0 ? 0 : g);
+}
+
+/* ---- scramblers (spec 0) -------------------------------------------- */
+
+/* V.34's polynomials: GPA (answerer, tap 5), GPC (caller, tap 18): V34_GPA,
+ * V34_GPC and v34_scr_t. The data-mode convention is V.34's own,
+ * o[n] = d[n] ^ o[n-a] ^ o[n-23] (v34_scramble / v34_descramble). The
+ * start-up convention (the ID PN, the 800-baud channels, training and
+ * sequence 2) scrambles NOT d: */
+static inline int vfc_scr_startup(v34_scr_t *s, int d) { return v34_scramble(s, !d); }
+static inline int vfc_descr_startup(v34_scr_t *s, int b) { return !v34_descramble(s, b); }
+
+/* ---- constellation, cosets and trellis (spec 7.4, 7.5) --------------- */
+
+typedef struct { int8_t x, y; } vfc_pt_t;
+
+/* the point of ring 0..4 in coset 0..7 (coset = r | s << 1 | p << 2) */
+vfc_pt_t vfc_point(unsigned ring, unsigned coset);
+/* the coset label of any odd lattice point */
+unsigned vfc_coset(int x, int y);
+/* the ring of a point of the 40-point set; -1 for a point outside it */
+int      vfc_ring(int x, int y);
+
+/* The 32-state trellis in observer form: state bit i - 1 is register wi
+ * (i = 1..5). The symbol's Y0 is w1 (bit 0); given the symbol's s and p the
+ * next state is
+ *   w1' = w2 ^ s,  w2' = w3 ^ s ^ p ^ (Y0 & w1'),  w3' = w4 ^ Y0,
+ *   w4' = w5 ^ p,  w5' = Y0,
+ * which is spec 7.5's rule
+ *   Y0[n] = s[n-1] ^ s[n-2] ^ p[n-2] ^ Y0[n-3] ^ p[n-4] ^ Y0[n-5] ^ (Y0[n-1] & Y0[n-2])
+ * (all-zero history = state 0). */
+static inline unsigned vfc_trellis_next(unsigned w, unsigned s, unsigned p)
+{
+    unsigned y0 = w & 1u, w1 = ((w >> 1) ^ s) & 1u;
+    unsigned w2 = ((w >> 2) ^ s ^ p ^ (y0 & w1)) & 1u;
+    unsigned w3 = ((w >> 3) ^ y0) & 1u, w4 = ((w >> 4) ^ p) & 1u;
+    return w1 | w2 << 1 | w3 << 2 | w4 << 3 | y0 << 4;
+}
+
+/* the differential value V of a coset label (spec 7.5):
+ * V = 2 (s ^ (p & Y0)) + p, Y0 = r ^ s; a 90 degree rotation adds 1 */
+static inline unsigned vfc_coset_v(unsigned c)
+{
+    unsigned r = c & 1u, s = (c >> 1) & 1u, p = (c >> 2) & 1u;
+    return 2u * (s ^ (p & (r ^ s))) + p;
+}
+
+/* ---- the shell mapper, M = 5 (spec 7.3) ------------------------------ */
+
+/* V.34's mapper (v34_shell_map, v34_shell_unmap) with the tables of five
+ * rings: only g2, g4, z8 and map.M are set */
+void vfc_shell_init(v34_params_t *p);
+
+/* bits of a mapping frame: K = 17 when f mod 5 is 0 or 4, else 18; and the
+ * shell bits after symbol i's two trellis bits (spec 7.1) */
+static inline unsigned vfc_frame_k(unsigned f5) { return (f5 == 0 || f5 == 4) ? 17u : 18u; }
+static inline unsigned vfc_shell_bits(unsigned i, unsigned k)
+{
+    return i < 2 ? 3u : i < 7 ? 2u : k - 16u;
+}
+
+/* ---- data-mode encoder (spec 7.1 to 7.5) ----------------------------- */
+
+typedef struct {
+    const v34_params_t *shell;
+    v34_getbit_fn get;
+    void     *user;
+    v34_scr_t scr;
+    uint8_t   v;            /* the differential value V of the last symbol */
+    uint8_t   w;            /* trellis state (vfc_trellis_next) */
+    uint8_t   f5;           /* the next mapping frame's number mod 5 */
+    uint8_t   pos;          /* next symbol of pt[]; VFC_FRAME: none buffered */
+    vfc_pt_t  pt[VFC_FRAME];
+} vfc_enc_t;
+
+/* poly: the transmitter's scrambler (V34_GPA answering). Everything starts
+ * at zero: frame 0 (K = 17), V = 0, the trellis and the scrambler (spec
+ * 7.2: any start state). shell (vfc_shell_init) must outlive enc. */
+void     vfc_enc_init(vfc_enc_t *e, const v34_params_t *shell, int poly, v34_getbit_fn get, void *user);
+/* the next data point; get() is called for a mapping frame's 33 or 34 bits
+ * at its first symbol */
+vfc_pt_t vfc_enc_symbol(vfc_enc_t *e);
+
+/* ---- the 3429-baud modulator (spec 5.1, 7.6) ------------------------- */
+
+/* a data point's lattice unit, 0.210 exp(j 26.5 deg), Q11 */
+#define VFC_U_RE 385
+#define VFC_U_IM 192
+#define VFC_ONE  2048       /* a training symbol's magnitude, Q11 */
+#define VFC_MOD_HIST 32     /* symbols kept (>= VFC_PB_TAPS, a power of 2) */
+#define VFC_MOD_LEAD 20     /* samples from the first output to symbol 0's centre */
+
+typedef struct {
+    int16_t  a[VFC_MOD_HIST][2];    /* symbols, Q11, by index & (VFC_MOD_HIST - 1) */
+    uint32_t nsym;          /* symbols pushed */
+    uint32_t khi;           /* the newest symbol the next sample uses: floor(3 n / 7) */
+    uint8_t  ph;            /* the next sample's n mod 49 */
+    uint8_t  r7;            /* ... and 3 n mod 7 */
+    int16_t  gain;          /* Q12 */
+} vfc_mod_t;
+
+/* the modulator from sample 0, symbol 0's centre at sample VFC_MOD_LEAD;
+ * gain Q12 (4096: the spec's level) */
+void    vfc_mod_init(vfc_mod_t *m, int gain_q12);
+/* 1: the next sample needs a symbol not yet pushed. A symbol not pushed
+ * when its sample comes is zero (a segment's end rings out). */
+static inline int vfc_mod_want(const vfc_mod_t *m) { return m->khi >= m->nsym; }
+void    vfc_mod_push(vfc_mod_t *m, int re_q11, int im_q11);
+void    vfc_mod_push_q(vfc_mod_t *m, unsigned q);            /* j^q */
+void    vfc_mod_push_pt(vfc_mod_t *m, vfc_pt_t p, unsigned rot);  /* (x + j y) VFC_U j^rot */
+int16_t vfc_mod_out(vfc_mod_t *m);
+
+/* ---- the 3429-baud start-up's symbols (spec 5.2, 6.2, 6.3) ----------- */
+
+#define VFC_S1_LEN   420        /* S of training 1 */
+#define VFC_S2_LEN   256        /* S of sequence 2 */
+#define VFC_SBAR_LEN 17
+#define VFC_TWO_LEN  256        /* the 2-point segment */
+#define VFC_ABS_LEN  1023       /* the absolute segment */
+#define VFC_T1_ONES  13824      /* training 1's differential ones (6912 symbols) */
+#define VFC_T1_ZEROS_MAX 6588   /* ... and the most zeros after them (the Courier then gives up) */
+
+/* q of the start-up's next symbol (j^q); d: the differential segment's two
+ * data bits, the first in bit 0 (ignored before it). Each segment's rule
+ * and seeds per spec 5.2; poly V34_GPA (answerer) or V34_GPC (caller) */
+enum { VFC_TS_S, VFC_TS_SBAR, VFC_TS_TWO, VFC_TS_ABS, VFC_TS_DIFF };
+typedef struct {
+    v34_scr_t scr;
+    uint16_t  n_s, k;           /* S's length; symbols into the segment (saturates) */
+    uint8_t   seg, poly, q;     /* VFC_TS_*; the last symbol's q */
+} vfc_trn_t;
+void     vfc_trn_init(vfc_trn_t *t, int poly, unsigned n_s);
+unsigned vfc_trn_next(vfc_trn_t *t, unsigned d);
+/* the symbols before the differential segment */
+static inline unsigned vfc_trn_pre(unsigned n_s) { return n_s + VFC_SBAR_LEN + VFC_TWO_LEN + VFC_ABS_LEN; }
+
+/* Sequence 2's differential data (spec 6.2): ones1 ones, the message, ones2
+ * ones, 01010101, R r_reps times, E e_reps times. R and E as 16 bits, B0
+ * (sent first) in bit 0. */
+#define VFC_MSG_BLOCKS 6
+#define VFC_MSG_BITS   240
+#define VFC_RATE_14400 0x88C5u  /* `1010001100010001` */
+#define VFC_RATE_ALL   0xFFC5u  /* `1010001111111111` */
+#define VFC_E_14400    0x004Au  /* `0101001000000000` */
+typedef struct { uint16_t ones1, ones2, r, e; uint8_t r_reps, e_reps; } vfc_seq2_t;
+unsigned vfc_msg_bit(unsigned i);                       /* the message's bit i (1 past it) */
+int      vfc_seq2_bit(const vfc_seq2_t *c, uint32_t i); /* bit i; -1 past the end */
+uint32_t vfc_seq2_len(const vfc_seq2_t *c);
+/* 1: r is an R (sync, frame and zero bits right, a rate offered) */
+int      vfc_rate_ok(unsigned r);
+/* the bit/s an E names; 0: not an E, or not exactly one rate */
+int      vfc_rate_e_bps(unsigned e);
+
+/* The differential segment received: q in, the two descrambled data bits
+ * out (the first in bit 0). The descrambler runs on the line's own bits, so
+ * any start: its first 23 bits are not yet right. q_prev: the symbol before
+ * the first one put (the last absolute symbol). w: the bits, newest in
+ * bit 0 */
+typedef struct { v34_scr_t scr; uint32_t w, n; uint8_t q; } vfc_tdem_t;
+void     vfc_tdem_init(vfc_tdem_t *d, int poly, unsigned q_prev);
+unsigned vfc_tdem_put(vfc_tdem_t *d, unsigned q);
+
+/* ---- the receiver (spec 7.7) ----------------------------------------- */
+
+/* Per sample: vfc_rx_sdet (before the start-up's S-bar) and vfc_rx_tick;
+ * on a symbol (vfc_rx_tick returned 1; its number q.nsym - 1) one of
+ * vfc_rx_known, vfc_rx_dec4, vfc_rx_data (or qamrx_update with no flags,
+ * to keep the grid running) before the next sample.
+ *
+ * The receiver's frame: a training symbol j^q is received as
+ * (1 + j) QRX_REF j^q (modem/qamrx's 4-point grid). Data mode decodes the
+ * 40 points (spec 7.4) at 26.5 degrees in that frame (7.6), through a
+ * Viterbi decoder on the 32-state trellis (VFC_VIT_DEPTH symbols of
+ * delay), the differential decoder (7.5), the inverse shell mapper and the
+ * data-mode descrambler of the far transmitter (7.2). */
+/* The lock check runs the trellis on the hard decisions, its Y0 register
+ * taken from each received point: the state is the received sequence's once
+ * every register is known, five symbols and as many more as the AND term
+ * (spec 7.5) keeps w2 open, a few in practice */
+#define VFC_LOCK_SYMS 16
+#ifndef VFC_VIT_DEPTH
+#define VFC_VIT_DEPTH 24        /* symbols of decision delay */
+#endif
+
+typedef struct {
+    qamrx_t   q;
+    sdet_t    sd;
+    const v34_params_t *shell;
+    v34_putbit_fn put;
+    void     *user;
+    v34_scr_t scr;              /* the data descrambler (the far transmitter's polynomial) */
+    uint8_t   nxt[32][4];       /* vfc_trellis_next(state, s, p), [state][s | p << 1] */
+    uint32_t  pm[32];           /* path metrics */
+    uint8_t   vprev[VFC_VIT_DEPTH][32];     /* survivors: the state before ... */
+    uint8_t   vlab[VFC_VIT_DEPTH][32];      /* ... and the point taken, ring << 3 | coset */
+    uint8_t   head;             /* the next step's slot */
+    uint8_t   nin;              /* steps held, up to VFC_VIT_DEPTH */
+    uint8_t   v, have_v;        /* the last decided point's V */
+    uint8_t   f5, pos;          /* the mapping frame (mod 5) and its next symbol */
+    uint8_t   ring[VFC_FRAME], lohi[VFC_FRAME];
+    uint8_t   wh, wn;           /* the trellis state of the hard decisions (the lock check),
+                                   and its symbols up to VFC_LOCK_SYMS */
+    uint8_t   sync_at;
+    int32_t   err_avg;          /* the winning path's metric a symbol, smoothed (256: 1 unit^2) */
+    int32_t   sig_avg;          /* the points' power, smoothed, the same units */
+    uint32_t  viol;             /* hard decisions against the trellis rule (spec 7.5: 0 in lock),
+                                   from symbol VFC_LOCK_SYMS of data mode */
+    uint32_t  frames;           /* mapping frames decoded */
+    uint32_t  shell_bad;        /* ... whose rings are not a codeword of their K */
+    uint32_t  bits;             /* bits delivered */
+    uint8_t   mute;             /* bits still to deliver as ones: the first symbol's two
+                                   (no V before it) and the 23 the descrambler needs */
+} vfc_rx_t;
+
+/* far_poly: the far transmitter's scrambler (V34_GPC: the caller); put
+ * gets the data bits. shell (vfc_shell_init) must outlive r */
+void     vfc_rx_init(vfc_rx_t *r, const v34_params_t *shell, int far_poly, v34_putbit_fn put, void *user);
+/* the S -> S-bar detector (V.34's): 1 once a boundary */
+static inline int vfc_rx_sdet(vfc_rx_t *r, int16_t x) { return sdet_tick(&r->sd, x); }
+/* on the detector's event: symbol 0 of the receiver is the one whose
+ * centre is sym_q1 / 2 symbols after the boundary (2 * 17 + 1: the first
+ * symbol after V.FC's S-bar); the AGC from the power heard so far */
+void     vfc_rx_sync(vfc_rx_t *r, int sym_q1);
+static inline int vfc_rx_tick(vfc_rx_t *r, int16_t x) { return qamrx_tick(&r->q, x); }
+/* a known symbol j^q: the loops updated with flags (QRX_*) */
+void     vfc_rx_known(vfc_rx_t *r, unsigned q, int flags, int mu_shift);
+/* a 4-point decision; returns its q */
+unsigned vfc_rx_dec4(vfc_rx_t *r, int flags, int mu_shift);
+/* data mode from the next symbol: mapping frame 0 (K = 17) */
+void     vfc_rx_data_begin(vfc_rx_t *r);
+/* a symbol of data mode: the tentative decision for the loops (flags,
+ * QRX_DENSE added), the Viterbi decoder for the bits */
+void     vfc_rx_data(vfc_rx_t *r, int flags, int mu_shift);
+/* the decoder alone: one point in Q8 lattice units (x * 256, y * 256) */
+void     vfc_rx_put_point(vfc_rx_t *r, int32_t X, int32_t Y);
+/* the decisions still held, along the best path (the end of a test) */
+void     vfc_rx_flush(vfc_rx_t *r);
+/* the equaliser's error against its decisions, dB x 10 (training) */
+int      vfc_rx_snr_db10(const vfc_rx_t *r);
+/* data mode: the points' power over the decoded path's error, dB x 10 */
+int      vfc_rx_data_snr_db10(const vfc_rx_t *r);
+
+#endif

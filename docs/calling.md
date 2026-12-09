@@ -67,6 +67,7 @@ when answering. At least one is required (0 gives `V90M_EINVAL`).
 | `V90M_MOD_BELL212A` | V.22 at 1200 bit/s on the Bell answer tone | | | |
 | `V90M_MOD_X2` | with `V90M_MOD_V34` (0.8.0): x2's client, PCM downstream 32000 to 56000, V.34 upstream 28800 (31200 with `V90M_OPT_X2_UP31200`) | either end (two a call) | ours, 2 s into data | |
 | `V90M_MOD_K56` | with `V90M_MOD_V34` (0.8.0): K56flex's client, V.8bis as the responding station, PCM downstream 32000 to 56000 (60000 with `V90M_OPT_K56_58_60`), V.34 upstream | | | |
+| `V90M_MOD_VFC` | (0.9.0, experimental) V.FC at 14400 bit/s both ways, on an answer tone with V.FC's ID; see "V.FC" below | | | |
 
 (From the header and the top-level README's standards table.)
 
@@ -220,6 +221,42 @@ first two characters in one carrier). Mode 1 (600 bit/s) is chosen by `max_up_bp
 mode 1 against one in mode 2 connects and gets wrong characters. The
 answerer has to be set the same
 way: V.23 cannot agree any of it. Details: [api.md](api.md), "V.23".
+
+## V.FC
+
+Not in the defaults, experimental (issue #43). The engine is
+`vfc/vfc_call` ([vfc/README.md](../vfc/README.md), "The caller"). It
+listens from the first sample, beside V.8. Once it has the onset of a
+2100 Hz answer tone, the rest of the caller waits, silent, until it
+decides 11,540 samples (1.4425 s) after the onset:
+
+- V.FC's ID under the tone (a PN at 2000 Hz, "ROCK" at 1.40 s): our 800
+  Hz starts on exactly that sample (spec 10 row 2; v90d's c12 calls,
+  which a Courier answered 5 of 5, sent it there), then the 800-baud
+  start-up with our frames C0-C4, the trainings, sequence 2 and data at
+  14400 both ways. The answerer's six message records must be zero (what
+  a Courier sends): otherwise the call ends, `VFCC_ERR_RECORDS`.
+- Our V.FC signals go under `tx_level` as the answerer's under its
+  answer tone (`vfc/README.md`, "Level"): the 800 Hz 1 dB, the
+  training and the data 7.1 dB.
+- No ID: the call goes on as without the flag from where it stopped:
+  V.8's CM (or Annex A's AA, or Bell) 1.44 s later than without it.
+  With V.FC alone, `V90M_END_NO_COMMON`.
+
+A failed start-up ends `V90M_END_FAILED` with a `VFCC_ERR_*` cause; the
+answerer's carrier gone 1 s in data mode, `V90M_END_LOST`. No retrain,
+rate change or cleardown. `v90m_get_vfc` logs the frames both ways
+([api.md](api.md), "V.FC's frames").
+
+Tried against this library's own answerer (`test/api/test_vfc_api`,
+`vfc/test/test_call`: V.8's ANSam and the plain tone) and replayed on the
+heard side of five recorded calls of v90d calling a Courier (`make -C vfc
+replay`), where what we send matches what v90d sent to 36-40 dB. No live
+call yet. Under ANSam the ID's bits are wrong for some 25 bits (16 ms)
+after each reversal; a third reversal later than about 1.36 s after the
+onset (V.25 allows 450 +- 25 ms between them; ours are 450) would cost the
+ID, and the call would go on as V.8. The Courier's tone in c12 had no
+AM (its 15 Hz line 0.5 % of the envelope).
 
 ## What the program sees
 

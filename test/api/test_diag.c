@@ -66,7 +66,7 @@ static void test_names(void)
     CHECK(strcmp(v90m_phase_name((v90m_phase)8), "?") == 0);
     CHECK(strcmp(v90m_phase_name((v90m_phase)-1), "?") == 0);
     for (k = 0; k < (int)(sizeof cn / sizeof cn[0]); k++) CHECK(strcmp(v90m_conn_name((v90m_conn)k), cn[k]) == 0);
-    CHECK(strcmp(v90m_conn_name((v90m_conn)14), "?") == 0);
+    CHECK(strcmp(v90m_conn_name((v90m_conn)(V90M_CONN_V23 + 2)), "?") == 0);    /* V.FC's, + 1: test_vfc_api */
     CHECK(strcmp(v90m_conn_name((v90m_conn)-1), "?") == 0);
 }
 

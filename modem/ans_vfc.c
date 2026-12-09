@@ -1,0 +1,68 @@
+/* ans_vfc: ANS_VFC, V.FC (Rockwell V.Fast Class) at 14400 bit/s (issue #43):
+ * the engine of vfc/vfc_ans, from the caller's 800 Hz heard under our
+ * answer tone (answer.c tick_v8, ANS_V8_OPT_VFC) to data mode. Connected
+ * once both directions are in data mode; any failure of the start-up ends
+ * the call (ANS_END_FAILED), a lost connection ANS_END_LOST. No retrain
+ * and no rate change: the spec has none yet (vfc_impl_spec.md 12). */
+#include "ans_scheme.h"
+
+/* the engine's gain: our answer tone is at the configured level, and the
+ * ID under it and everything after it sit under the tone as the spec's
+ * (vfc/vfc.h VFC_ANS_RMS) */
+#define MS8_VFC(ms) ((int32_t)(ms) * 8)
+
+int ans_vfc_gain(const answer_t *a) { return vfc_gain_of_level(a->cfg.level); }
+
+void ans_start_vfc(answer_t *a)
+{
+    vfc_ans_t *v = &a->u.vfc;
+    /* the watch's and the ID's state carry over: the engine goes on timing
+     * the tone, and the ID under it goes on */
+    vfc_tone_t keep = v->t800;
+    vfc_id_t id = v->id;
+    vfc_ans_init(v, ans_vfc_gain(a), a->cfg.getbit, a->cfg.putbit, a->cfg.user);
+    v->t800 = keep;
+    v->id = id;
+    vfc_ans_start(v, &a->v8.ansam);
+    ans_enter(a, ANS_VFC); a->t = 0;
+}
+
+static int16_t tick(answer_t *a, int16_t rx)
+{
+    vfc_ans_t *v = &a->u.vfc;
+    int16_t tx = vfc_ans_tick(v, rx);
+    /* our cleardown: VFC_CLEAR_MS more of our carrier, then the end */
+    if (v->clr && (a->t >= MS8_VFC(VFC_CLEAR_MS) || v->state == VFCA_FAILED)) { ans_fail(a, ANS_END_CLEARDOWN_OURS); return 0; }
+    if (v->state == VFCA_FAILED) { ans_fail(a, ans_lost_or(a, ANS_END_FAILED)); return 0; }
+    if (!a->connected && vfc_ans_data(v)) {
+        a->connected = 1; a->modulation = ANS_MOD_VFC; a->bitrate = 14400;
+    }
+    return tx;
+}
+
+/* in data mode: our carrier held VFC_CLEAR_MS, the host's bits going on
+ * (V.42's UA reaches the far modem, and its receiver hears our line until
+ * it drops its own), then ANS_END_CLEARDOWN_OURS; before it, -1 */
+static int cleardown(answer_t *a)
+{
+    vfc_ans_t *v = &a->u.vfc;
+    if (a->phase != ANS_VFC || !a->connected) return -1;
+    if (!v->clr) { v->clr = 1; a->t = 0; }
+    return 0;
+}
+
+/* the receiver's error: data mode's from the decoded path, the training's
+ * from the equaliser before */
+static int snr_den(const answer_t *a, int64_t *num, int64_t *den)
+{
+    const vfc_ans_t *v = &a->u.vfc;
+    if (!v->synced) return -1;
+    if (v->rx_data_at >= 0) {
+        *num = v->rx.sig_avg > 0 ? v->rx.sig_avg : 1; *den = v->rx.err_avg > 0 ? v->rx.err_avg : 1;
+    } else {
+        *num = 65536; *den = v->rx.q.mse > 0 ? v->rx.q.mse : 1;
+    }
+    return 0;
+}
+
+const ans_scheme_t ans_vfc = { tick, cleardown, NULL, NULL, snr_den, NULL, NULL, 0 };

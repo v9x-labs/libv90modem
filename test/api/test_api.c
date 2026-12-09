@@ -368,7 +368,8 @@ static void test_errors(void)
          * NEG_EVENTS, 0x400000 to 0x10000000 0.8.0's x2 and K56flex options
          * (0x10000000 V90M_OPT_K56_58_60), 0x20000000 and 0x40000000 V.23's,
          * 0x80000000 V90M_OPT_V34_NO_3429 (0.8.0 F19): every bit from 16 up is
-         * an option; 0x2000 to 0x8000, above the modulations, are nothing */
+         * an option; 0x2000 and 0x8000, above the modulations, are nothing
+         * (0x4000 is V90M_MOD_VFC since issue #43: test_vfc_api) */
         CHECK_EQ_I(V90M_OPT_HST_XID, 0x80000);
         CHECK_EQ_I(V90M_OPT_V34_NO_3429, 0x80000000u);
         bad = c; bad.modulations |= 0x2000u; CHECK(v90m_create(&bad, &err) == NULL); CHECK_EQ_I(err, V90M_EINVAL);

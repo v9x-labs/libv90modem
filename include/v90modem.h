@@ -28,7 +28,7 @@
  * v90m_renegotiate, v90m_cleardown, v90m_get_state, v90m_get_stats, v90m_get_diag,
  * v90m_get_v34_cap, v90m_get_restarts, v90m_get_k56, v90m_get_qc,
  * v90m_get_data_end, v90m_get_negotiation, v90m_get_x2, v90m_get_status, v90m_get_phase2, v90m_get_mp_snr,
- * v90m_get_echo, v90m_get_decision, v90m_link_report (and anything on another object: every v90m_ec_* and
+ * v90m_get_echo, v90m_get_vfc, v90m_get_decision, v90m_link_report (and anything on another object: every v90m_ec_* and
  * v90m_async_* function).
  * v90m_reset returns V90M_ESTATE and changes nothing. v90m_destroy takes effect at the end of
  * the sample under way: no event after it, the rest of the block is
@@ -43,7 +43,7 @@
  * NULL: every function checks the object it is given (and the struct that
  * v90m_get_state, v90m_get_stats, v90m_get_diag, v90m_get_v34_cap,
  * v90m_get_restarts, v90m_get_k56, v90m_get_qc, v90m_get_data_end,
- * v90m_get_negotiation, v90m_get_x2, v90m_get_status, v90m_get_phase2, v90m_get_echo and v90m_ec_get_status fill): with NULL a function returning int returns V90M_EINVAL, one
+ * v90m_get_negotiation, v90m_get_x2, v90m_get_status, v90m_get_phase2, v90m_get_echo, v90m_get_vfc and v90m_ec_get_status fill): with NULL a function returning int returns V90M_EINVAL, one
  * returning size_t or unsigned long 0, a void one does nothing; the three that
  * read as yes or no give the answer that ends a wait on them: v90m_ec_tx_idle
  * 1 (nothing is owed), v90m_ec_tx_busy and v90m_ec_get_break 0. A NULL buffer with a length above 0 is refused the same way:
@@ -250,6 +250,32 @@ typedef enum {
  * v90m_negotiation, not a modulation flag; the two words are never
  * mixed.) */
 #define V90M_MOD_V32TERBO 0x1000u
+/* EXPERIMENTAL, either role (calling since 0.9.0's caller, below), not in
+ * the defaults: V.FC, Rockwell's V.Fast Class, at 14400 bit/s (issue #43),
+ * from our own measurements of a USR Courier (vfc/README.md). Answering: a caller's
+ * 800 Hz heard under our answer tone, before any CM, starts it; any other
+ * call goes as without the flag. With it our answer tone carries V.FC's
+ * PN and "ROCK" ID from its first sample (what makes a V.FC caller send
+ * its 800 Hz), 11 dB under the tone. Either role, every V.FC signal sits
+ * under tx_level as a Courier's under its answer tone (the 800-baud
+ * channels 1 to 1.5 dB, the trainings and the data 7.1 dB: vfc/vfc.h
+ * VFC_ANS_RMS). Every part is built from the
+ * spec's rules, each part's rule verified live against a Courier (the
+ * 800-baud start-up in vfc_p10, 14400 data both ways in vfc_p9); this
+ * library's own answerer has not yet called a real modem (bench pending).
+ * The caller's frames are decoded and logged in v90m_vfc.
+ * Calling: an answer tone with V.FC's ID under it (heard by 1.44 s after
+ * its onset) takes the call to V.FC, our 800 Hz exactly 11,540 samples
+ * after the tone's onset; nothing else is sent from the onset until then
+ * (CI, CM, AA and V.8bis wait: with any other answerer the call goes on
+ * as without the flag, 1.44 s later). With V.FC alone and no ID,
+ * V90M_END_NO_COMMON. Tried against this library's answerer and replayed
+ * on recordings of v90d calling a Courier; no live call yet.
+ * In data mode v90m_state.modulation is V90M_CONN_VFC, tx_bps and rx_bps
+ * 14400. (0x4000 is also V90M_OPT_HST_FWD_FULL, by chance: an option of
+ * .options, not of .modulations; the two words are never mixed. 0x2000
+ * stays invalid in .modulations: V90M_OPT_DECISION_EVENTS's.) */
+#define V90M_MOD_VFC      0x4000u
 /* Bits 0-15 of .modulations are modulations (V90M_MOD_*); bits 16 and up
  * are options (V90M_OPT_*), never modulations. Since 0.8.0 the options
  * have a field of their own, v90m_cfg.options, where they are meant to go
@@ -535,8 +561,9 @@ typedef enum {
     V90M_CONN_K56FLEX,          /* (appended) K56flex: PCM downstream, V.34 upstream */
     V90M_CONN_HST,              /* (appended) HST: tx_bps the channel we send on, rx_bps the
                                    one we receive (they swap at a channel reversal) */
-    V90M_CONN_V23               /* (appended) V.23: by default tx_bps 1200 answering, rx_bps 1200
+    V90M_CONN_V23,              /* (appended) V.23: by default tx_bps 1200 answering, rx_bps 1200
                                    calling, 75 bit/s the other way (the modulation flag above) */
+    V90M_CONN_VFC               /* (appended) V.FC (V90M_MOD_VFC): 14400 bit/s both ways */
 } v90m_conn;
 
 typedef int  (*v90m_getbit_fn)(void *user);             /* next bit to send, 0 or 1 */
@@ -715,7 +742,11 @@ int      v90m_renegotiate(v90m_t *m);
  * has released its endpoint and waited for v90m_ec_tx_busy 0 first): the
  * host's bits 30 ms more holding the fast channel, 200 ms holding the back
  * one, so that MNP's LD reaches the far modem, then both carriers stop and
- * the call ends; V90M_OK. x2 and K56flex (answering,
+ * the call ends; V90M_OK. V.FC (either role, in data mode): our carrier
+ * held 700 ms more with the host's bits (V.42's UA gets out, and a
+ * Courier, which holds its own about 0.5 s, does not hear our line go
+ * silent: it counted that as BLERs), then V90M_EV_ENDED with
+ * V90M_END_CLEARDOWN_OURS; V90M_OK. x2 and K56flex (answering,
  * in data mode or a rate change): V90M_OK, and the call ends at once with
  * nothing sent. */
 int      v90m_cleardown(v90m_t *m);
@@ -921,7 +952,7 @@ const char *v90m_err_name(int code);
  * not change within 0.7.x. Phases: "none", "tone", "v8", "phase2",
  * "phase3", "phase4", "train", "data". Modulations: "none", "V.21",
  * "V.22", "V.22bis", "V.90", "V.34", "V.32bis", "V.92", "Bell 103",
- * "Bell 212A", "x2", "K56flex", "HST". */
+ * "Bell 212A", "x2", "K56flex", "HST", "V.23", "V.FC". */
 const char *v90m_phase_name(v90m_phase p);
 const char *v90m_conn_name(v90m_conn c);
 
@@ -1555,6 +1586,38 @@ typedef struct {
 } v90m_echo;
 int      v90m_get_echo(const v90m_t *m, v90m_echo *e, size_t size);
 
+/* V.FC's 800-baud exchange (0.9.0, with V90M_MOD_VFC; issue #43).
+ * Answering: the caller's 40-bit frames C0-C4 as our receiver decoded them from its
+ * 1025 Hz channel, and our frames A0-A6 (vfc/README.md, "The frames").
+ * Calling: c the frames C0-C4 we send (fixed) and c_copies how many of
+ * each so far, a the answerer's A0-A6 as last decoded (0 none), c_other
+ * its frames with another step code, idle_bits -1, onset_ms its
+ * alternation heard, ms after our 800 Hz began.
+ * Ours are the spec's fixed bits, whatever the caller's say (the frames
+ * a Courier sent when it connected); the caller's are only logged. For
+ * the host's call log: a caller set up otherwise (a Courier's S54, its
+ * 3429 off) may send other frames, and the log shows which. A frame is its bits 15-39: bit i of the number is frame bit
+ * 15 + i, so printing bits 0 to 24 in that order gives the bits as sent;
+ * bits 15-17 are the step code (C0 000, C1 101, C2 010, C3 110, C4 111).
+ * Settled as the start-up goes, kept after the end until v90m_reset; all
+ * 0 (and idle_bits, onset_ms -1) in any other call and before the
+ * caller's 800 Hz. Cheap; fine to read after every sample. Versioned by
+ * size as v90m_get_echo is; v90m_status.vfc is the same, whole. */
+typedef struct {
+    size_t   size;              /* octets filled (set by v90m_get_vfc) */
+    int      valid;             /* 1 once the caller's 800 Hz was heard: V.FC's start-up runs */
+    uint32_t c[5];              /* C0-C4 as last decoded; 0 none */
+    int      c_copies[5];       /* copies of that value heard in a row (255 at most); 0 none */
+    int      c_other;           /* frames heard with another step code (255 at most) */
+    uint32_t a[7];              /* A0-A6 as we send them (fixed) */
+    int      idle_bits;         /* our idle before A0 (the spec's n_idle, set by the onset);
+                                   -1 not yet fixed */
+    int      onset_ms;          /* the caller's 1025 Hz onset, ms after our start-up after the
+                                   answer tone began; -1 none heard */
+    int      reserved0;         /* always 0, as v90m_echo's */
+} v90m_vfc;
+int      v90m_get_vfc(const v90m_t *m, v90m_vfc *f, size_t size);
+
 /* Every status above in one call (0.8.0, API-I1; owner D-F3). The members
  * are the structs the separate getters fill, field for field the same
  * values at the same moment; those getters stay (thin parts of this one:
@@ -1606,6 +1669,7 @@ typedef struct {
     int              tx_sym_rate;
     int              rx_sym_rate;
     v90m_echo        echo;          /* (0.9.0) v90m_get_echo */
+    v90m_vfc         vfc;           /* (0.9.0) v90m_get_vfc */
 } v90m_status;
 int      v90m_get_status(const v90m_t *m, v90m_status *s, size_t size);
 

@@ -1,0 +1,212 @@
+/* sim/vfccall: a V.FC caller for the tests (sim/vfccall.h) */
+#include <math.h>
+#include <string.h>
+#include "vfccall.h"
+#include "../modem/sintab.h"
+
+#define FS        8000
+#define TWO_PI    6.283185307179586
+#define ONSET_TO_800 11540      /* our 800 Hz at the answer tone's onset + 1.4425 s (spec 10 row 2) */
+#define C_800_LEN 2416          /* 302 ms */
+#define C_CH_GAP  4600          /* then the 1025 Hz channel: the answerer's alternation goes out
+                                   116 + 423 ms after the 800 Hz ends, ours 40 ms after it */
+#define CH_ALT    85            /* alternation symbols */
+#define CH_ONES   203           /* where a real caller sends its message */
+#define C1_AFTER_A0 520         /* C1 at the first frame boundary 65 ms after A0 is heard (its
+                                   first copy's end): some 90 ms after A0 began (spec 4.3) */
+static const uint32_t c_default[5] = {    /* spec 10 row 5, bit i = frame bit 15 + i */
+    0x1C13EF0u, 0x1E25E55u, 0x1417E12u, 0x1C00E03u, 0x1207EF7u
+};
+static const uint8_t step_of[4] = { 3, 0, 2, 1 };       /* spec 3.4: first | second << 1 -> step */
+#define RX_PRE    (VFC_S1_LEN + VFC_SBAR_LEN)
+#define RX_SWITCH (8628 - RX_PRE)
+
+void vfccall_init(vfccall_t *c, v34_getbit_fn get, v34_putbit_fn put, void *user)
+{
+    memset(c, 0, sizeof *c);
+    c->n0 = -1;
+    memcpy(c->c_cf, c_default, sizeof c->c_cf);
+    c->ch_n = -30; c->ch_k = 0;
+    v34_scr_init(&c->ch_scr, V34_GPC);
+    c->ch_scr.sr = 0x555555u;       /* the alternation's channel bits, 0 1 a symbol */
+    c->a0_heard = -1;
+    vfc_f8rx_init(&c->f8, 2400, V34_GPA);
+    vfc_shell_init(&c->sh);
+    c->s2.ones1 = 34; c->s2.ones2 = 404; c->s2.r = VFC_RATE_14400; c->s2.e = VFC_E_14400; c->s2.r_reps = 8; c->s2.e_reps = 4;
+    c->our2.ones1 = 506; c->our2.ones2 = 36; c->our2.r = VFC_RATE_14400; c->our2.e = VFC_E_14400; c->our2.r_reps = 36; c->our2.e_reps = 4;
+    vfc_rx_init(&c->rx, &c->sh, V34_GPA, put, user);
+    c->get = get; c->user = user;
+}
+
+/* the answerer's sequence 2: the two bits of its symbol k (ones before the differential segment) */
+static unsigned seq2_d(const vfc_seq2_t *s, int k)
+{
+    int pre = (int)vfc_trn_pre(VFC_S2_LEN);
+    if (k < pre) return 3;
+    return (unsigned)vfc_seq2_bit(s, (uint32_t)(2 * (k - pre))) | (unsigned)vfc_seq2_bit(s, (uint32_t)(2 * (k - pre) + 1)) << 1;
+}
+
+static void receive(vfccall_t *c, int16_t x)
+{
+    int32_t k;
+    /* our frames on 2400 Hz, from our start-up on */
+    if (c->n0 >= 0 && c->n >= c->n0 && vfc_f8rx_tick(&c->f8, x)) {
+        uint32_t f = c->f8.frame;
+        if (c->n_heard < VFCCALL_HEARD) c->heard[c->n_heard++] = f;
+        if (vfc_f8_step(f) == 0 && c->a0_heard < 0) c->a0_heard = c->n;
+        if (f == c->c_cf[4]) c->a6_heard++;
+    }
+    /* our training's S: not before our frames (the start-up's probe is no S) */
+    if (c->rx_stage == 0 && c->a0_heard < 0) return;
+    if (c->rx_stage == 0 || c->rx_stage == 2) {
+        if (c->rx_stage == 2) {
+            /* our sequence 2's S after our silence: cut its zeros */
+            c->e_acc += (int32_t)x * x;
+            if (++c->e_n == 40) {
+                if (c->stage == 2 && c->e_acc > 78000LL * 40) {
+                    c->stage = 3; vfc_mod_init(&c->mod, 4096); vfc_trn_init(&c->trn, V34_GPC, VFC_S2_LEN); c->sym = 0;
+                }
+                c->e_acc = 0; c->e_n = 0;
+            }
+            if (c->stage < 3) return;
+        }
+        if (vfc_rx_sdet(&c->rx, x)) {
+            int i;
+            vfc_rx_sync(&c->rx, 2 * VFC_SBAR_LEN + 1);
+            if (c->rx_stage == 0) { vfc_trn_init(&c->known, V34_GPA, VFC_S1_LEN); for (i = 0; i < RX_PRE; i++) vfc_trn_next(&c->known, 3); }
+            else { vfc_trn_init(&c->known, V34_GPA, VFC_S2_LEN); for (i = 0; i < VFC_S2_LEN + VFC_SBAR_LEN; i++) vfc_trn_next(&c->known, 3); }
+            c->rx_stage++;
+        }
+        (void)vfc_rx_tick(&c->rx, x);
+        return;
+    }
+    if (!vfc_rx_tick(&c->rx, x)) return;
+    k = c->rx.q.nsym - 1;
+    if (c->rx_stage == 1) {
+        unsigned q = vfc_trn_next(&c->known, (unsigned)(k + RX_PRE) < 8628u ? 3u : 0u);
+        vfc_rx_known(&c->rx, q, QRX_EQ | QRX_CARRIER | (k > 300 ? QRX_TIMING : 0), k < 600 ? 10 : 11);
+        /* its training 1: 25 ms after our switch reaches it (spec 5.3) */
+        if (k == RX_SWITCH + 74) { c->stage = 1; vfc_mod_init(&c->mod, 4096); vfc_trn_init(&c->trn, V34_GPC, VFC_S1_LEN); c->sym = 0; }
+        if (k == RX_SWITCH + 200) { c->rx_stage = 2; sdet_init(&c->rx.sd, 3429, 4, 7); }
+    } else if (c->rx_stage == 3) {
+        int kk = k + VFC_S2_LEN + VFC_SBAR_LEN;
+        if (kk < 2267) {
+            vfc_rx_known(&c->rx, vfc_trn_next(&c->known, seq2_d(&c->our2, kk)), QRX_EQ | QRX_CARRIER | (k > 300 ? QRX_TIMING : 0), k < 600 ? 10 : 11);
+            if (kk == 2266) { vfc_rx_data_begin(&c->rx); c->rx_stage = 4; }
+        }
+    } else {
+        vfc_rx_data(&c->rx, QRX_EQ | QRX_CARRIER | QRX_TIMING, 12);
+    }
+}
+
+static int16_t tone(vfccall_t *c, double hz, double amp)
+{
+    int16_t y = (int16_t)lrint(amp * sin(c->ph * (TWO_PI / 4294967296.0)));
+    c->ph += (uint32_t)(hz / FS * 4294967296.0);
+    return y;
+}
+
+/* its channel's next data bit (after the alternation); -1: none (the end) */
+static int ch_data(vfccall_t *c)
+{
+    int b;
+    if (c->ch_bit < CH_ONES) { c->ch_bit++; return 1; }
+    if (c->ch_end) return -1;
+    b = c->ch_fbit < 15 ? (0x121B >> (14 - c->ch_fbit)) & 1 : (int)((c->c_cf[c->ch_frame] >> (c->ch_fbit - 15)) & 1u);
+    c->ch_bit++;
+    if (++c->ch_fbit < 40) return b;
+    /* a copy ends: the next (spec 10 row 5) */
+    c->ch_fbit = 0; c->ch_copy++;
+    if (c->ch_frame == 0) {
+        if (c->a0_heard >= 0 && c->n >= c->a0_heard + C1_AFTER_A0) { c->ch_frame = 1; c->ch_copy = 0; }
+    } else if (c->ch_frame < 4) {
+        if (c->ch_copy == 4) { c->ch_frame++; c->ch_copy = 0; }
+    } else if (c->a6_heard >= 2) c->ch_end = 1;
+    return b;
+}
+
+/* its 1025 Hz channel: Re{ exp(j w n) SUM_k j^q[k] g[n - 10 k] } */
+static int16_t ch_tx(vfccall_t *c)
+{
+    int32_t br = 0, bi = 0, k, lo, n = c->ch_n, cs, sn, y;
+    while (10 * c->ch_k <= n + 30) {
+        int32_t kk = c->ch_k;
+        unsigned q = VFC_M8_OFF;
+        if (kk == 0) q = c->ch_qq = 0;
+        else if (kk < CH_ALT) q = c->ch_qq = (uint8_t)((c->ch_qq + 2u) & 3u);
+        else {
+            int d1 = ch_data(c), d2 = d1 < 0 ? -1 : ch_data(c);
+            if (d1 >= 0) {
+                int b1 = vfc_scr_startup(&c->ch_scr, d1), b2 = vfc_scr_startup(&c->ch_scr, d2 < 0 ? 1 : d2);
+                q = c->ch_qq = (uint8_t)((c->ch_qq + step_of[b1 | b2 << 1]) & 3u);
+            }
+        }
+        c->ch_q[kk & 7] = (uint8_t)q;
+        c->ch_k++;
+    }
+    lo = n - 30 <= 0 ? 0 : (n - 30 + 9) / 10;
+    for (k = lo; k < c->ch_k && 10 * k <= n + 30; k++) {
+        const int16_t *g = vfc_c8_g[n - 10 * k + 30];
+        switch (c->ch_q[k & 7]) {
+        case 0: br += g[0]; bi += g[1]; break;
+        case 1: br -= g[1]; bi += g[0]; break;
+        case 2: br -= g[0]; bi -= g[1]; break;
+        case 3: br += g[1]; bi -= g[0]; break;
+        default: break;
+        }
+    }
+    cs = sintab[((c->ch_ph >> 22) + SIN_N / 4) & SIN_MASK]; sn = sintab[(c->ch_ph >> 22) & SIN_MASK];
+    c->ch_ph += (uint32_t)(((uint64_t)1025 << 32) / FS);
+    c->ch_n++;
+    y = (br * cs - bi * sn) >> 16;          /* g in Q1, the carrier Q15 */
+    return (int16_t)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
+}
+
+int16_t vfccall_tick(vfccall_t *c, int16_t x)
+{
+    int16_t y = 0;
+    c->n++;
+    receive(c, x);
+    switch (c->stage) {
+    case 0:
+        if (c->n0 < 0 || c->n < c->n0) {
+            /* the answer tone: 5 ms blocks above -40 dBm0 or so; our 800 Hz
+             * at its onset (the first block's start) + 1.4425 s */
+            c->t_acc += (int32_t)x * x;
+            if (++c->t_n == 40) {
+                if (c->t_acc > 100000LL * 40) {
+                    if (c->tone == 0) c->n0 = c->n - 39 + ONSET_TO_800;
+                    c->tone += 40;
+                } else { c->tone = 0; c->n0 = -1; }
+                c->t_acc = 0; c->t_n = 0;
+            }
+            break;
+        } else {
+            int32_t t = c->n - c->n0;
+            c->tone = -1;
+            if (t < C_800_LEN) y = tone(c, 800, 6000);
+            else if (t >= C_800_LEN + C_CH_GAP) y = ch_tx(c);
+        }
+        break;
+    case 1: case 2:
+        while (vfc_mod_want(&c->mod)) {
+            vfc_mod_push_q(&c->mod, vfc_trn_next(&c->trn, c->sym < 8628 ? 3u : 0u));
+            if (++c->sym == 8628) c->stage = 2;
+        }
+        y = vfc_mod_out(&c->mod);
+        break;
+    case 3:
+        while (vfc_mod_want(&c->mod)) {
+            if (c->sym >= 1991) { c->stage = 4; vfc_enc_init(&c->enc, &c->sh, V34_GPC, c->get, c->user); break; }
+            vfc_mod_push_q(&c->mod, vfc_trn_next(&c->trn, seq2_d(&c->s2, (int)c->sym)));
+            c->sym++;
+        }
+        if (c->stage == 3) { y = vfc_mod_out(&c->mod); break; }
+        /* fall through: data from this very symbol (one not pushed would go out as a zero) */
+    default:
+        while (vfc_mod_want(&c->mod)) vfc_mod_push_pt(&c->mod, vfc_enc_symbol(&c->enc), (c->trn.q + 2u) & 3u);
+        y = vfc_mod_out(&c->mod);
+        break;
+    }
+    return y;
+}

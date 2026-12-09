@@ -1,7 +1,7 @@
 prefix
-  size   8 of 408: the prefix, the rest untouched: yes
-  size 144 of 408: the prefix, the rest untouched: yes
-  size 308 of 408: the prefix, the rest untouched: yes
+  size   8 of 504: the prefix, the rest untouched: yes
+  size 144 of 504: the prefix, the rest untouched: yes
+  size 308 of 504: the prefix, the rest untouched: yes
 options_field
   every option valid in .options: yes; a modulation or an unknown bit there: V90M_EINVAL
   V90M_OPT_NEG_EVENTS in .modulations / in .options: 6 / 6 negotiation events, the caller heard the same
