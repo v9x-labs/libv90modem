@@ -109,6 +109,7 @@
 #include "../v32/v32.h"
 #include "../vfc/vfc_call.h"
 #include "callev.h"
+#include "hst.h"
 
 typedef enum {
     ORIG_V8,          /* V.8: waiting for the answer tone, CM / JM */
@@ -126,9 +127,11 @@ typedef enum {
     ORIG_X2,          /* the x2 client (modem/x2c), from the server's L1 on */
     ORIG_K56,         /* the K56flex client (modem/k56c), from the server's flagged INFO1a on */
     ORIG_VFC,         /* V.FC (vfc, vfc/vfc_call), from our 800 Hz on (0.9.0) */
-    ORIG_VFC_WATCH    /* V.FC offered: its watch, beside the phase in vfc_under (ORIG_V8,
+    ORIG_VFC_WATCH,   /* V.FC offered: its watch, beside the phase in vfc_under (ORIG_V8,
                          ORIG_LEGACY or ORIG_BELL), which runs on the same sample; only
                          orig_tick sees it, the rest reads orig_phase_now */
+    ORIG_HST          /* HST through the V.42 XID (e.hst, modem/orig_hst.c; 0.9.0, #66):
+                         the switch from V.22bis, then the HST pump, data mode included */
 } orig_phase;
 
 /* the modulation of a connection: the numbers of ANS_MOD_* (modem/answer.h) */
@@ -144,6 +147,8 @@ typedef enum {
 #define ORIG_MOD_BELL212A 9   /* 1200 bit/s, in ORIG_V22: V.22 begun on the Bell answer tone */
 #define ORIG_MOD_X2      10   /* x2: PCM downstream (received), V.34 upstream (sent) */
 #define ORIG_MOD_K56     11   /* K56flex: the same */
+#define ORIG_MOD_HST     12   /* HST: the answerer's fast forward channel (rx), our 450 / 300 bit/s
+                                 back channel (tx); the other way round after a reversal */
 #define ORIG_MOD_V23     13   /* V.23: by default 75 bit/s backward (tx), 1200 bit/s forward (rx) */
 #define ORIG_MOD_VFC     14   /* V.FC: 14400 bit/s both ways */
 
@@ -161,6 +166,10 @@ typedef enum {
  * upstream (the numbers of ANS_MODE_X2 and ANS_MODE_K56) */
 #define ORIG_MODE_X2       0x100000u
 #define ORIG_MODE_K56      0x200000u
+/* ... and HST (U.S. Robotics' asymmetric modem; 0.9.0, #66) through the
+ * V.42 XID of a V.22bis call, with V8_MOD_V22 (the number of ANS_MODE_HST):
+ * see the header */
+#define ORIG_MODE_HST      0x400000u
 /* orig_cfg.opts, beside X2C_OPT_* (0x1, 0x2) and K56C_OPT_* (0x10 ..
  * 0x100): V.34 without 3429 symbols a second, as before 0.8.0
  * (V90M_OPT_V34_NO_3429, 0.8.0 F19): our INFO0c says neither 3429 nor
@@ -215,6 +224,8 @@ typedef enum {
                                    reach data mode (no way back to V.34 after the marker) */
 #define ORIG_END_K56_FAILED 10  /* K56flex: the server flagged INFO1a, and the start-up did not
                                    reach data mode */
+#define ORIG_END_HST_FAILED 11  /* HST: committed through the XID, and the switch did not reach
+                                   HST's data mode, or no MNP link came (no V.22bis to go back to) */
 
 typedef struct {
     int           level;     /* transmit RMS, 16-bit sample units */
@@ -230,6 +241,8 @@ typedef struct {
     unsigned      opts;      /* X2C_OPT_* and K56C_OPT_* (from the V90M_OPT_* of a calling meaning) */
     uint8_t       v23_opts;  /* ORIG_V23_OPT_*: V.23's way (in the padding before getbit on
                                 64-bit hosts) */
+    uint8_t       hst_opts;  /* (0.9.0, #66) ORIG_HST_OPT_*: HST's options, as the answerer's
+                                (the same padding: no size change) */
     v22_getbit_fn getbit;
     v22_putbit_fn putbit;
     void         *user;
@@ -260,6 +273,10 @@ typedef struct {
         v8bisr_t  k56r;                            /* ORIG_V8 with K56flex offered: V.8bis */
         k56c_t    k56;                             /* ORIG_K56 */
         v23_t     v23;                             /* ORIG_V23 */
+        /* HST offered (modem/orig_hst.c): from V.22bis's data mode the
+         * mailbox (hst_link.h) and from the commit the pump, beside
+         * V.22bis's engine (v22 is leg.v22: the switch's start runs it on) */
+        struct { v22bis_t v22; hst_t h; int32_t retraining, retrains; } hst;
     } e;
     v21mod_t   fmod; v21demod_t fdem; arx_t uart;
     int        fbit; int32_t cd_run; int64_t cd_thresh;
@@ -304,6 +321,10 @@ typedef struct {
      * watch off the per-sample path of every call without V.FC */
     orig_phase vfc_under;
     vfc_call_t vfc;
+    /* (0.9.0, #66) HST offered, V.22bis connected at 2400: the mailbox in
+     * e.hst is open (orig_hst_link). At the end, so that no field before
+     * it moves */
+    int        hst_xid;
 } orig_t;
 /* the phase for everything but orig_tick: under V.FC's watch, the one it
  * runs beside */
@@ -313,6 +334,52 @@ static inline orig_phase orig_phase_now(const orig_t *o)
 }
 /* V.23's engine shares the union with the others, and fits in it */
 typedef char orig_v23_size_check[sizeof(v23_t) <= sizeof(v90a_t) ? 1 : -1];
+/* ... and so do V.22bis's and HST's, together */
+typedef char orig_hst_size_check[sizeof(((orig_t *)0)->e.hst) <= sizeof(v90a_t) ? 1 : -1];
+
+/* HST (modem/orig_hst.c; 0.9.0, #66). Offered (ORIG_MODE_HST with
+ * V8_MOD_V22), a V.22 answerer's unscrambled binary 1 (2250 Hz) heard
+ * ORIG_USB1_MS past tonedet's 60 ms, with no answer tone before it and
+ * V.8 still listening, starts V.22bis's caller: a USR Courier answering
+ * with HST forced (ATB1) sends no 2100 Hz. On a V.22bis call at 2400 bit/s
+ * the mailbox
+ * opens at CONNECTED (orig_hst_xid_open): our LAPM's XID offers our USR
+ * set, and a response that takes it gets our DM; the endpoint's commit
+ * (link.xid_commit) is orig_start_hst_xid, ORIG_HST from there: the DM's
+ * end, ones HST_XID_DM_OFF_MS, our V.22bis carrier off; the answerer's
+ * AB and training on the forward channel (at HST_XID_OPEN_CODE) and our
+ * back channel from its AB (or HST_XID_CALL_BACK_MS after our carrier
+ * stopped); data both ways, and MNP's first frame (link.trained), once
+ * our receiver is in data and our back channel past its preamble
+ * (HST_BTX_PRE_MS of scrambled ones: the recorded Courier caller's 110 to
+ * 120 ms of them and 190 ms of flags before its LA [REC]). Not there
+ * within HST_XID_CALL_FAIL_MS of the commit: ORIG_END_HST_FAILED. Then
+ * the pump of modem/hst_pump.h, holding the back channel (the answerer's
+ * rules for reversals, rate changes, the watchdogs, cleardown) */
+#define ORIG_USB1_MS 200
+#define ORIG_USB1_DPH 0x48000000u   /* 2250 / 8000 of a turn */
+/* orig_cfg.hst_opts: V90M_OPT_HST_FWD_FULL (our forward channel up to
+ * 14400 once we hold it), V90M_OPT_HST_FULL_LEVEL (HST at the configured
+ * level, not 6 dB under) and V90M_OPT_HST_ADAPT (the supervisor's ceiling
+ * and level rules, holding forward: orig_hst.c's tick_ad), as answering */
+#define ORIG_HST_OPT_FWD_FULL   0x01u
+#define ORIG_HST_OPT_FULL_LEVEL 0x02u
+#define ORIG_HST_OPT_ADAPT      0x04u
+void        orig_hst_xid_open(orig_t *o);
+void        orig_start_hst_xid(orig_t *o);
+int16_t     orig_hst_tick(orig_t *o, int16_t rx);
+/* the mailbox, for the endpoint's get (hst_link.h): XID on V.22bis with it
+ * open until declined, ON in ORIG_HST, else NONE once connected or ended,
+ * UNDECIDED before */
+hst_link_t *orig_hst_link(orig_t *o, int *state);
+/* ORIG_HST: as orig_cleardown, orig_retrain (0, or -1), and the SNR's
+ * terms (0, or -1 with none) */
+int         orig_hst_cleardown(orig_t *o);
+int         orig_hst_retrain(orig_t *o);
+int         orig_hst_snr(const orig_t *o, int64_t *num, int64_t *den);
+/* channel reversals this call, 0 on a call that never reached HST's data
+ * mode (e.hst is used by nothing after it, as answer_hst_reversals) */
+unsigned    orig_hst_reversals(const orig_t *o);
 
 void    orig_init(orig_t *o, const orig_cfg *cfg);
 int16_t orig_tick(orig_t *o, int16_t rx);

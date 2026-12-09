@@ -8,7 +8,8 @@
  *     (that also takes Bell 103 callers) and a Bell 103 one;
  * over a 2-wire line (sim/v32line) with loss, echoes, noise, a carrier
  * shift and a clock offset. Pseudo-random octets go both ways through V.14
- * start-stop framers for at least 10 s; every bit is compared. */
+ * start-stop framers for at least 10 s; every bit is compared. The last
+ * case offers HST as well: the 2225 Hz-only answerer is still Bell 212A. */
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -257,7 +258,7 @@ int main(int argc, char **argv)
           ORIG_MOD_BELL103, ANS_MOD_BELL103, 0, 300 },
     };
     enum { NC = sizeof calls / sizeof calls[0], NF = sizeof fallbacks / sizeof fallbacks[0],
-           C_FALL = NC * NLINES, C_NONE = C_FALL + NF * 2, NCASES = C_NONE + 3 };
+           C_FALL = NC * NLINES, C_NONE = C_FALL + NF * 2, C_HST = C_NONE + 3, NCASES = C_HST + 1 };
     int i, l;
     const int only = t_case_arg(argc, argv, NCASES);
 
@@ -297,6 +298,15 @@ int main(int argc, char **argv)
         run(MS(12000));
         printf("  Bell offered, nobody answers: phase %d, end %d\n", O.phase, O.end);
         CHECK_EQ_I(O.phase, ORIG_FAILED); CHECK_EQ_I(O.end, ORIG_END_NO_TONE);
+    }
+    if (T_CASE(only, C_HST + 1)) {
+        /* HST offered too (#66): its 2250 Hz watch shares the band with
+         * 2225 Hz, and Bell decides first */
+        static const call_t hst = { "V.22, Bell and HST, 2225 Hz-only 212A answerer", P_B212A,
+                                    V8_MOD_V22 | V8_MOD_V21 | ORIG_MODE_BELL212A | ORIG_MODE_BELL103 | ORIG_MODE_HST, 0,
+                                    ORIG_MOD_BELL212A, ANS_MOD_BELL212A, 0, 1200 };
+        printf("HST offered\n");
+        call(&hst, &LINES[1], 1);
     }
 
     T_REPORT("orig_bell");

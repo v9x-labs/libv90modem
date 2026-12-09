@@ -135,9 +135,10 @@ struct v90m {
  * without V.8 hears from us after 4 s), x2, K56flex, HST, V.23, V.32terbo and V.FC */
 #define V90M_MOD_DEFAULT (V90M_MOD_ALL & ~(V90M_MOD_V92 | V90M_MOD_BELL103 | V90M_MOD_BELL212A | V90M_MOD_X2 | V90M_MOD_K56 \
                                           | V90M_MOD_HST | V90M_MOD_V23 | V90M_MOD_V32TERBO | V90M_MOD_VFC))
-/* what the calling side can do: all but HST (V.90 and V.92 as their
- * analogue modem; x2 and K56flex as their client, 0.8.0; V.FC, 0.9.0) */
-#define V90M_MOD_ORIG (V90M_MOD_ALL & ~V90M_MOD_HST)
+/* what the calling side can do: all (V.90 and V.92 as their
+ * analogue modem; x2 and K56flex as their client, 0.8.0; V.FC, 0.9.0; HST
+ * through the V.42 XID of a V.22bis call, 0.9.0, #66) */
+#define V90M_MOD_ORIG V90M_MOD_ALL
 /* options valid in .options only (0.9.0: bits 16 and up being all taken, so one below them that no modulation uses) */
 #define V90M_OPTS_FIELD (V90M_OPT_NO_V8 | V90M_OPT_HST_FWD_FULL | V90M_OPT_HST_FULL_LEVEL | V90M_OPT_DECISION_EVENTS \
                          | V90M_OPT_ECHO_SEARCH | V90M_OPT_V32_SLIP_REPAIR | V90M_OPT_RETRAIN_CLEAN \
@@ -168,6 +169,7 @@ typedef char v90m_check_orig[(SAME(ORIG_MOD_V21, ANS_MOD_V21) && SAME(ORIG_MOD_V
                               && SAME(ORIG_MOD_X2, ANS_MOD_X2) && SAME(ORIG_MODE_X2, ANS_MODE_X2)
                               && SAME(ORIG_MODE_K56, ANS_MODE_K56) && SAME(ORIG_MOD_K56, ANS_MOD_K56)
                               && SAME(ORIG_MOD_V23, ANS_MOD_V23) && SAME(ORIG_MOD_VFC, ANS_MOD_VFC)
+                              && SAME(ORIG_MOD_HST, ANS_MOD_HST) && SAME(ORIG_MODE_HST, ANS_MODE_HST)
                               && SAME(ORIG_V23_OPT_HALF, ANS_V23_OPT_HALF)
                               && SAME(ORIG_V23_OPT_REV, ANS_V23_OPT_REV) && SAME(ORIG_V23_OPT_600, ANS_V23_OPT_600)) ? 1 : -1];
 
@@ -210,6 +212,8 @@ static int check_cfg(const v90m_cfg *c)
         if (c->modulations & ~(V90M_MOD_ORIG | V90M_OPTS)) return V90M_ENOTSUP;     /* the options: ignored */
         /* V.92 is V.90's start-up with PCM upstream on top */
         if ((c->modulations & V90M_MOD_V92) && !(c->modulations & V90M_MOD_V90)) return V90M_ENOTSUP;
+        /* calling, HST comes through a V.22bis call's XID (#66) */
+        if ((c->modulations & V90M_MOD_HST) && !(c->modulations & V90M_MOD_V22)) return V90M_ENOTSUP;
     } else {
         /* answering, Bell 212A is the fallback of the V.22 answerer */
         if ((c->modulations & V90M_MOD_BELL212A) && !(c->modulations & V90M_MOD_V22)) return V90M_ENOTSUP;
@@ -308,6 +312,10 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
         oc.level = cfg->tx_level;
         oc.modes = modes_of(cfg->modulations);
         oc.v23_opts = v23_opts_of(cfg);
+        /* HST's options, as answering (#66) */
+        if (cfg->options & V90M_OPT_HST_FWD_FULL) oc.hst_opts |= ORIG_HST_OPT_FWD_FULL;
+        if (cfg->options & V90M_OPT_HST_FULL_LEVEL) oc.hst_opts |= ORIG_HST_OPT_FULL_LEVEL;
+        if (cfg->options & V90M_OPT_HST_ADAPT) oc.hst_opts |= ORIG_HST_OPT_ADAPT;
         oc.send_ci = cfg->send_ci != 0;
         /* V.32bis: one rate both ways, the lower ceiling */
         oc.max_bps = cfg->max_down_bps;
@@ -473,6 +481,7 @@ static v90m_end end_of(const v90m_t *m)
         case ORIG_END_RETRAIN: return V90M_END_RETRAIN_FAILED;
         case ORIG_END_X2_FAILED: return V90M_END_X2_FAILED;
         case ORIG_END_K56_FAILED: return V90M_END_K56_FAILED;
+        case ORIG_END_HST_FAILED: return V90M_END_HST_FAILED;
         default: return V90M_END_FAILED;
         }
     } else {
@@ -532,8 +541,10 @@ static void keep_measures(v90m_t *m, int orig)
  * (modem/suphst.c, #51), asked by the engine, so there is nothing to
  * shadow; and the second of means over its receiver, which gives no more
  * than its SNR, cost 0.37 % of HST's data mode (cost-hst's hst.fwdhold).
- * Its decision records carry the measurements as none (SUP_NA) */
-static int sup_measured(const v90m_t *m) { return ORIGINATING(m) || m->u.a.phase != ANS_HST; }
+ * Its decision records carry the measurements as none (SUP_NA) but the
+ * receiver's own SNR and the time in data mode (dec_push, #66). Either
+ * role (#66) */
+static int sup_measured(const v90m_t *m) { return ORIGINATING(m) ? m->u.o.phase != ORIG_HST : m->u.a.phase != ANS_HST; }
 static void sup_measure(v90m_t *m, int orig, int moving, uint32_t n)
 {
     sup_meas_t r;
@@ -688,6 +699,7 @@ static const supnote_t *note_of(const v90m_t *m, uint8_t *src)
         case ORIG_MOD_V32BIS: return &o->e.leg.v32.note;
         case ORIG_MOD_V22BIS: return &o->e.leg.v22.note;
         case ORIG_MOD_VFC:    return &o->vfc.note;
+        case ORIG_MOD_HST:    return &o->e.hst.h.note;
         default: break;
         }
     } else {
@@ -726,7 +738,17 @@ static void dec_push(v90m_t *m, const supnote_t *nt, int shadow)
     r->rule = nt->rule; r->action = nt->action; r->cause = nt->cause; r->mod = (uint8_t)m->was_mod;
     r->to100 = nt->to100; r->b1 = nt->evid; r->shadow = (uint8_t)(shadow != 0);
     r->tx_bps = m->was_tx; r->rx_bps = m->was_rx;
-    r->meas = m->sup.m;
+    if (shadow || sup_measured(m)) r->meas = m->sup.m;
+    else {
+        /* a mode the supervisor does not measure (HST, either role: #66):
+         * not its last measurement, which is the mode before's (the
+         * V.22bis before HST's XID switch). The pump's receiver's own SNR
+         * now, the data mode's time (block_end counts it), the rest none */
+        int v = snr_of(m, ORIGINATING(m));
+        sup_raw_clear(&r->meas);
+        r->meas.ms = m->sup.data_n / 8;
+        if (v >= 0) r->meas.snr_db10 = (int16_t)v;
+    }
     r->link = m->dec.link;
     if (m->cfg.options & V90M_OPT_DECISION_EVENTS) event(m, V90M_EV_DECISION);
 }
@@ -763,6 +785,8 @@ static int block_end(v90m_t *m, size_t i, size_t n, uint8_t *tx8, int16_t *tx16)
             sup_measure(m, ORIGINATING(m), m->was_moving, m->sup.due);
             m->sup.due = 0;
             ticked = 1;
+        } else if (m->was_connected && !m->was_ended && m->was_moving && !sup_measured(m)) {
+            m->sup.data_n += (uint32_t)i;   /* data mode's time for dec_push, unmeasured (HST) */
         }
         dec_check(m);       /* (its events may destroy the modem: m->dead below) */
         if (ticked && !m->dead) dec_check_shadow(m);    /* (after the pump's: it took its own mid-block) */
@@ -1026,7 +1050,7 @@ void v90m_get_stats(const v90m_t *m, v90m_stats *st)
     st->tx_bps = tx_of(m, orig);
     st->rx_bps = rx_of(m, orig);
     st->renegotiations = m->renegotiations;
-    st->reversals = ORIGINATING(m) ? 0u : answer_hst_reversals(&m->u.a);
+    st->reversals = ORIGINATING(m) ? orig_hst_reversals(&m->u.o) : answer_hst_reversals(&m->u.a);
     /* the last measured while connected stays after the call, until the next one */
     if (orig) {
         const orig_t *o = &m->u.o;
@@ -1315,7 +1339,7 @@ void v90m_ec_cfg_default(v90m_ec_cfg *c, int originator)
 static hst_link_t *api_hst_get(void *ctx, int *state)
 {
     v90m_t *m = ctx;
-    if (ORIGINATING(m)) { *state = HST_LINK_NONE; return NULL; }   /* not reached: a reset unlinks */
+    if (ORIGINATING(m)) return orig_hst_link(&m->u.o, state);     /* calling (#66) */
     return answer_hst_link(&m->u.a, state);
 }
 
@@ -1403,13 +1427,18 @@ void v90m_ec_destroy(v90m_ec_t *e)
 
 int v90m_ec_link_hst(v90m_ec_t *e, v90m_t *m)
 {
-    /* an originator's endpoint has MNP off (v42ec_init) */
-    if (!e || !m || !e->e.cfg.mnp.enable || ORIGINATING(m)) return V90M_EINVAL;
-    if (answer_hst_decided(&m->u.a)) return V90M_ESTATE;
+    /* MNP asked for: an answerer's cfg.mnp.enable, an originator's
+     * hst_orig (v42ec_init turns its MNP off: it never hunts for an LR).
+     * Roles as the modem's. Calling, HST comes through the XID alone: the
+     * link is needed by V.22bis's CONNECTED (orig_hst_link) */
+    if (!e || !m) return V90M_EINVAL;
+    if (ORIGINATING(m) ? !e->e.cfg.originator || !e->e.hst_orig : e->e.cfg.originator || !e->e.cfg.mnp.enable)
+        return V90M_EINVAL;
+    if (ORIGINATING(m) ? m->u.o.connected || m->u.o.phase == ORIG_FAILED : answer_hst_decided(&m->u.a)) return V90M_ESTATE;
     hst_unpair(e);              /* from the modem it had, if any */
     hst_drop_ec(m);             /* one endpoint per modem: the one it had lets go */
     m->hst_ec = e;
-    m->u.a.cfg.modes |= ANS_MODE_HST_LINKED;
+    if (!ORIGINATING(m)) m->u.a.cfg.modes |= ANS_MODE_HST_LINKED;
     v42ec_set_link(&e->e, api_hst_get, m);
     return V90M_OK;
 }

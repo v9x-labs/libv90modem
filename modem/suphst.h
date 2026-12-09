@@ -110,6 +110,12 @@ static inline int suphst_back(hst_t *h, int st, int d)
 #define SUPHST_LIFT 1
 #define SUPHST_FALL 2
 int     suphst_fwd(hst_t *h);
+/* (#66) holding forward, the far end's 0x2R / 0x3R granted and carried out
+ * at the code in force (our ceiling under it): the epoch that follows
+ * changes nothing on the line, so suphst_fwd's and suphst_lvl's windows go
+ * on through it. Before, each began afresh there, and a back holder asking
+ * every HST_UP_MS (15 s) kept HST_AD_LIFT_MS (30 s) from ever ending */
+void    suphst_same(hst_t *h);
 
 /* (#51, V90M_OPT_HST_ADAPT) our level db dB under the configured level
  * (3, 6 or 9; 6 is suphst_level's) */

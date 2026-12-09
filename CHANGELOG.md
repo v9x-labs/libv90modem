@@ -10,6 +10,112 @@ this library's own answering modem, never against a real modem or server.
 
 ## Unreleased (0.9.0)
 
+HST calling (issue #66): our caller had no HST, so a USR Courier forced
+to HST (`ATB1 S27=4 S54=128 S56=224 S58=33`) failed every call with
+`V8_ERR_NO_TONE` (it answers with 2250 Hz and no 2100 Hz). Simulation, our
+own answerer and one bench call against a Courier answering (2026-12-09,
+the compression below). Clean room: the recorded Courier calls and hst/.
+- `V90M_MOD_HST` calling (was `V90M_ENOTSUP`): needs `V90M_MOD_V22` (else
+  `V90M_ENOTSUP`) and an originator's endpoint with `mnp.enable` linked by
+  `v90m_ec_link_hst` (was `V90M_EINVAL`) before the first sample. No new
+  option bit.
+- With it, 2250 Hz for 260 ms with no answer tone before it, while V.8
+  listens, starts V.22bis (`ORIG_USB1_MS`, orig.h). Bell's 2225 Hz is told
+  first, as before.
+- On a V.22bis call at 2400 bit/s our XID carries the USR "HST" set after
+  the compression sets (flags 0x07, rates under `max_down_bps`, 0xF1 6;
+  `V42LAPM_HST_CALL_FLAGS`, `V42LAPM_HST_CALL_F1`). A response that takes
+  it gets our DM (`01 0F`) instead of the SABME, and the call switches to
+  HST (`ORIG_HST`, modem/orig_hst.c): `DATA_STOPPED`, our carrier off
+  113 ms after the DM, the far end's forward channel at 9600, our back
+  channel, MNP with no LR, `RATES` (450/9600), `DATA_MOVING`. Not in data
+  5 s after the commit: `V90M_END_HST_FAILED` (`ORIG_ERR_HST_LINK`,
+  appended; `ORIG_ERR_HST_CARRIER` for the watchdogs). A response without
+  the set: LAPM at V.22bis, as without HST.
+- The HST pump (reversals, rate changes, watchdogs, cleardown) moved from
+  modem/ans_hst.c into modem/hst_pump.h, compiled once per role; the
+  answerer's object code is unchanged. `v90m_ec_get_hst_info` and
+  `v90m_state.reversals` read the calling modem's call too.
+- The supervisor as answering: `V90M_OPT_HST_FWD_FULL`,
+  `V90M_OPT_HST_FULL_LEVEL` and `V90M_OPT_HST_ADAPT` (the forward
+  ceiling, level and fall-back of #51) act on our caller too, once a
+  reversal gives it the forward channel (`orig_cfg.hst_opts`,
+  `ORIG_HST_OPT_*`, in padding: `orig_t` keeps its size). Their decisions
+  are records and `V90M_EV_DECISION`; its HST is not measured (no shadow
+  decision), as answering. `v90m_cleardown` either way.
+- The response's compression is taken with the DM as with the SABME and
+  runs over MNP-HST from the first LT (v42/v42_mnp.c, `v42ec__fill`,
+  `v42ec__decode_step`, shared with LAPM's paths). A Courier answering
+  agrees V.42 bis 2048/32 beside its set and compresses ([REC]
+  2026-12-09): the first bench build ran none, its host got codewords and
+  PPP never came up. `v90m_ec_get_status` reports the compression and its
+  counts over MNP-HST too. Our answerer still agrees none
+  (`v42lapm_t.hst_comp`, tests only, keeps it, in padding).
+- MNP on HST's slow channel (either role): every LT taken is
+  acknowledged before our next LT, and our LTs carry at most 57 octets
+  (`MNP_HST_BACK_N401`), as a Courier holding back does ([REC]
+  2026-12-09). Before, an LA waited until k/2 LTs were owed, behind our LT
+  (about 1.2 s at 450).
+- MNP through the XID, either role: our first LA is the confirming one,
+  N(R) 0, whatever has been taken (A.7.1.2); the LTs taken are
+  acknowledged by the LA after it. Calling, the Courier's LT 1 comes
+  before our back channel is up, so our first LA was `05 01 08`. It does
+  not stop the Courier's start-of-call ring, 85 of ATI6's "Blocks resent"
+  in every bench call to it (N(S) 0xB0 to 4 at 8.7 s, 1.5 s after its LT
+  4, eight calls on four builds). What sets it off (hstring, 2026-12-09):
+  the Courier receiving our first LT. Held 1 s, the ring moved 1 s; it
+  starts at that LT's end, which the Courier refuses and takes when sent
+  again. Not yet fixed.
+- HST holding back, either role: our 0x3R (a rate up by marks) arms the
+  forward receiver as soon as the endpoint takes it, and the switch, LNA
+  or not, carries it out. A Courier holding forward switches 19 to 22 ms
+  after our LN and sends no LNA for it; armed at that LNA, we never
+  followed: every frame lost, our 0x25 0.9 s later and its 1.3 s training
+  (every bench call, 2026-12-09; 4, 27 and 10 of its 9, 33 and 14 blocks
+  resent, the Courier calling, hstcall2 to 4).
+- HST holding back, either role: a request of the pump's made while our
+  0x1R is out is no longer taken by the endpoint in the poll that brings
+  that 0x1R's LNA. The roles change there and the pump drops the old
+  role's request; taken, it outlived the pump's state and went out after
+  the reversal back with nothing armed, so the Courier switched to 12000
+  by marks and we lost its forward channel until our 0x24's training
+  (hstring-B1/B2, V.42 bis off, three times in two calls).
+- MNP on HST: a Courier's short LTs of 2 to 7 octets, `N(S)<<4 | (8 + n)`
+  (`FA 7E 2F`, `FB 2B 2B 2B`), are taken as the 1-octet `| 9` one was.
+  Before, each was dropped and sent again with the LTs behind it.
+- HST's decision records, either role: the HST receiver's own SNR at the
+  decision (`V90M_NA` when it has none) and the time in data mode. Before,
+  they carried the supervisor's last measurement, the V.22bis one from
+  before the switch (the bench's "snr 46.1", "at 0.880 s" on every HST
+  decision).
+- `V90M_OPT_HST_ADAPT`, holding forward: a far end's ask held at our
+  ceiling (no change) no longer begins the ceiling's and the level's
+  windows afresh (`suphst_same`). Before, a back holder asking every 15 s
+  kept the 30 s window from ending, so the ceiling never lifted.
+- `orig_t` gains `ORIG_HST`, `ORIG_MOD_HST` (12, as `ANS_MOD_HST`),
+  `ORIG_MODE_HST`, `ORIG_END_HST_FAILED`, an `e.hst` union member and
+  `hst_xid` at the end; `v42ec_t` gains `hst_orig` in an octet of
+  padding (`v90m_ec_mem_size` unchanged).
+- Tests: api `test_orig_hst` (our caller against our answerer: the XID,
+  16 KiB at 9600, reversals, cleardown by either end, the HST options'
+  wiring and level, the ceiling lifted holding forward with its decision
+  event while our answerer asks for more each 15 s, every record's SNR
+  the HST receiver's, V.42 bis agreed beside the set, every LT acknowledged before
+  ours on the slow channel, LAPM without the set or the
+  link, the configuration errors),
+  `test_orig` (the 2250 Hz start),
+  `test_orig_bell` (Bell first with HST offered),
+  v42 `test_mnp_xid` `la_rules` (the confirming LA) and `usr_short` (the
+  2- and 3-octet short LTs),
+  v42 `test_ec_hst` `ask_at_switch` (a 0x35 asked with our 0x14 out: left
+  for the pump at its LNA, never sent after the switch),
+  `test_answer_hst` `courier_lift` (its window from our switch to 9600, the
+  ask held at our ceiling not restarting it),
+  `make test-fixtures`: `courier-hst-ans.raw.xz`, the first 17.7 s of
+  hstcall4-we-call-1 (170 KB), through the new host tool
+  `hst-call-replay` (our caller open loop): our first LA `05 00 08`, the
+  Courier's switch by marks to 12000 followed with no 0x25.
+
 V.FC (issue #43), answering and calling at 14400 bit/s, EXPERIMENTAL: not
 yet tried live against a real V.FC modem in either role. From our own spec of the USR Courier's V.FC
 (`vfc/README.md`; clean room: no other implementation read).
