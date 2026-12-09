@@ -563,8 +563,15 @@ each way with no error, no lock lost, no retrain.
   992 per mille, `drift+20` 86.5 % (20 renegotiations), `drift-60` 57.2 %
   and +-100 ppm still no data mode: what is left is the upstream, whose
   V.34 receiver (the answerer's) renegotiates or retrains at the slips it
-  sees itself and, at 100 ppm, stalls Phase 4. That receiver has no slip
-  watch yet.
+  sees itself and, at 100 ppm, stalls Phase 4. With
+  `V90M_OPT_UP_SLIP_REPAIR` at the answerer as well (#68) that receiver
+  moves back in step at each slip, data mode and Phases 3 and 4 alike:
+  both ways, `drift+20`, `drift+60`, `drift-60` and `drift-100` hold 60 s
+  of data at 987 to 997 per mille with no renegotiation or retrain.
+  `drift+100` both ways reaches data mode and is then lost (83.9 %): the
+  downstream's watch loses its step once at 54666 bit/s, and the
+  retrain's DIL finds no downstream rate. V.92's PCM upstream has no
+  slip watch yet.
 - **An AudioCodes-style gateway** (lateness spikes re-timed over 35 ms, the
   echo moving with them): V.32bis and V.22bis hold (V.22bis retrains); V.34
   58.7 % right over 900 s; V.90 lost after 208 s.

@@ -353,7 +353,7 @@ static void s_heard(p34d_t *p)
 
 /* ---- one received symbol ---- */
 
-static void rx_symbol(p34d_t *p)
+static void rx_symbol(p34d_t *p, v34slip_t *sl)
 {
     qamrx_t *r = &p->up.rx;
 
@@ -364,7 +364,8 @@ static void rx_symbol(p34d_t *p)
 
     case RX_SEQ: {
         /* 4-point decisions; TRN, Ja, SCR, CPt, CP and E all look like this */
-        unsigned bits = v34up_dec4(&p->up, QRX_EQ | QRX_CARRIER | QRX_TIMING);
+        unsigned bits = sl ? v34slip_dec4(sl, &p->up, QRX_EQ | QRX_CARRIER | QRX_TIMING)
+                           : v34up_dec4(&p->up, QRX_EQ | QRX_CARRIER | QRX_TIMING);
         seq_bit(p, (int)(bits & 1), 0);
         if (p->rxmode == RX_SEQ) seq_bit(p, (int)((bits >> 1) & 1), 1);
         break;
@@ -401,7 +402,15 @@ static void rx_symbol(p34d_t *p)
          * before this one (an alarm clears them) */
         int32_t inrow = p->up.q_bad;
         /* the watches are off during a renegotiation */
-        sup90d_data(p, v34up_data(&p->up, !p->in_reneg, !p->in_reneg), inrow);
+        int ev;
+        if (!sl) ev = v34up_data(&p->up, !p->in_reneg, !p->in_reneg);
+        else {
+            /* (0.9.0, #68) the slip watch (p34d_tick_slip): its repair a note, which a
+             * rule of the supervisor's on the same symbol replaces */
+            ev = v34slip_data(sl, &p->up, 1, 1);
+            if (sl->fixed) { sl->fixed = 0; supnote(&p->note, SUPR_V90D_SLIP, SUPA_REPAIR, CEV_FRAMES, 0); }
+        }
+        sup90d_data(p, ev, inrow);
         break;
     }
 
@@ -413,7 +422,9 @@ static void rx_symbol(p34d_t *p)
 
 /* ---- the procedure ---- */
 
-uint8_t p34d_tick(p34d_t *p, int16_t rxs)
+uint8_t p34d_tick(p34d_t *p, int16_t rxs) { return p34d_tick_slip(p, rxs, NULL); }
+
+uint8_t p34d_tick_slip(p34d_t *p, int16_t rxs, v34slip_t *sl)
 {
     uint8_t octet;
     int16_t x, tl;
@@ -489,7 +500,18 @@ uint8_t p34d_tick(p34d_t *p, int16_t rxs)
     }
     if (p->state == P34_FAILED || p->state == P34_RETRAIN) return octet;
 
-    if (v34up_tick(&p->up, x, p->rxmode == RX_DATA)) rx_symbol(p);
+    /* (0.9.0, #68) the slip watch: in data mode (B1 passed, no renegotiation)
+     * and in the 4-point sequences of Phases 3 and 4; started again at each
+     * change between them (slip_ok, the mode it watches in) */
+    if (sl && ((p->rxmode == RX_DATA && p->up.rx_ready && !p->in_reneg) || p->rxmode == RX_SEQ)) {
+        int mode = p->rxmode == RX_DATA ? V34UP_SL_DATA : V34UP_SL_SEQ;
+        if (p->slip_ok != mode) { v34slip_init(sl, mode); p->slip_ok = (uint8_t)mode; }
+        if (v34slip_tick(sl, &p->up, x)) rx_symbol(p, sl);
+        else if (sl->fixed) { sl->fixed = 0; supnote(&p->note, SUPR_V90D_SLIP, SUPA_REPAIR, CEV_FRAMES, 0); }
+    } else {
+        p->slip_ok = 0;
+        if (v34up_tick(&p->up, x, p->rxmode == RX_DATA)) rx_symbol(p, NULL);
+    }
     if (p->state == P34_FAILED) return octet;
     if (p->rxmode == RX_DATA) {
         (void)sdet_tick(&p->sdet, x);

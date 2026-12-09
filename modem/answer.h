@@ -242,6 +242,10 @@ typedef enum {
  * our LTs sent again (V90M_OPT_HST_ADAPT; suphst.c suphst_fwd), unless
  * ANS_OPT_HST_FWD_FULL */
 #define ANS_OPT_HST_ADAPT 0x200u
+/* ... and (0.9.0, #68) the V.90 digital modem's upstream slip watch
+ * (V90M_OPT_UP_SLIP_REPAIR; u.slip, modem/v34up.h v34slip_*): data mode and
+ * Phases 3 and 4 */
+#define ANS_V8_OPT_UP_SLIP 0x400u
 /* with ANS_MODE_HST and ANS_MODE_HST_LINKED: HST started through the V.42
  * XID on a V.22bis call (V90M_OPT_HST_XID; ans_hst.c ans_start_hst_xid) */
 #define ANS_MODE_HST_XID 0x10000000u
@@ -367,8 +371,18 @@ typedef struct {
      * (v34.from_v90), whose retrains go back to V.90 and V.92.
      * u.vfc: V.FC's 800 Hz watch during ANS_V8 (with ANS_V8_OPT_VFC,
      * initialised on V.8's first sample: u.v8b and u.qc are done with by
-     * then), and its engine from ANS_VFC on (no other engine follows). */
-    union { v32_t v32; v92d_t v92; x2d_t x2; v8bis_t v8b; k56d_t k56; hst_t hst; qcd_t qc; v23_t v23; v34srch_t srch; vfc_ans_t vfc; } u;
+     * then), and its engine from ANS_VFC on (no other engine follows).
+     * u.slip (0.9.0, #68): V.90's upstream slip watch (ANS_V8_OPT_UP_SLIP),
+     * in ANS_P3 and ANS_V90 (tick_v90) while the modulation is none yet or
+     * V.90's: no other engine is then (V.92's, if it ran, gave way to V.90
+     * at a retrain before it connected; x2 and K56flex never come to V.90;
+     * the echo search is V.34's from V.8; V.32bis, HST, V.23, V.FC and
+     * Quick Connect's Phase 1 are other calls or done with). Not in the
+     * retrain of a call that connected as V.92 or V.34 (from_v90): its
+     * figures between engines are still read from its engine (mod_scheme,
+     * u.v92's echo delay). */
+    union { v32_t v32; v92d_t v92; x2d_t x2; v8bis_t v8b; k56d_t k56; hst_t hst; qcd_t qc; v23_t v23; v34srch_t srch; vfc_ans_t vfc;
+            v34slip_t slip; } u;
     v32_aadet_t aadet;       /* 1800 Hz from the caller while the answer tone runs */
     v21mod_t   fmod;
     int        bpos;         /* the place in bpf */
@@ -458,6 +472,8 @@ typedef char x2d_size_check[sizeof(x2d_t) <= sizeof(v92d_t) ? 1 : -1];
 /* and K56flex's engine, which 0.8.0 grows (spec K1-K8): within the union,
  * answer_t does not grow */
 typedef char k56d_size_check[sizeof(k56d_t) <= sizeof(v92d_t) ? 1 : -1];
+/* and (0.9.0, #68) the upstream slip watch's (u.slip): answer_t does not grow */
+typedef char slip_size_check[sizeof(v34slip_t) <= sizeof(v92d_t) ? 1 : -1];
 
 void    answer_init(answer_t *a, const answer_cfg *cfg);
 /* x2 (0.8.0, V90M_OPT_X2_UP31200): on, our record lets the client send

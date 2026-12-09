@@ -419,6 +419,35 @@ report nothing changes, sample for sample.
   is the answering engine's and does not move (106568 on x86-64, 106256
   on armv5 and armv7).
 
+### Added, answering: V.90's upstream slip watch (#68)
+
+`V90M_OPT_UP_SLIP_REPAIR` (new, 0x0100 in `v90m_cfg.options`; off by
+default; answering, V.90): the answerer's V.34 upstream receiver repairs
+a bearer slip in place, in data mode and in the 4-point sequences of
+Phases 3 and 4. A sample dropped or repeated moved its symbol instants by
+0.4 of a symbol and its carrier with them; every decision went wrong and
+the loops never pulled it back: a renegotiation 1.2 s later in data mode,
+a failed start-up in Phase 3 or 4. With it, a step in the receiver's
+error starts two trial receivers, from a copy kept before the step, a
+sample earlier and a sample later; one whose error over 32 symbols is a
+quarter of the receiver's and under the limit takes its place on the same
+symbol, the decoder never out of step. Each is a decision record
+`v90d_slip` (`V90M_RULE_V90D_SLIP`, appended; `V90M_ACT_REPAIR`, cause
+`rx_frames`). Its storage is the answering engine's union:
+`v90m_mem_size` does not move. Not V.92's PCM upstream (no slip watch
+yet), nor V.34. docs/api.md, "The slip watch"; docs/limits.md.
+
+- Bearer A/B (`tools/ab-run.sh -m V.90`, all 14 profiles, 10 seeds,
+  origin/main 830f791 with `-o 512` against `build/bearer-trial -o 768`):
+  77 to 107 of 140 pass, none the other way (McNemar p = 1.9e-9). Per
+  mille right: `drift+20` 865 to 997, `drift-60` 572 to 992, `drift-100`
+  0 to 987, `drift+100` 0 to 839 (data mode, then lost through the
+  downstream); `drift+60` 992 in both, its upstream held at 31200 (46 %
+  more bits). The other nine profiles the same, trial for trial.
+- Off, nothing changes (the replay proof against main; every golden
+  output but test_sup_shadow's count of checks, the new rule's name).
+  ARMv5 cost off within 0.001 %. New test: test/api/test_v90_upslip.c.
+
 ### Changed, answering: V.92's PCM upstream under the supervisor (#71)
 
 The answering V.92 modem's rules for its PCM upstream move out of its

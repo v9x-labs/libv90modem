@@ -358,7 +358,8 @@ static void api_rule_names(void)
     CHECK(strcmp(v90m_rule_name(V90M_RULE_HST_QUIETER), "hst_quieter") == 0);
     CHECK(strcmp(v90m_rule_name(V90M_RULE_HST_LOUDER), "hst_louder") == 0);
     CHECK(strcmp(v90m_rule_name(V90M_RULE_VFC_LOST), "vfc_lost") == 0);
-    CHECK(strcmp(v90m_rule_name((v90m_rule)(V90M_RULE_VFC_LOST + 1)), "?") == 0);
+    CHECK(strcmp(v90m_rule_name(V90M_RULE_V90D_SLIP), "v90d_slip") == 0);
+    CHECK(strcmp(v90m_rule_name((v90m_rule)(V90M_RULE_V90D_SLIP + 1)), "?") == 0);
     CHECK(strcmp(v90m_cause_name(V90M_CAUSE_TX_AGAIN), "tx_again") == 0);
 }
 

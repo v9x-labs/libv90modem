@@ -196,7 +196,11 @@ typedef struct {
      * 0 none yet), this start-up's and SUP_CLEAN_DB10, when the line was last
      * not clean (units of 8192 samples). (With got_cpt and got_cp, the ints
      * that were got_cpt, got_cp and got_cp_ack: p34d_t keeps its size) */
-    uint8_t    noisy_fl, noisy_pad;
+    uint8_t    noisy_fl;
+    uint8_t    slip_ok;             /* (0.9.0, #68) the mode the slip watch's storage (p34d_tick_slip's
+                                       sl) was started in (V34UP_SL_DATA, _SEQ); 0, none: started
+                                       again at each change (the octet that was noisy_pad:
+                                       p34d_t keeps its size) */
     int16_t    best_db10, clean_db10;
     uint16_t   got_cp_ack, noisy_at;
     int        got_e;
@@ -250,6 +254,14 @@ typedef struct {
 /* Returns 0, or -1 if the configuration cannot work (state is P34_FAILED). */
 int     p34d_init(p34d_t *p, const p34d_cfg *cfg);
 uint8_t p34d_tick(p34d_t *p, int16_t rx);
+/* (0.9.0, #68) p34d_tick with the upstream's slip watch (v34up.h, v34slip_*)
+ * in sl, storage of the owner's that nothing else uses while it is given;
+ * NULL: none (p34d_tick). Given, it is used in data mode (B1 passed, no
+ * renegotiation under way) and in the 4-point sequences of Phases 3 and 4
+ * (TRN, Ja, CPt, CP, E; a renegotiation's too), started again at each
+ * change between the two (slip_ok); each repair is a note (rule SUPR_V90D_SLIP, action repair,
+ * cause frames) */
+uint8_t p34d_tick_slip(p34d_t *p, int16_t rx, v34slip_t *sl);
 /* From data mode: start a rate renegotiation (9.6.1.1). The state leaves
  * P34_DATA and comes back to it when both directions carry data again; no
  * user bit is lost downstream. Returns 0, or -1 when not in data mode. */

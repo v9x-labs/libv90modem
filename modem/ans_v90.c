@@ -217,7 +217,11 @@ const ans_scheme_t ans_p2 = { tick_p2, NULL, NULL, NULL, NULL, NULL, ans_mod_ech
 static int16_t tick_v90(answer_t *a, int16_t rx)
 {
     int16_t tx;
-    a->pcm = p34d_tick(&a->p34, rx);
+    /* (0.9.0, #68) the upstream slip watch (answer.h u.slip): not in a
+     * retrain of a V.92 or V.34 call's, whose figures between engines are
+     * still read from its engine (mod_scheme) */
+    a->pcm = p34d_tick_slip(&a->p34, rx, (a->cfg.v8_opts & ANS_V8_OPT_UP_SLIP)
+                                         && (a->modulation == ANS_MOD_NONE || a->modulation == ANS_MOD_V90) ? &a->u.slip : NULL);
     tx = (int16_t)v90_octet_linear(a->p2cfg.alaw, a->pcm);
     if (a->p34.state == P34_RETRAIN) {
         if (a->p34.rd_unanswered == P34_RD_RETRAIN) a->rd_gone |= ANS_RD_PENDING | ANS_RD_SPENT;
