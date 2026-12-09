@@ -546,7 +546,12 @@ each way with no error, no lock lost, no retrain.
   with 83.8 % right (`test_bearer`; not yet through the 900 s
   `make bearer-soak`); V.22bis retrains every 4 s or so (about 35 % right);
   V.34 retrains and renegotiates all the time (some 10 %), with +100 ppm
-  from the start no start-up; V.90 no start-up either way.
+  from the start no start-up; V.90 no start-up either way. With
+  `V90M_OPT_UP_SLIP_REPAIR` at both ends (0.9.0, #68) each V.34 receiver
+  moves back in step at each slip it sees, data mode and Phases 3 and 4
+  alike: +-20, +-60 and +-100 ppm, each way and both, hold 60 s of data at
+  976 to 997 per mille with no renegotiation or retrain
+  (`test_v34_upslip`).
 - **V.90 / V.92 on a drifting bearer** (sim/impair `drift+100`, `drift-100`,
   `drift+60`, `drift-60`, `drift+20`: a drop/repeat buffer, both
   directions, from the start of the call; 10 seeds, `tools/ab-run.sh -m
@@ -580,6 +585,20 @@ each way with no error, no lock lost, no retrain.
   reaches no data mode, with the downstream alone slipping as well as
   with the upstream alone (where we traced it, a slip fell inside B1u,
   which fails: the watch is data mode's).
+- **A slip in V.92's PCM upstream before data mode** (#68's watch is data
+  mode's alone). B1u is 48 data frames of 12 symbols, 576 symbols (72 ms)
+  at the end of Phase 4; a slip inside it fails the start-up
+  (`V92D_ERR_B1`). Traced once, `drift+100` on the upstream alone with
+  `V90M_OPT_UP_SLIP_REPAIR`: the call's only V.92 start-up entered B1u's
+  state (ED) at sample 68645, a slip came some 600 samples later, and B1u
+  ended with 194 bits wrong; the call then reached no data mode in 60 s
+  (what its later start-ups did was not looked into). Repairing it would
+  mean watching B1u from the decoder's restart 144 symbols in, B1's
+  verdict judging only the frames after a repair (loosening the check that
+  stops a start-up whose decoder is wrong), and still losing the slips of
+  B1u's last 200 or so symbols, which no test can confirm before it ends.
+  Not done. V.92's Phase 3 and 4 upstream sequences are not watched
+  either: a slip there is the start-up's to bear, as before 0.9.0.
 - **An AudioCodes-style gateway** (lateness spikes re-timed over 35 ms, the
   echo moving with them): V.32bis and V.22bis hold (V.22bis retrains); V.34
   58.7 % right over 900 s; V.90 lost after 208 s.

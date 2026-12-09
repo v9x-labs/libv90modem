@@ -18,7 +18,8 @@
  *     (#61's, docs/limits.md);
  *   - clean, loss and ht802v2-wrap: on, no repair at all and the same bits
  *     as off (the watch reads no slip where there is none);
- *   - V.34 over drift+60: the option changes nothing;
+ *   - V.34 over drift+60: no v90d_slip record (V.34's own watch's are
+ *     v34_slip: test_v34_upslip), more bits right than off;
  *   - V.92 over drift+60: its PCM upstream holds (test_v92_upslip), no
  *     V.90 repair and no more retrains or fewer bits right than off.
  * Printed per case: per mille delivered right, bits checked and wrong,
@@ -159,7 +160,8 @@ int main(void)
     run("V.34", "drift+60", 0, BASE, &off);
     run("V.34", "drift+60", 0, WITH, &on);
     show("V.34", "drift+60", "both", "on", &on);
-    same(&off, &on);
+    CHECK_EQ_I(off.slips[0] + off.slips[1], 0); CHECK_EQ_I(on.slips[0] + on.slips[1], 0);
+    CHECK(on.r.data); CHECK(on.r.bits - on.r.errs > off.r.bits - off.r.errs);
     run("V.92", "drift+60", 0, BASE, &off);
     run("V.92", "drift+60", 0, WITH, &on);
     show("V.92", "drift+60", "both", "off", &off); show("V.92", "drift+60", "both", "on", &on);

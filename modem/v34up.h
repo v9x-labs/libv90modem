@@ -262,12 +262,13 @@ int      v34up_ec_schedule(ec_t *ec, ecdly_t *ecd, int measure, int diff, int16_
  * such trial in a row.
  *
  * The owner's storage, used only while it watches (an answering V.90
- * call's union: answer_t.u.slip): v34slip_init on the first symbol of each
+ * call's union: answer_t.u.slip; V.34's own, v34dx_tick_slip:
+ * answer_t.u.v34w.slip, orig_t.e.v34w.slip): v34slip_init on the first symbol of each
  * data mode (B1 passed, no renegotiation) or run of the sequences, then
  * v34slip_tick in place of v34up_tick on each sample and v34slip_data in
  * place of v34up_data (v34slip_dec4 of v34up_dec4) on each symbol, until
  * it ends (the owner's flag, p34d_t.slip_ok). A repair sets fixed, for
- * the owner's note (rule SUPR_V90D_SLIP). */
+ * the owner's note (rule SUPR_V90D_SLIP; V.34's own, SUPR_V34_SLIP). */
 #define V34UP_SL_KEEPS  8       /* keeps' clocks kept: timing's rate over them */
 #define V34UP_SL_EVERY  32      /* symbols between keeps (calm ones) */
 #define V34UP_SL_FLUSH  24      /* trial symbols before the error counts: the equaliser's span */

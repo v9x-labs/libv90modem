@@ -86,6 +86,8 @@ enum {
     SUPR_V90D_SLIP,         /* a sample dropped or repeated: a receiver a sample away took the place (repair) */
     /* (0.9.0, #68) the PCM upstream's slip watch (v92_p34d.h v92slip_t), V.92's answerer, when it runs */
     SUPR_V92D_SLIP,         /* a sample dropped or repeated: the decoder moved back in step (repair) */
+    /* (0.9.0, #68) the same watch as SUPR_V90D_SLIP's, V.34's own (v34dx_tick_slip), either role */
+    SUPR_V34_SLIP,          /* a sample dropped or repeated: a receiver a sample away took the place (repair) */
     SUPR_COUNT
 };
 

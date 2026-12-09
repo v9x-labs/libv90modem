@@ -1,6 +1,7 @@
 /* V.34 answer modem. See v34ans.h. */
 #include <string.h>
 #include "v34ans.h"
+#include "compiler.h"
 #include "v34sr.h"
 
 #define RETRAIN_SILENCE 560     /* 70 ms (11.5.2) */
@@ -67,7 +68,9 @@ static void p2_retrains(v34ans_t *a)
     a->retrains += a->p2.retrains; a->retrains_ours += a->p2.retrains;
 }
 
-int16_t v34ans_tick(v34ans_t *a, int16_t rx)
+/* v34ans_tick and v34ans_tick_slip: one body, each a copy of its own (as
+ * v34dx_tick's): without the slip watch, v34dx_tick as before */
+static V90M_INLINE_ALWAYS int16_t tick(v34ans_t *a, int16_t rx, v34slip_t *sl)
 {
     int16_t out = 0;
     switch (a->state) {
@@ -93,7 +96,7 @@ int16_t v34ans_tick(v34ans_t *a, int16_t rx)
     case V34A_TRAINING:
     case V34A_DATA:
     case V34A_RENEG:
-        out = v34dx_tick(&a->dx, rx);
+        out = sl ? v34dx_tick_slip(&a->dx, rx, sl) : v34dx_tick(&a->dx, rx);
         if (a->dx.state == DX_DATA) {
             if (a->state != V34A_DATA) {        /* data mode begins: the MP agreed */
                 if (a->state == V34A_TRAINING) { a->connects++; a->retrains_now = 0; }
@@ -128,6 +131,9 @@ int16_t v34ans_tick(v34ans_t *a, int16_t rx)
     }
     return out;
 }
+
+int16_t v34ans_tick(v34ans_t *a, int16_t rx) { return tick(a, rx, NULL); }
+int16_t v34ans_tick_slip(v34ans_t *a, int16_t rx, v34slip_t *sl) { return tick(a, rx, sl); }
 
 int v34ans_tx_rate(const v34ans_t *a) { return a->state == V34A_DATA ? a->dx.tx_rate : 0; }
 int v34ans_rx_rate(const v34ans_t *a) { return a->state == V34A_DATA ? a->dx.rx_rate : 0; }

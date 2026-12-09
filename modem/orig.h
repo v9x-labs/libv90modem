@@ -185,6 +185,8 @@ typedef enum {
 #define ORIG_OPT_V90_SLIP    0x400000u
 /* V.90's and V.92's click renegotiation (0.9.0, #29; V90M_OPT_CLICK_RENEG): start_v90 */
 #define ORIG_OPT_CLICK_RENEG 0x800000u
+/* V.34's slip watch (0.9.0, #68; V90M_OPT_UP_SLIP_REPAIR): e.v34w.slip, v34dx_tick_slip */
+#define ORIG_OPT_UP_SLIP     0x1000000u
 /* orig_cfg.v23_opts (a field of its own: the high bits of modes are
  * other options), the numbers of ANS_V23_OPT_*, with V8_MOD_V23 or
  * V8_MOD_V23HD:
@@ -249,6 +251,10 @@ typedef struct {
     union {
         struct { v22bis_t v22; v32_t v32; } leg;   /* ORIG_LEGACY, ORIG_V22, ORIG_V32 */
         v34orig_t v34;                             /* ORIG_V34 */
+        /* (0.9.0, #68) ORIG_V34 with ORIG_OPT_UP_SLIP: the same engine
+         * (v34w.v34 is v34) and the slip watch's storage after it, within
+         * what v90 takes: orig_t keeps its size */
+        struct { v34orig_t v34; v34slip_t slip; } v34w;
         v90a_t    v90;                             /* ORIG_V90 */
         x2c_t     x2;                              /* ORIG_X2 */
         v8bisr_t  k56r;                            /* ORIG_V8 with K56flex offered: V.8bis */

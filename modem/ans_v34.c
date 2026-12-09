@@ -52,14 +52,21 @@ void ans_start_v34(answer_t *a)
     v34ans_cfg c;
     ans_v34_cfg(a, &c);
     /* the echo search (0.9.0, #26): its state in u (answer.h) */
-    c.srch = (a->cfg.v8_opts & ANS_V8_OPT_V34_ECHO_SEARCH) ? &a->u.srch : NULL;
+    c.srch = (a->cfg.v8_opts & ANS_V8_OPT_V34_ECHO_SEARCH) ? &a->u.v34w.srch : NULL;
     v34ans_init(&a->v34, &c);
     ans_enter(a, ANS_V34); a->t = 0;
 }
 
+/* (0.9.0, #68) the slip watch's storage (answer.h u.v34w.slip), or NULL */
+static v34slip_t *slip_watch(answer_t *a)
+{
+    if (!(a->cfg.v8_opts & ANS_V8_OPT_UP_SLIP)) return NULL;
+    return a->modulation == ANS_MOD_NONE || a->modulation == ANS_MOD_V34 || a->modulation == ANS_MOD_V90 ? &a->u.v34w.slip : NULL;
+}
+
 static int16_t tick(answer_t *a, int16_t rx)
 {
-    int16_t tx = v34ans_tick(&a->v34, rx);
+    int16_t tx = v34ans_tick_slip(&a->v34, rx, slip_watch(a));
     if (a->v34.from_v90) {
         /* the caller chose V.34 in INFO1a: a retrain is Phase 2 of V.90
          * again, whoever began it (V.90 9.2.1.1.8), with the silence and

@@ -332,6 +332,7 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
         if (cfg->modulations & V90M_MOD_VFC) oc.opts |= ORIG_OPT_VFC;
         if (cfg->options & V90M_OPT_V90_SLIP_REPAIR) oc.opts |= ORIG_OPT_V90_SLIP;
         if (cfg->options & V90M_OPT_CLICK_RENEG) oc.opts |= ORIG_OPT_CLICK_RENEG;
+        if (cfg->options & V90M_OPT_UP_SLIP_REPAIR) oc.opts |= ORIG_OPT_UP_SLIP;
         oc.getbit = cfg->getbit;
         oc.putbit = cfg->putbit;
         oc.user = cfg->user;
@@ -1678,7 +1679,8 @@ typedef char dec_check_rules[(int)V90M_RULE_RESYNC == SUPR_RESYNC && (int)V90M_R
                               && (int)V90M_RULE_V90A_SLIP == SUPR_V90A_SLIP
                               && (int)V90M_RULE_HST_CAP == SUPR_HST_CAP && (int)V90M_RULE_HST_LOUDER == SUPR_HST_LOUDER
                               && (int)V90M_RULE_VFC_LOST == SUPR_VFC_LOST && (int)V90M_RULE_V90D_SLIP == SUPR_V90D_SLIP
-                              && (int)V90M_RULE_V92D_SLIP == SUPR_V92D_SLIP && SUPR_V92D_SLIP + 1 == SUPR_COUNT ? 1 : -1];
+                              && (int)V90M_RULE_V92D_SLIP == SUPR_V92D_SLIP && (int)V90M_RULE_V34_SLIP == SUPR_V34_SLIP
+                              && SUPR_V34_SLIP + 1 == SUPR_COUNT ? 1 : -1];
 
 const char *v90m_rule_name(v90m_rule rule)
 {
@@ -1694,7 +1696,7 @@ const char *v90m_rule_name(v90m_rule rule)
         "sup_dead", "sup_lost", "sup_slip", "sup_hole", "sup_step", "sup_long", "sup_unknown", "sup_noise", "sup_room",
         "echo_wait", "echo_b1_wait", "echo_moved", "echo_b1_resume", "echo_tx_slip", "echo_reneg",
         "v32_slip", "noisy_training", "v92_off", "v92_mild", "v92_frames", "v90a_slip", "hst_cap", "hst_quieter",
-        "hst_louder", "vfc_lost", "v90d_slip", "v92d_slip" };
+        "hst_louder", "vfc_lost", "v90d_slip", "v92d_slip", "v34_slip" };
     typedef char rows[sizeof names / sizeof names[0] == SUPR_COUNT ? 1 : -1];
     (void)sizeof(rows);
     return (unsigned)rule < sizeof names / sizeof names[0] ? names[rule] : "?";

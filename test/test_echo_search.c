@@ -56,7 +56,7 @@ static int16_t a_tick(void *u, int16_t rx)
 static int16_t o_tick(void *u, int16_t rx) { return orig_tick((orig_t *)u, rx); }
 
 #define MODES (V8_MOD_V34 | V8_MOD_V32 | V8_MOD_V22 | V8_MOD_V21)
-#define S (&A.u.srch)                           /* the answerer's search */
+#define S (&A.u.v34w.srch)                           /* the answerer's search */
 
 /* an ATA's echo some 290 ms away, far_a strong */
 static void line_cfg(line34_cfg *lc, double far_a)

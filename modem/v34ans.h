@@ -85,6 +85,8 @@ typedef struct {
 
 void    v34ans_init(v34ans_t *a, const v34ans_cfg *cfg);
 int16_t v34ans_tick(v34ans_t *a, int16_t rx);
+/* (0.9.0, #68) with the receiver's slip watch in sl, or NULL (v34dx_tick_slip) */
+int16_t v34ans_tick_slip(v34ans_t *a, int16_t rx, v34slip_t *sl);
 /* data signalling rates in bit/s, 0 before data mode: tx = answer -> call */
 int     v34ans_tx_rate(const v34ans_t *a);
 int     v34ans_rx_rate(const v34ans_t *a);

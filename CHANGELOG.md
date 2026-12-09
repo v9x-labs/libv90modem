@@ -419,6 +419,37 @@ report nothing changes, sample for sample.
   is the answering engine's and does not move (106568 on x86-64, 106256
   on armv5 and armv7).
 
+### Added, either role: V.34's slip watch (#68)
+
+`V90M_OPT_UP_SLIP_REPAIR` (V.90's, below) now covers V.34 itself, either
+role: V.90 upstream's watch on our own V.34 receiver, in data mode and in
+the 4-point sequences of Phases 3 and 4, at the caller and at the
+answerer (V.34 chosen by V.8, or by V.90's Phase 2). Each repair is a
+decision record `v34_slip` (`V90M_RULE_V34_SLIP`, appended;
+`V90M_ACT_REPAIR`, cause `rx_frames`). With the echo search on as well it
+stands aside while the search has the receiver. Its 3.6 KB sit beside
+the echo search's state in the answering engine's union (`u.srch` is now
+`u.v34w.srch`) and beside V.34's engine in the calling one's; the owner
+hands it to each sample (`v34dx_tick_slip`, `v34ans_tick_slip`,
+`v34orig_tick_slip`, new), and the mode it watches in is a byte of
+`v34dx_t`'s tail padding: `v90m_mem_size` and every engine's size do not
+move. docs/api.md, "The slip watch"; docs/limits.md.
+
+- Bearer A/B (`tools/ab-run.sh -m V.34`, all 14 profiles, 10 seeds,
+  main at 39efcb2 with `-o 512` against `build/bearer-trial -o 768`, the
+  option at both ends): 91 to 121 of 140 pass, none the other way
+  (McNemar p = 1.9e-9). Per mille right: `drift+20` 807 to 995,
+  `drift+100` 227 to 976, `drift-100` 795 to 977 (each 0 to 10 of 10);
+  `drift+60` and `drift-60` 966 to 986, at 31200 instead of 4800 both
+  ways. The other nine profiles the same, trial for trial; no trial with
+  fewer bits right. V.90's and V.92's A/Bs on the same commit as before.
+- Off, nothing changes (the replay proof against main; every golden
+  output but test_sup_shadow's, test_v90_upslip's, test_answer_v90_v34's
+  and the new test's). ARMv5 cost off: v34 32433777 to 32430760, the
+  others within 0.001 % (v92a as above); the V.34 engines' ticks are one
+  body inlined twice (`V90M_INLINE_ALWAYS`, new in modem/compiler.h),
+  5.7 KB more ARMv5 code. New test: test/api/test_v34_upslip.c.
+
 ### Added, answering: V.92's PCM upstream slip watch (#68)
 
 `V90M_OPT_UP_SLIP_REPAIR` (V.90's, below) now covers the answering V.92
@@ -468,7 +499,7 @@ quarter of the receiver's and under the limit takes its place on the same
 symbol, the decoder never out of step. Each is a decision record
 `v90d_slip` (`V90M_RULE_V90D_SLIP`, appended; `V90M_ACT_REPAIR`, cause
 `rx_frames`). Its storage is the answering engine's union:
-`v90m_mem_size` does not move. Not V.34; V.92's PCM upstream: above.
+`v90m_mem_size` does not move. V.34 itself and V.92's PCM upstream: above.
 docs/api.md, "The slip watch"; docs/limits.md.
 
 - Bearer A/B (`tools/ab-run.sh -m V.90`, all 14 profiles, 10 seeds,
