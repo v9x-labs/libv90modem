@@ -179,6 +179,25 @@ new level decides it. Our receiver gains too: the louder echo of our own
 data cost it 3 dB (19.4 dB with about 4 trellis violations a second in
 these calls, 22.3 dB and none in vfc_p10).
 
+### A V.32bis start-up missed with V.FC on (2026-12-08)
+
+One of two calls from a Courier set to V.32bis (`vfc-on-v32-courier-calls`)
+failed with `V32_ERR_NO_TONE`; with V.FC off, 2 of 2 connected. Our
+detection did not take the tone: the call replayed (`v90m-replay -C -B`)
+gives our transmit to the sample (0 differ) and the same failure at the
+same time, and replayed with V.FC off it fails the same way at the same
+time. The Courier's AA came 1.152 s after our tone's onset (1.155 s and
+1.160 s in good calls); we cut the tone 111 ms later and sent AC 72 ms
+after that, as in every good call. The Courier never answered it: its AA
+went on for 36 s, to its NO CARRIER. What we sent, from the tone's first
+sample to 85 ms into AC (where the good calls' replies make the two
+diverge), is sample for sample the same in the failed call and the good
+call with V.FC on (`vfc-on-v32-courier-calls-2`): the Courier missed a
+signal it took in the other call, so the miss is the Courier's. The one
+V.FC difference it heard against the calls with V.FC off is the ID under
+the tone, then 4 dB under it; it is now 11 dB under ("Level"), as the
+Courier's own.
+
 ## CPU
 
 `make cost` (test/bench_vfc.c): a call recorded on the host, the answerer
