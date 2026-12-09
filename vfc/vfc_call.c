@@ -98,7 +98,7 @@ void vfc_call_init(vfc_call_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn
 {
     unsigned i;
     v->state = VFCC_WATCH; v->err = VFCC_OK;
-    v->id_ok = 0; v->rx_stage = RXS_OFF;
+    v->id_ok = 0; v->rx_stage = RXS_OFF; v->clr = 0;
     v->gain = clip_gain(gain_q12);
     v->n = 0; v->t = 0;
     tonedet_init(&v->ans, TONEDET_2100);

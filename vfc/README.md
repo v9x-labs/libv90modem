@@ -163,8 +163,8 @@ setting on), when the gain was `tx_level * 4096 / 2153` (the data at
 - Our own signal, as sent, decoded by `vfc_call`'s receiver: SNR 37.5 dB,
   0 trellis violations in data, 27 frames all good, none sent twice (the
   Courier acknowledged our seven I frames in turn and asked for none
-  again: its BLERs fell on the flag fill between frames). Nothing wrong
-  that our receiver can see.
+  again: its BLERs were not on our frames). Nothing wrong that our
+  receiver can see.
 - The calls before, our signal at the spec's -17.3 dBm0 (vfc_p9, vfc_p10,
   no error control): the Courier printed 348 of 348 test lines clean.
 - The same Courier's HST took our data clean at -18 dBm0 and lost a third
@@ -174,9 +174,10 @@ setting on), when the gain was `tx_level * 4096 / 2153` (the data at
 - The ID under ANSam measured on the sent side: 4 dB under the tone
   (spec 11.1, vfc_p10 11.4). Every caller hears it.
 
-That the level caused the BLERs is inferred, not shown: a live call at the
-new level decides it. Our receiver gains too: the louder echo of our own
-data cost it 3 dB (19.4 dB with about 4 trellis violations a second in
+The level did not cause the BLERs: at the new level (e7bc917) they stayed,
+4 to 7 a call. They come from the end of the call ("Hanging up"). Our
+receiver gains from the level too: the louder echo of our own data cost it
+3 dB (19.4 dB with about 4 trellis violations a second in
 these calls, 22.3 dB and none in vfc_p10).
 
 ### A V.32bis start-up missed with V.FC on (2026-12-08)
@@ -197,6 +198,24 @@ signal it took in the other call, so the miss is the Courier's. The one
 V.FC difference it heard against the calls with V.FC off is the ID under
 the tone, then 4 dB under it; it is now 11 dB under ("Level"), as the
 Courier's own.
+
+## Hanging up
+
+`v90m_cleardown` in data mode holds our carrier `VFC_CLEAR_MS` (700 ms),
+the host's bits going on, then ends the call (`V90M_END_CLEARDOWN_OURS`).
+Before it, V.FC had nothing to send, so the host stopped the line at once.
+
+Why, from the bench (2026-12-09, `vfc2-*`, e7bc917): at the new level the
+Courier still counted BLERs, 4 and 5 calling us, 7 and 7 called by us,
+with Blocks resent 0 and every frame of ours decoding good. The count did
+not grow with the call (26 s holds gave 4 to 6, 46 s ones 4 and 5). What
+does follow it is the end: after V.42's DISC and UA our line went silent
+within 52 ms, and the Courier held its own carrier about 470 ms after its
+DISC whatever we did, so its V.FC receiver ran on our silence for 430 ms
+(BLERs 4, 5, 4, 6 over four calls) or 510 and 530 ms (7 and 7, the calls
+where we sent DISC). V.32bis left it 82 ms of silence and V.34 191 ms (its
+cleardown), both with 0 BLERs and the same 7 blocks. Inferred, not
+measured inside the Courier: a live call with the hold decides it.
 
 ## CPU
 

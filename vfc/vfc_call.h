@@ -66,6 +66,7 @@ typedef struct {
     uint8_t  state, err;
     uint8_t  id_ok;                 /* the ID heard */
     uint8_t  rx_stage;              /* RXS_* (vfc_call.c) */
+    uint8_t  clr;                   /* the host's cleardown: our carrier held (modem/orig.c) */
     int16_t  gain;                  /* our transmit level, Q12 of the spec's */
     int32_t  n;                     /* samples since vfc_call_init: rx[n] in, tx[n] out */
     int32_t  t;                     /* samples since our 800 Hz began */

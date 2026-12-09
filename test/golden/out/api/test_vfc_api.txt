@@ -27,4 +27,7 @@ our caller with V.FC, an answerer without
 the levels at tx_level 3961
   the answer tone -0.4 dB re tx_level, the ID 11.1 dB under it
   data: the caller's -7.1 dB re tx_level, the answerer's -7.1 dB
-test_vfc_api: 146 checks, 0 failures
+our cleardown
+  the answerer's cleardown: 0; its carrier until 0.700 s, ended at 0.700 s, 4
+  the caller's cleardown: 0; its carrier until 0.700 s, ended at 0.700 s, 4
+test_vfc_api: 162 checks, 0 failures

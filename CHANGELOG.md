@@ -39,9 +39,13 @@ yet tried live against a real V.FC modem in either role. From our own spec of th
   spec's -10.2 dBm0 tone): the ID 11 dB, the 800-baud channels 1 to 1.5
   dB, the trainings and the data 7.1 dB. First live calls (our answerer
   at the bench's -12 dBm0, every V.FC signal at it): CONNECT 14400/VFC/LAPM
-  2 of 2, but the Courier counted 4 and 6 block errors in 26 s of our
-  data while all of its frames reached us good, and the ID only 4 dB
-  under the tone (`vfc/README.md`, "Level").
+  2 of 2, with the ID only 4 dB under the tone (`vfc/README.md`,
+  "Level"). The Courier's block errors there were our hangup's (below).
+- `v90m_cleardown` in V.FC data mode, either role: V90M_OK, our carrier held
+  700 ms with the host's bits (`VFC_CLEAR_MS`), then `V90M_END_CLEARDOWN_OURS`.
+  Before, nothing to send: the host stopped at once, and a Courier, which
+  holds its carrier about 0.5 s after V.42's DISC and UA, counted 4 to 7
+  BLERs a call on our silent line (`vfc/README.md`, "Hanging up").
 - `v90m_get_vfc` and `v90m_status.vfc` (`v90m_vfc`, appended after
   `echo`, versioned by size): the caller's frames and ours, for the call
   log; `v90m-replay -C` offers V.FC and prints them. ABI: `v90m_status`

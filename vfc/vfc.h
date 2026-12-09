@@ -40,13 +40,17 @@
  * level, so V.FC's gain is that level * 4096 / VFC_ANS_RMS: every V.FC
  * signal sits under the configured level as the Courier's sit under its
  * answer tone (the ID 11 dB, the 800-baud channel 1.5 dB, the training and
- * the data 7.1 dB). Why: at the data's -12 dBm0 a USR Courier V.Everything
- * counted 4 and 6 block errors in 26 s of our data, none of its own
- * reaching us bad; at -17.3 dBm0 (vfc_p9, vfc_p10) it took 348 of 348
- * text lines clean (vfc/README.md, "Level"). The same Courier's HST took
- * our data clean at -18 dBm0 and lost a third of it at -12
- * (docs/history/hst-facts.md, "Level"). */
+ * the data 7.1 dB). Why: the Courier sends its own that way, and with the
+ * ID only 4 dB under the tone it missed a V.32bis start-up once
+ * (vfc/README.md, "Level"). The BLERs it counted at the old level were
+ * not the level's: they stayed at the new one, and come from the end of
+ * the call (VFC_CLEAR_MS). */
 #define VFC_ANS_RMS     4873
+/* A cleardown (v90m_cleardown) holds our carrier this long, the host's
+ * bits going on, then ends the call: a Courier holds its own about 0.5 s
+ * after V.42's DISC and UA, and while it hears our line silent its V.FC
+ * receiver counted 4 to 7 BLERs a call (vfc/README.md, "Hanging up") */
+#define VFC_CLEAR_MS    700
 static inline int vfc_gain_of_level(int level_rms)
 {
     int64_t g = (int64_t)level_rms * 4096 / VFC_ANS_RMS;

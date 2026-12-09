@@ -54,6 +54,7 @@ typedef struct {
 typedef struct {
     uint8_t  state, err;
     uint8_t  heard800, s_heard, synced;
+    uint8_t  clr;                   /* the host's cleardown: our carrier held (modem/ans_vfc.c) */
     int32_t  t;                     /* samples in this state */
     int32_t  t_end;                 /* the state's next event, samples into it (-1 none) */
     int16_t  gain;                  /* our transmit level, Q12 of the spec's */

@@ -81,7 +81,7 @@ void vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn p
 {
     unsigned i;
     v->state = VFCA_ANS; v->err = VFCA_OK;
-    v->heard800 = v->s_heard = v->synced = 0;
+    v->heard800 = v->s_heard = v->synced = 0; v->clr = 0;
     v->t = 0; v->t_end = -1;
     v->gain = clip_gain(gain_q12);
     v->get = get; v->put = put; v->user = user;

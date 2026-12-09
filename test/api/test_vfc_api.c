@@ -7,8 +7,8 @@
  * through the API: V.FC both ways with the frames each logs; our caller
  * with V.FC against an answerer without it (the same modulation as
  * without V.FC, CM 1.44 s later), and with V.FC alone (V90M_END_NO_COMMON).
- * Last the levels: the ID under our answer tone, each end's data under
- * tx_level.
+ * Then the levels: the ID under our answer tone, each end's data under
+ * tx_level. Last our cleardown, either role: our carrier held 700 ms.
  * Linked with the development archive (sim/vfccall). */
 #include <stdio.h>
 #include <string.h>
@@ -346,9 +346,8 @@ static void caller_others(void)
  * (-12 dBm0): our answer tone at it; the ID under the tone 11.0 dB as the
  * spec's (the tone with V.FC less the tone without: the same tone, so the
  * difference is the ID); each end's data 7.1 dB under tx_level (the
- * spec's -17.3 dBm0 under its -10.2 tone). At -12 dBm0 for the data a
- * Courier counted block errors, and with the ID 4 dB under the tone it
- * missed a V.32bis start-up (vfc/README.md, "Level") */
+ * spec's -17.3 dBm0 under its -10.2 tone). With the ID 4 dB under the
+ * tone a Courier missed a V.32bis start-up (vfc/README.md, "Level") */
 static double db(double a, double b) { return 10.0 * log10(a / b); }
 static void levels(void)
 {
@@ -389,6 +388,49 @@ static void levels(void)
     close_ends();
 }
 
+/* our cleardown (v90m_cleardown) in data mode, either role: V90M_OK, our
+ * carrier held VFC_CLEAR_MS (700 ms: a Courier's receiver counted BLERs
+ * on our line gone silent before it dropped, vfc/README.md "Hanging up"),
+ * then V90M_END_CLEARDOWN_OURS; before data mode, V90M_ESTATE */
+static void hangup_one(int caller_clears)
+{
+    end_t *us = caller_clears ? &ec : &ea;
+    v90m_state st;
+    long k, quiet_at = -1, end_at = -1;
+    int rc;
+    ec_rx = ea_rx = 0;
+    open_end(&ec, V90M_ROLE_ORIGINATE, V90M_MOD_V34 | V90M_MOD_VFC);
+    open_end(&ea, V90M_ROLE_ANSWER, V90M_MOD_V34 | V90M_MOD_VFC);
+    if (!ec.m || !ea.m) return;
+    CHECK_EQ_I(v90m_cleardown(us->m), V90M_ESTATE);
+    CHECK(to_data() > 0);
+    step2(8000);
+    rc = v90m_cleardown(us->m);
+    for (k = 0; k < 8000L * 2 && end_at < 0; k++) {
+        int16_t ct, at, mine;
+        v90m_process_linear(ec.m, &ec_rx, &ct, 1);
+        v90m_process_linear(ea.m, &ea_rx, &at, 1);
+        ea_rx = ct; ec_rx = at;
+        mine = caller_clears ? ct : at;
+        if (mine > 200 || mine < -200) quiet_at = -1; else if (quiet_at < 0) quiet_at = k;
+        v90m_get_state(us->m, &st);
+        if (st.end) end_at = k;
+    }
+    printf("  the %s's cleardown: %d; its carrier until %.3f s, ended at %.3f s, %d\n", caller_clears ? "caller" : "answerer",
+           rc, quiet_at / 8000.0, end_at / 8000.0, st.end);
+    CHECK_EQ_I(rc, V90M_OK);
+    CHECK_EQ_I(st.end, V90M_END_CLEARDOWN_OURS);
+    CHECK(end_at >= 8L * 700 - 2 && end_at <= 8L * 700 + 2);
+    CHECK(quiet_at >= 8L * 690);         /* our carrier on to the end */
+    close_ends();
+}
+static void hangup(void)
+{
+    printf("our cleardown\n");
+    hangup_one(0);
+    hangup_one(1);
+}
+
 int main(void)
 {
     test_cfg();
@@ -396,5 +438,6 @@ int main(void)
     both_vfc();
     caller_others();
     levels();
+    hangup();
     T_REPORT("test_vfc_api");
 }
