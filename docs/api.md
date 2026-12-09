@@ -163,6 +163,7 @@ values. The rule:
 | `V90M_OPT_RETRAIN_CLEAN` | 0x0040 | (added in 0.9.0, #30) in `.options` only (in `.modulations` 0x0040 is `V90M_MOD_BELL103`), off by default, either role, V.34 when V.8 chose it and the V.90 / V.92 answerer's V.34 upstream: the training watch, a retrain once the noise a start-up trained in has gone; see "The training watch" |
 | `V90M_OPT_V92_RATE_UP` | 0x0020 | (added in 0.9.0, #31) in `.options` only (in `.modulations` 0x0020 is `V90M_MOD_V92`), off by default, answering V.92 only: its PCM upstream raised again after a drop of ours, once the line is back to the noise its start-up trained on; see "The V.92 rate-up" |
 | `V90M_OPT_V90_SLIP_REPAIR` | 0x0200 | (added in 0.9.0, #61) in `.options` only (in `.modulations` 0x0200 is `V90M_MOD_K56`), off by default, calling, V.90 and V.92 (their PCM downstream; not x2 or K56flex): the downstream's slip watch, a sample dropped or repeated on a packet bearer repaired in place; answering: ignored; see "The slip watch" |
+| `V90M_OPT_UP_SLIP_REPAIR` | 0x0100 | (added in 0.9.0, #68) in `.options` only (in `.modulations` 0x0100 is `V90M_MOD_X2`), off by default, answering V.90 and V.92, and V.34 in either role (not x2 or K56flex): the slip watch of our V.34 receiver and of V.92's PCM upstream, a sample dropped or repeated on a packet bearer repaired in place, V.90's V.34 upstream and V.34's receiver in data mode and in Phases 3 and 4, V.92's PCM upstream in data mode; calling V.90 or V.92: ignored; see "The slip watch" |
 | `V90M_OPT_HST_ADAPT` | 0x0080 | (added in 0.9.0, #51) in `.options` only (in `.modulations` 0x0080 is `V90M_MOD_BELL212A`), off by default, answering HST, holding the forward channel: our forward ceiling the supervisor's, lifted from 9600 to 14400 and put back by the share of our frames sent again, in place of the fixed 9600 (`V90M_OPT_HST_FWD_FULL`, when also set, wins: no ceiling), and our level, 3 to 9 dB under the configured one by the same share (`V90M_OPT_HST_FULL_LEVEL`, when also set, wins: the configured level); see "HST's forward ceiling and level" |
 | `V90M_OPT_CLICK_RENEG` | 0x0008 | (added in 0.9.0, #29) in `.options` only (in `.modulations` 0x0008 is `V90M_MOD_V34`), off by default, calling, V.90 and V.92 (not x2 or K56flex): a receiver lost to a click (its decision feedback running away) comes back by a renegotiation at the same rates instead of a retrain; answering: ignored; see "The click renegotiation" |
 | `V90M_OPT_K56_REAL` | 0x800000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56`: K56flex's training with a real server's lengths (Gough Lui's server, measured: TRN1C 16416, Js until the client's S is heard and 0.3 s more, TRN2A 8320, TRN2B at least 4080) instead of SM56's; no S within 11 s of Js: `V90M_END_K56_FAILED`. `v90m_k56.profile` says which ran; calling: ignored |
@@ -447,7 +448,7 @@ after the end until `v90m_reset`. A struct and a function of their own, as
 | `V90M_CAUSE_RX_ERRORS` (`rx_errors`) | ours: our receiver's errors too many for the rate. V.34 and answering V.90: the rate drop (a renegotiation, or a retrain with no lower rate), and from 0.8.0 the error watch's first answer to a possible slip, a renegotiation at the same rates before any drop; V.92's upstream drop; the calling V.90 / V.92 receiver's watch (a renegotiation down, or a retrain); answering x2: a rate change's B1 more than 1 in 8 wrong, and from 0.8.0 a deaf upstream (its error over the rate's limit for 5 s in data mode; past two retrains `V90M_END_RETRAIN_FAILED`); V.32bis's (from 0.9.0 a renegotiation down to the rate the error allows, or at the lowest rate a retrain); HST's frame errors (our 0x2R one rate lower) |
 | `V90M_CAUSE_RX_LOST` (`rx_lost`) | ours: our receiver lost the far end's data or signal (V.34's and answering V.90's dead receiver; HST holding back: the receiver out of data, or the forward carrier gone) |
 | `V90M_CAUSE_HOST` (`host`) | ours: `v90m_retrain`, or (0.9.0) `v90m_renegotiate` |
-| `V90M_CAUSE_RX_FRAMES` (`rx_frames`; added in 0.7.7) | ours: our V.34 receiver found itself out of step with the far end's data frames (V.34 in either role, and answering V.90's V.34 upstream): 0.7.7 retrained; from 0.8.0 a renegotiation at the same rates (`last_retrain` 0), whose B1 puts the frames back in about a second; x2 retrains on it and K56flex ends the call (0.8.0). The stream moved by whole symbols: on a packet bearer, a late packet played after the fill that took its place, or a clock jerk (Grandstream HT802v2's hourly SNTP sync). Before 0.7.7 such a call went on with 5 to 40 % of its bits wrong. The evidence that it does not fire otherwise is simulation (v34/README.md, "Resynchronisation"): a host should log it. The slip watches' repairs (`v32_slip`, `v90a_slip`, 0.9.0) give it too. The name has nothing to do with V.42's frame counter `v90m_ec_status.rx_frames` |
+| `V90M_CAUSE_RX_FRAMES` (`rx_frames`; added in 0.7.7) | ours: our V.34 receiver found itself out of step with the far end's data frames (V.34 in either role, and answering V.90's V.34 upstream): 0.7.7 retrained; from 0.8.0 a renegotiation at the same rates (`last_retrain` 0), whose B1 puts the frames back in about a second; x2 retrains on it and K56flex ends the call (0.8.0). The stream moved by whole symbols: on a packet bearer, a late packet played after the fill that took its place, or a clock jerk (Grandstream HT802v2's hourly SNTP sync). Before 0.7.7 such a call went on with 5 to 40 % of its bits wrong. The evidence that it does not fire otherwise is simulation (v34/README.md, "Resynchronisation"): a host should log it. The slip watches' repairs (`v32_slip`, `v90a_slip`, `v90d_slip`, `v92d_slip`, `v34_slip`, 0.9.0) give it too. The name has nothing to do with V.42's frame counter `v90m_ec_status.rx_frames` |
 
 V.22bis's retrains are counted calling only (answering, `v90m_stats.retrains`
 has none either). The far end's and the host's counts stop at 65535 (where
@@ -962,7 +963,7 @@ their own) shows the gap.
 | `ms` | data mode this call, ms, at the end of the block it came in (it stands still in a renegotiation or retrain) |
 | `modulation` | the connection's |
 | `rule` | `v90m_rule`, the branch taken (`V90M_RULE_*`, only ever appended to): `v90m_rule_name` (below) |
-| `action` | `v90m_action`: `V90M_ACT_NONE` (nothing: a request refused, an up-step our own measure turned down), `_RENEG_SAME`, `_RATE_DOWN`, `_RETRAIN`, `_RATE_UP`, `_GIVE_UP`; `_COAST` (an alarm waits for the echo search) and `_REPAIR` (the canceller moved, the receiver put back) with `V90M_OPT_ECHO_SEARCH`; `_REPAIR` also with `V90M_OPT_V32_SLIP_REPAIR` (the V.32 receiver moved back in step after a slip) and `V90M_OPT_V90_SLIP_REPAIR` (the V.90 downstream's symbols numbered again) |
+| `action` | `v90m_action`: `V90M_ACT_NONE` (nothing: a request refused, an up-step our own measure turned down), `_RENEG_SAME`, `_RATE_DOWN`, `_RETRAIN`, `_RATE_UP`, `_GIVE_UP`; `_COAST` (an alarm waits for the echo search) and `_REPAIR` (the canceller moved, the receiver put back) with `V90M_OPT_ECHO_SEARCH`; `_REPAIR` also with `V90M_OPT_V32_SLIP_REPAIR` (the V.32 receiver moved back in step after a slip), `V90M_OPT_V90_SLIP_REPAIR` (the V.90 downstream's symbols numbered again) and `V90M_OPT_UP_SLIP_REPAIR` (the V.90 upstream's or V.34's receiver, or the V.92 PCM upstream's decoder, moved back in step) |
 | `cause` | `v90m_cause`, with 0.9.0's `V90M_CAUSE_B1` (a B1 undecodable), `V90M_CAUSE_RATE_UP` (room for a higher rate) and `V90M_CAUSE_TX_AGAIN` (#51: too many of our frames sent again), which only records carry: `v90m_get_restarts` reports what it did |
 | `shadow` | 0: the modem acted; 1 (0.9.0, stage 2): the supervisor's own judgement, what it would have done, nothing done (`rule` one of `V90M_RULE_SUP_*`) |
 | `rx_bps`, `tx_bps` | the rates in force as it was taken |
@@ -1014,6 +1015,9 @@ The rules (`V90M_RULE_*`, appended to only; `v90m_rule_name`):
 | `noisy_training` | the training watch (`V90M_OPT_RETRAIN_CLEAN`), V.34 and the V.90 / V.92 answerer's V.34 upstream | a start-up that trained in noise, the noise gone and the rate still short of the call's best: a retrain (cause `rate_up`) |
 | `v92_off`, `v92_mild`, `v92_frames` | the V.92 answerer's PCM upstream (0.8.0's watches; the supervisor's rules in `modem/sup92d.c` from #71, recorded with or without the rate-up) | its drops: decisions off their points (5 of the last 16 windows of 64 ms), fewer near them than the rate was designed for (8 of 16 under 13/16; not at the lowest rate), the decoder's frames wrong 4 times a second two seconds running; a step of 4000 down (at the lowest rate, 24000, a retrain, after which the caller keeps V.34 upstream; cause `rx_errors`). Its signal gone is `lost` (the end). With `V90M_OPT_V92_RATE_UP` its raise after them is `up_step` (a higher rate, its ceiling the rate before the drops), and `up_refused` when the raise's design gave no more |
 | `v90a_slip` | V.90's and V.92's downstream slip watch (`V90M_OPT_V90_SLIP_REPAIR`), calling | a sample dropped or repeated on the way: the downstream's symbols numbered again (repair; cause `rx_frames`) |
+| `v90d_slip` | the V.90 upstream's slip watch (`V90M_OPT_UP_SLIP_REPAIR`), answering | a sample dropped or repeated on the way: the answerer's V.34 receiver moved back in step, in data mode or Phases 3 and 4 (repair; cause `rx_frames`) |
+| `v92d_slip` | the V.92 PCM upstream's slip watch (`V90M_OPT_UP_SLIP_REPAIR`), answering | a sample dropped or repeated on the way: the answerer's decoder moved back in step with the data frames, in data mode (repair; cause `rx_frames`) |
+| `v34_slip` | V.34's slip watch (`V90M_OPT_UP_SLIP_REPAIR`), either role | a sample dropped or repeated on the way: our V.34 receiver moved back in step, in data mode or Phases 3 and 4 (repair; cause `rx_frames`) |
 | `hst_cap` | HST's forward ceiling (`V90M_OPT_HST_ADAPT`) | holding forward: lifted to 14400 (rate_up, cause `rate_up`) or put back at 9600 (rate_down, cause `tx_again`); nothing changes until the far end asks a rate |
 | `hst_quieter` | HST's level (`V90M_OPT_HST_ADAPT`) | holding forward: our level a step (3 dB) quieter (repair, cause `tx_again`), carried by our short training at the rate in force |
 | `hst_louder` | HST's level (`V90M_OPT_HST_ADAPT`) | ... a step louder |
@@ -1282,8 +1286,9 @@ puts such a slip right before the DIL is counted.
 
 It mends the downstream only. The upstream's slips land in the
 answerer's receiver (V.34's in V.90, which renegotiates and retrains on
-them; docs/limits.md): with our own answerer, a call slipping both ways
-at 100 ppm still does not start.
+them; V.92's PCM decoder, which drops its rate or falls back to the V.34
+upstream): without `V90M_OPT_UP_SLIP_REPAIR` (below) at our own
+answerer, a V.90 call slipping both ways at 100 ppm does not start.
 
 On the bearer harness (`tools/ab-run.sh -m V.90`, every profile, 10
 seeds, `build/bearer-trial -o 512` against origin/main at f06c27e): 29
@@ -1325,6 +1330,215 @@ on), v90a +1.95 % and +1.73 %, v90c +1.90 % and +1.75 %, v92c +1.53 %
 and +1.43 %. The caller's state is 10 KB larger either way (`orig_t`
 83432 to 93728 bytes on x86-64 at f06c27e), within `v90m_mem_size()`,
 which is unchanged.
+
+#### V.90's upstream
+
+Added in 0.9.0 (#68), `V90M_OPT_UP_SLIP_REPAIR` (0x0100 in
+`v90m_cfg.options`; in `.modulations` 0x0100 is `V90M_MOD_X2`); off by
+default. Answering, V.90 (calling, ignored). The upstream is V.34's, and
+the answerer's receiver takes its slips as a V.34 receiver does: the
+symbol instants move by a sample (0.4 of a symbol at 3200 baud) and the
+carrier's phase with them, every decision within the equaliser's span
+is wrong, and the loops, steered by those decisions, never pull it back.
+The error stays at the level of decisions uniform in their cells (some 25
+times the calm level at 31200) until the error watch renegotiates, about
+1.2 s later; at 100 ppm a slip lands in Phase 3 or 4 as well, where the
+caller's next sequence (CP, E) is never heard and the start-up fails.
+Moving the instants back by the sample within 100 samples (40 symbols)
+of the slip mends it entirely; 200 samples on, no longer.
+
+With it the receiver (`modem/v34up.c`, `v34slip_*`) keeps a copy of
+itself every 32 calm symbols. A step in its error (the mean over twice
+its calm mean and over the rate's limit; in the 4-point sequences of
+Phases 3 and 4, TRN, Ja, CPt, CP and E, over -18 dB) starts two more
+receivers from the copy before the last, their loops carried forward to
+now at the measured timing rate, their instants a sample earlier and a
+sample later. Both run beside the receiver on the same samples: 24
+symbols with their loops held (the equaliser's line filled again), then
+32 adapting, each deciding on its own. One whose error over those 32 is
+under a quarter of the receiver's and under the limit takes the
+receiver's place on the symbol both have just decided, so the trellis
+decoder and the frames never lose their step (`v90d_slip`,
+`V90M_ACT_REPAIR`, cause `V90M_CAUSE_RX_FRAMES`). Otherwise nothing
+changes, and no trial again for 256 symbols, doubled after each such
+trial in a row (up to 8192). In the sequences the symbols before the
+repair are lost bits, which the descrambler and the repeats of CP ride
+out. The trials' storage is the answering engine's union (`answer_t.u`,
+free in V.90's phases), so `v90m_mem_size()` does not move; it does not
+run in the retrain of a call that connected as V.92 or V.34.
+
+On the bearer harness (`tools/ab-run.sh -m V.90`, every profile, 10
+seeds; `build/bearer-trial -o 768`, both watches, against origin/main at
+830f791 with `-o 512`, the downstream's alone): 77 of 140 trials pass
+before, 107 with it, none the other way (McNemar p = 1.9e-9). Per mille
+delivered right, before and with it: `drift+20` 865 to 997, `drift-60`
+572 to 992, `drift-100` 0 to 987 (all ten pass in each), `drift+100` 0
+to 839 (data mode, then lost: below); `drift+60` passes in both at 992,
+with the upstream at 31200 instead of falling to 4800 over 12
+renegotiations (46 % more bits). The other nine profiles give the same
+result, trial for trial. At `drift+100` both ways the call is lost
+through the downstream: its watch (above) loses its step once at
+54666 bit/s, and the retrain's DIL then finds no downstream rate; the
+upstream alone at 100 ppm holds (990 per mille).
+`test/api/test_v90_upslip.c` checks each drift on the upstream alone
+(every slip repaired, no renegotiation or retrain, 990 to 998 per mille)
+and both ways (987 to 997, `drift+100` reaching data mode), that clean,
+loss and `ht802v2-wrap` calls give the same bits with it as without,
+that a V.34 call over `drift+60` (V.34's own watch, below) has no V.90
+repair, and that a V.92 call over `drift+60`, its PCM upstream held
+(below), has no V.90 repair and is no worse.
+
+Off, nothing changes: the replay proof against main and every golden
+output but test_sup_shadow's count of checks (the new rule's name) are
+as before. Its cost off (ARMv5, cost-check's counts side by
+side with 830f791's): within 0.001 % on v90a, v90c, v92a and v92c (v90a
+36903249 to 36903171 at 0 ppm, 41337160 to 41337378 at 100). On, the
+trials run only after a step in the error, for 56 symbols, two receivers
+more than the one. `v90m_mem_size()` is unchanged (the trials' 3.6 KB in
+the engine's union, 45 KB).
+
+#### V.92's PCM upstream
+
+The same option, `V90M_OPT_UP_SLIP_REPAIR`, answering V.92 (added in
+0.9.0, #68, after V.90's). V.92's upstream is PCM: the caller's symbols
+are the samples themselves, 8000 a second, each in one of the twelve
+intervals of a data frame with its own constellation, four to a trellis
+frame. A slip puts every later symbol in the next interval (a sample
+dropped) or the last (one repeated). The points are hardly further off
+(the intervals' constellations are much alike), but the trellis frames
+and the moduli are decoded out of step, every data frame after it wrong,
+until the watches drop the rate (`v92_frames`, two seconds on) and the
+call falls back to the V.34 upstream, which renegotiates at each later
+slip (on the bearer harness at 60 ppm: 4800 bit/s, or 12000 after 24
+renegotiations).
+
+With it, in data mode (`v92/v92_p34d.c`, `slip_*`), the best path's gain
+a trellis frame is averaged over windows of 64 frames (256 symbols, 32
+ms). A window's mean over 1.5 times its calm level and 32 more, or a
+frame the decoder flagged bad in it, starts a test: the last 192 symbols,
+as the decoder took them (the samples and the baseline each was taken
+against are still held), fitted to the code (`v92_dec_fit`, a Viterbi
+from any state, no traceback) numbered as they were, a symbol later and a
+symbol earlier. A numbering that fits with under 7/8 of both others'
+error is the slip's: for a dropped sample an erasure takes its place in
+the decoder (`v92_dec_erase`, every class with a point as likely as any),
+a repeated one is left out (`v92d_slip`, `V90M_ACT_REPAIR`, cause
+`V90M_CAUSE_RX_FRAMES`). The frames from the slip to the repair are lost
+(some 100 to 600 symbols): V.42 sends them again. No test for 192
+symbols after a repair. A rise no numbering explains four windows in a
+row is the line's new calm level. In simulation, with
+no slip (a test forced at every window, 20 s on each of seven profiles)
+the better shifted numbering's error was 0.95 of the one in use at the
+least (`late`), 1.16 elsewhere; after one (four drifts, the upstream
+alone, 60 s each), 0.26 to 0.94 of it, and the three over 7/8 had the
+slip half a window back and were taken a window later. Its state (24
+bytes) lives in the engine's scratch for its sequences, which data mode
+does not build: `v90m_mem_size()` does not move. It watches data mode
+only: a slip in B1u still fails it, and a slip in Phases 3 and 4 is left
+to the start-up as before.
+
+On the bearer harness (`tools/ab-run.sh -m V.92`, every profile, 10
+seeds; `build/bearer-trial -o 768`, both slip watches at both ends,
+against main at 39efcb2, V.90's upstream watch in, with `-o 512`, the
+downstream's alone): 30 of 140 trials pass before, 50 with it, none the
+other way (McNemar p = 1.9e-6). Per mille delivered right, before and
+with it: `drift+60` 884 to 981 (its upstream 41333 instead of 4800) and
+`drift-60` 762 to 989 (38666 instead of 12000 after 24 renegotiations),
+all ten passing with it and none before; `drift-100` 553 to 873 and
+`drift+20` 743 to 834, both failing in each arm on a retrain that the
+downstream brings (in the simulator's runs a `v90a_collapse` at the
+caller; at 20 ppm the upstream holds 41333 instead of 31200 with no
+renegotiation, 25 % more bits right); `late` gains on three seeds (417
+to 476 and 422 to 434). The other nine profiles give the same result,
+trial for trial; no trial delivered fewer bits right with it. `drift+100`
+reaches no data mode in either arm (the downstream, #61's). Against the
+same base with `-o 768` (V.90's upstream watch alone, which acts when a
+V.92 call falls back to V.90's engine): the same 30 to 50, none the
+other way; per mille `drift-60` 848 to 989, `drift-100` 841 to 873,
+`drift+20` 849 to 834 (9 % more bits right, but at a higher upstream
+rate, which the per mille is reckoned on).
+`test/api/test_v92_upslip.c` checks each drift
+on the upstream alone (every repair at the answerer, no renegotiation or
+retrain, at least 950 per mille; `drift+100` no data mode either way) and
+both ways (no fewer bits right; `drift+60` and `drift-60` at least 950
+per mille, no renegotiation or retrain), and that clean, loss, dup and
+`ht802v2-wrap` calls give the same bits with it as without;
+`v92/test/test_dec.c` the fit and the erasure on their own.
+
+Off, nothing changes: the replay proof against main and every golden
+output but the new test's, test_sup_shadow's (the new rule's name),
+test_v90_upslip's (its V.92 call no longer runs V.90's engine) and
+test_dec's (its count of checks) are as before. Its cost off (ARMv5,
+cost-check's counts side by side with 39efcb2's): v92a 29397518 to
+29179318, 0.74 % less (the one change on that path when off: the
+Viterbi step's branch metrics moved into a function of their own, which
+the fit shares; why that counts fewer was not looked into); v90a, v90c
+and v92c within 0.001 %. On, a test costs three Viterbi passes over 192
+symbols, run only on a rise or a bad frame.
+
+#### V.34's own
+
+The same option, `V90M_OPT_UP_SLIP_REPAIR`, in V.34 itself, either role
+(added in 0.9.0, #68, after V.90's upstream): the watch of V.90's
+upstream above, on our own V.34 receiver (`modem/v34dx.c`,
+`v34dx_tick_slip`), in data mode and in the 4-point sequences of Phases
+3 and 4 (TRN, J, J', and MP and E when 4-point), each end watching what
+it receives. It covers V.34 chosen by V.8 at either end, and the
+answerer's V.34 after V.90's Phase 2 chose it. Each repair is a
+decision record `v34_slip` (`V90M_ACT_REPAIR`, cause
+`V90M_CAUSE_RX_FRAMES`). Without it the slips of a drifting bearer cost
+V.34 what they cost V.90's upstream: in the new test's calls, both ways,
+18 renegotiations in 75 s at 20 ppm, both directions parked at 4800
+bit/s at 60 ppm, 8 retrains and 20 renegotiations at +100 ppm.
+With the echo search (`V90M_OPT_ECHO_SEARCH`) as well, the watch stands
+aside while the search has the receiver (put back after a move, or
+coasting to find its carrier's phase) and begins again after.
+
+Its storage (3.6 KB) is where nothing else is in use from Phase 3 on:
+answering, the engine's union beside the echo search's state (now
+`u.v34w`, the search at `u.v34w.srch`), which may run with it; calling,
+the engine's union beside V.34's engine (`e.v34w`), within what the V.90
+engine takes there. The engine holds no pointer to it: the owner hands it
+to each sample (`v34dx_tick_slip`, and `v34ans_tick_slip`,
+`v34orig_tick_slip` above it), and the mode it watches in is a byte in
+`v34dx_t`'s tail padding. `v90m_mem_size()` and every engine's size
+are unchanged (x86-64 and -m32 checked). It does not run in the retrain
+of a call that connected as V.92 (the V.92 engine's figures are read
+until V.34 connects).
+
+On the bearer harness (`tools/ab-run.sh -m V.34`, every profile, 10
+seeds; `build/bearer-trial -o 768`, both ends, against main at 39efcb2
+with `-o 512`, which does nothing in V.34): 91 of 140 trials pass
+before, 121 with it, none the other way (McNemar p = 1.9e-9). Per mille
+delivered right, before and with it: `drift+20` 807 to 995 (18
+renegotiations to none), `drift+100` 227 to 976 and `drift-100` 795 to
+977, all ten failing before and passing with it; `drift+60` and
+`drift-60` pass in both, 966 to 986, but at 31200 bit/s instead of 4800
+both ways (6.4 and 6.6 times the bits right). The other nine profiles
+give the same result, trial for trial; no trial delivered fewer bits
+right with it. On the same commit V.90's A/B and V.92's are as before
+(77 to 107 and 30 to 50 of 140, the same trials).
+`test/api/test_v34_upslip.c` checks each drift towards the answerer
+alone, towards the caller alone and both ways (the repairs at the end
+that receives the slips and nowhere else, no renegotiation or retrain,
+976 to 997 per mille, more bits right than without), that clean, loss,
+dup and `ht802v2-wrap` calls give the same bits with it as without, and
+that the echo search beside it changes nothing at `drift+60`;
+`test/test_answer_v90_v34.c` that it watches the answerer's V.34 after
+V.90's Phase 2 chose it.
+
+Off, nothing changes: the replay proof against main and every golden
+output but the new test's, test_sup_shadow's (the new rule's name),
+test_v90_upslip's (its V.34 call now holds) and test_answer_v90_v34's
+(its new case) are as before. Its cost off (ARMv5, cost-check's counts
+side by side with 39efcb2's): v34 (V.34 data mode) 32433777 to
+32430760, v90a, v90c and v92c within 0.001 %, v92a as for V.92's above.
+To keep it there the engines' ticks (`v34dx_tick`, `v34ans_tick`,
+`v34orig_tick`) are each one body inlined into two entry points, the one
+without the watch folding its tests away: 5.7 KB more ARMv5 code in the
+three (a single body with the watch's tests counted 0.27 % more). On,
+the trials run only after a step in the error, for 56 symbols, two
+receivers more than the one.
 
 ### HST's forward ceiling and level
 

@@ -626,8 +626,8 @@ static void build_suvd(v92d_t *p)
     for (a = 0; a < 2; a++) {
         v92_suvd_t s;
         s.silence = 0; s.ack = (uint8_t)a;
-        n = v92_suvd_build(&s, D, p->sbits);
-        v90_pack_bits(p->sbits, n, p->xsuvd[a]);
+        n = v92_suvd_build(&s, D, p->sbits.b);
+        v90_pack_bits(p->sbits.b, n, p->xsuvd[a]);
         (void)v90tx_set_xseq(&p->tx, a ? V90TX_XSEQ_SUVD_ACK : V90TX_XSEQ_SUVD, p->xsuvd[a], n);
     }
 }
@@ -639,9 +639,9 @@ static void build_seqs(v92d_t *p)
     for (a = 0; a < 2; a++) {
         v92_cpd_t *c = &p->cpd;
         c->ack = (uint8_t)a;
-        n = v92_cpd_build(c, D, p->sbits);
+        n = v92_cpd_build(c, D, p->sbits.b);
         if (n <= 0 || n > V92D_SBUF) { fail(p, V92D_ERR_DESIGN); return; }
-        v90_pack_bits(p->sbits, n, p->xcpd[a]);
+        v90_pack_bits(p->sbits.b, n, p->xcpd[a]);
         (void)v90tx_set_xseq(&p->tx, a ? V90TX_XSEQ_CPD_ACK : V90TX_XSEQ_CPD, p->xcpd[a], n);
         p->ncpd = n;
     }
@@ -813,6 +813,87 @@ static uint32_t dn_noise(const v92d_t *p)
 static int on_bad(const v92d_t *p)
 {
     return (int)(p->on_win >> 27);
+}
+
+/* ---- (0.9.0, #68) the slip watch (cfg.up_slip; v92d_t.sbits.slip, v92_p34d.h) ---- */
+
+static void slip_init(v92d_t *p)
+{
+    v92slip_t *s = &p->sbits.slip;
+    memset(s, 0, sizeof *s);
+    s->err_prev = p->dec.err_avg;
+    s->bad_seen = p->dec.bad_frames;
+    s->hold = V92D_SL_TEST;
+}
+
+/* The test, after the symbol just taken (data_k - 1): the last
+ * V92D_SL_TEST symbols as the decoder took them (the baseline each was
+ * taken against is in trn.sb), fitted to the code numbered as they were
+ * (f0), a symbol later (fa) and a symbol earlier (fb). Returns +1 when they
+ * are the next intervals' (a sample was dropped), -1 the last's (one
+ * repeated), 0 when no numbering fits under 7/8 of both others' error.
+ * Simulation, V.92 at 32000 to 41333 bit/s. Without a slip (a test at
+ * every window, 20 s on each of seven profiles, 2600 tests): the better of
+ * fa and fb 0.95 of f0 at the least (the late profile), 1.16 elsewhere.
+ * After one (60 s on four drifts, the upstream alone, 118 tests): the
+ * numbering a symbol over 0.26 to 0.94 of f0 and at most 0.82 of the
+ * other; three over 7/8, each with the slip half a window back, taken a
+ * window later */
+static int slip_test(const v92d_t *p)
+{
+    int32_t y[V92D_SL_TEST], k0 = p->data_k - V92D_SL_TEST;
+    int j, i0 = ((int)p->dec.i_in - V92D_SL_TEST % V92_DFRAME + V92_DFRAME) % V92_DFRAME;
+    uint32_t f0, fa, fb;
+    for (j = 0; j < V92D_SL_TEST; j++) {
+        int32_t k = k0 + j;
+        y[j] = up_sample(p, k, v92_trn_sample(&p->trn, k)) - p->trn.sb[k & 255];
+    }
+    f0 = v92_dec_fit(&p->dec, y, V92D_SL_TEST, i0);
+    fa = v92_dec_fit(&p->dec, y, V92D_SL_TEST, (i0 + 1) % V92_DFRAME);
+    fb = v92_dec_fit(&p->dec, y, V92D_SL_TEST, (i0 + V92_DFRAME - 1) % V92_DFRAME);
+    if ((uint64_t)fa * 8 < (uint64_t)f0 * 7 && (uint64_t)fa * 8 < (uint64_t)fb * 7) return 1;
+    if ((uint64_t)fb * 8 < (uint64_t)f0 * 7 && (uint64_t)fb * 8 < (uint64_t)fa * 7) return -1;
+    return 0;
+}
+
+/* the watch, after each symbol the decoder took in data mode: the best
+ * path's gain over the trellis frame it ended (if it ended one), at a
+ * window's end its mean, the test and the repair */
+static void slip_watch(v92d_t *p)
+{
+    v92slip_t *s = &p->sbits.slip;
+    uint32_t ea = p->dec.err_avg, g, m;
+    int f, rise, bad;
+    if (s->hold > 0) s->hold--;
+    if (p->dec.i_in % V92_TFRAME) { s->err_prev = ea; return; }
+    /* err_avg = err_prev - err_prev / 64 + the frame's gain */
+    g = ea - s->err_prev + (s->err_prev >> 6);
+    s->err_prev = ea;
+    if (g > ((uint32_t)1 << 25)) g = (uint32_t)1 << 25;
+    s->sum += g;
+    if (++s->n < V92D_SL_WIN) return;
+    m = s->sum / (V92D_SL_WIN / 16);            /* Q4 */
+    s->sum = 0; s->n = 0;
+    if (!s->calm) { s->calm = m; return; }
+    rise = m > s->calm + s->calm / 2 + (32 << 4);
+    bad = p->dec.bad_frames != s->bad_seen;
+    s->bad_seen = p->dec.bad_frames;
+    if (!rise) { s->calm = s->calm - (s->calm >> 3) + (m >> 3); s->tries = 0; }
+    if (s->hold > 0 || (!rise && !bad)) return;
+    f = slip_test(p);
+    if (f == 0) {
+        /* a rise that no numbering explains: after V92D_SL_TRIES windows
+         * in a row it is the line's new level */
+        if (rise && ++s->tries >= V92D_SL_TRIES) { s->calm = m; s->tries = 0; }
+        return;
+    }
+    /* a dropped sample: an erasure in its place; a repeated one: left out
+     * (its baseline kept for ru_heard as the others') */
+    if (f > 0) v92_dec_erase(&p->dec);
+    else { p->trn.sb[p->data_k & 255] = (int16_t)(p->base_q4 >> 4); p->data_k++; }
+    s->err_prev = p->dec.err_avg;
+    s->hold = V92D_SL_TEST; s->tries = 0;
+    supnote(&p->note, SUPR_V92D_SLIP, SUPA_REPAIR, CEV_FRAMES, 0);
 }
 
 static void design_start(v92d_t *p)
@@ -1064,8 +1145,8 @@ static void tick_ph3(v92d_t *p, int16_t rxs, int16_t x, v90tx_sig_t sig)
              * that puts the peak on a sampling instant. */
             p->jp.frac = (uint16_t)(((-p->peak1 - 128) & 255) << 8);
             p->jp.pt8_train = 0; p->jp.pt8_reneg = 0;
-            n = v92_jp_build(&p->jp, p->sbits);
-            v90_pack_bits(p->sbits, n, p->xjp);
+            n = v92_jp_build(&p->jp, p->sbits.b);
+            v90_pack_bits(p->sbits.b, n, p->xjp);
             (void)v90tx_set_xseq(&p->tx, V90TX_XSEQ_JP, p->xjp, n);
             (void)v90tx_select(&p->tx, V90TX_JP);                       /* after the current Jd */
             enter(p, V92D_JP);
@@ -1191,6 +1272,7 @@ static void tick_ph4(v92d_t *p, v90tx_sig_t sig)
             if (p->in_reneg) { p->renegs++; p->in_reneg = 0; }
             v92_p6_init(&p->p6); p->cd_idle = 0;
             enter(p, V92D_DATA);
+            if (p->cfg.up_slip) slip_init(p);
             if (p->cfg.rate_up) sup92d_data_again(p);  /* (0.9.0, #31: a raise of ours, judged) */
         } else if ((int64_t)p->t > MS(p->in_reneg ? T_RENEG_MS + pace_ms(p) : T_PHASE4_MS) + 6 * p->cfg.rtd) {
             if (p->in_reneg) retrain(p, 1); else fail(p, V92D_ERR_B1);
@@ -1392,6 +1474,7 @@ uint8_t v92d_tick(v92d_t *p, int16_t rxs)
                  * decision errors with a second, moving correction. */
                 if (!p->up_equalized) p->base_q4 += base_step(p, y - tent, tent, row, eta, q);
                 if (p->state == V92D_DATA && p->rx_ready) { on_watch(p, y - tent, tent, row, eta); dn_watch(p, y - tent, q); }
+                if (p->cfg.up_slip && p->state == V92D_DATA && p->rx_ready) slip_watch(p);
                 if (p->base_q4 > BASE_MAX_Q4) p->base_q4 = BASE_MAX_Q4;
                 if (p->base_q4 < -BASE_MAX_Q4) p->base_q4 = -BASE_MAX_Q4;
                 if (p->b1_sym >= 0) b1u_lead(p, (int16_t)(y > 32767 ? 32767 : y < -32767 ? -32767 : y));

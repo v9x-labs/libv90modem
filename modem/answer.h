@@ -218,7 +218,7 @@ typedef enum {
  * offered (V90M_MOD_V32TERBO, issue #42), with V8_MOD_V32: the V.32bis
  * engine is given 16800 and 19200 under the ceiling (ans_start_v32) */
 #define ANS_V8_OPT_V32TERBO 0x08u
-/* ... and (0.9.0, #26) V.34's echo search (V90M_OPT_ECHO_SEARCH; u.srch,
+/* ... and (0.9.0, #26) V.34's echo search (V90M_OPT_ECHO_SEARCH; u.v34w.srch,
  * modem/sup34.c), when V.8 chose V.34 */
 #define ANS_V8_OPT_V34_ECHO_SEARCH 0x10u
 /* ... and (0.9.0, #58) V.32bis's and V.32terbo's slip watch (V90M_OPT_V32_SLIP_REPAIR;
@@ -242,6 +242,12 @@ typedef enum {
  * our LTs sent again (V90M_OPT_HST_ADAPT; suphst.c suphst_fwd), unless
  * ANS_OPT_HST_FWD_FULL */
 #define ANS_OPT_HST_ADAPT 0x200u
+/* ... and (0.9.0, #68) the V.90 digital modem's upstream slip watch
+ * (V90M_OPT_UP_SLIP_REPAIR; u.slip, modem/v34up.h v34slip_*): data mode and
+ * Phases 3 and 4; V.92's PCM upstream, data mode (v92d_cfg.up_slip,
+ * v92_p34d.h v92slip_t); V.34's receiver, the same as V.90's (u.v34w.slip,
+ * v34dx_tick_slip) */
+#define ANS_V8_OPT_UP_SLIP 0x400u
 /* with ANS_MODE_HST and ANS_MODE_HST_LINKED: HST started through the V.42
  * XID on a V.22bis call (V90M_OPT_HST_XID; ans_hst.c ans_start_hst_xid) */
 #define ANS_MODE_HST_XID 0x10000000u
@@ -360,15 +366,33 @@ typedef struct {
      * others; V.22 and V.21, which may follow it, keep their own storage).
      * u.qc: short Phase 1 of V.92's Quick Connect, during ANS_QC only
      * (after V.8, before Phase 2: none of the others is in use then).
-     * u.srch (0.9.0, #26): V.34's echo search (V90M_OPT_ECHO_SEARCH),
+     * u.v34w.srch (0.9.0, #26): V.34's echo search (V90M_OPT_ECHO_SEARCH),
      * from ANS_V34's Phase 3 on when V.8 chose V.34 (ans_start_v34): x2
      * and K56flex leave V.34 at its Phase 2, never to come back, and the
      * others are not V.34. Not when V.90's Phase 2 chose V.34
      * (v34.from_v90), whose retrains go back to V.90 and V.92.
+     * u.v34w.slip (0.9.0, #68): V.34's slip watch (ANS_V8_OPT_UP_SLIP;
+     * v34dx_tick_slip), beside the search, which may run with it, in
+     * ANS_V34 from Phase 3 on (the watch begins there) while the
+     * modulation is none yet, V.34's or V.90's: when V.8 chose V.34, as
+     * the search; when V.90's Phase 2 did (from_v90), nothing else is then
+     * (V.90's own engine, p34, is not in u; u.slip is V.90's Phase 3 and
+     * data mode's). Not in the retrain of a call that connected as V.92
+     * (u.v92's figures are read until V.34 connects).
      * u.vfc: V.FC's 800 Hz watch during ANS_V8 (with ANS_V8_OPT_VFC,
      * initialised on V.8's first sample: u.v8b and u.qc are done with by
-     * then), and its engine from ANS_VFC on (no other engine follows). */
-    union { v32_t v32; v92d_t v92; x2d_t x2; v8bis_t v8b; k56d_t k56; hst_t hst; qcd_t qc; v23_t v23; v34srch_t srch; vfc_ans_t vfc; } u;
+     * then), and its engine from ANS_VFC on (no other engine follows).
+     * u.slip (0.9.0, #68): V.90's upstream slip watch (ANS_V8_OPT_UP_SLIP),
+     * in ANS_P3 and ANS_V90 (tick_v90) while the modulation is none yet or
+     * V.90's: no other engine is then (V.92's, if it ran, gave way to V.90
+     * at a retrain before it connected; x2 and K56flex never come to V.90;
+     * the echo search is V.34's from V.8; V.32bis, HST, V.23, V.FC and
+     * Quick Connect's Phase 1 are other calls or done with). Not in the
+     * retrain of a call that connected as V.92 or V.34 (from_v90): its
+     * figures between engines are still read from its engine (mod_scheme,
+     * u.v92's echo delay). */
+    union { v32_t v32; v92d_t v92; x2d_t x2; v8bis_t v8b; k56d_t k56; hst_t hst; qcd_t qc; v23_t v23; vfc_ans_t vfc;
+            struct { v34srch_t srch; v34slip_t slip; } v34w; v34slip_t slip; } u;
     v32_aadet_t aadet;       /* 1800 Hz from the caller while the answer tone runs */
     v21mod_t   fmod;
     int        bpos;         /* the place in bpf */
@@ -458,6 +482,8 @@ typedef char x2d_size_check[sizeof(x2d_t) <= sizeof(v92d_t) ? 1 : -1];
 /* and K56flex's engine, which 0.8.0 grows (spec K1-K8): within the union,
  * answer_t does not grow */
 typedef char k56d_size_check[sizeof(k56d_t) <= sizeof(v92d_t) ? 1 : -1];
+/* and (0.9.0, #68) the upstream slip watch's (u.slip): answer_t does not grow */
+typedef char slip_size_check[sizeof(v34slip_t) <= sizeof(v92d_t) ? 1 : -1];
 
 void    answer_init(answer_t *a, const answer_cfg *cfg);
 /* x2 (0.8.0, V90M_OPT_X2_UP31200): on, our record lets the client send

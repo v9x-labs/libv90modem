@@ -235,4 +235,82 @@ int      v34up_s_flush(v34up_t *u, const sdet_t *sd);
 int      v34up_ec_schedule(ec_t *ec, ecdly_t *ecd, int measure, int diff, int16_t rxs,
                            int32_t n, int32_t *from, int32_t fast, int mu_fast);
 
+/* ---- (0.9.0, #68) the slip watch: data mode, and the 4-point sequences ----
+ * A packet bearer whose clock runs apart from the far end's drops or
+ * repeats a sample now and then (a jitter buffer's slip: every 1.25 s at
+ * 100 ppm). Our symbol instants are then a sample (0.3 to 0.44 of a symbol)
+ * off the far end's, and the carrier's phase turned by as much: every
+ * decision is wrong within the equaliser's span (24 symbols), and the loops,
+ * steered by wrong decisions, do not pull it back (the error watch's
+ * renegotiation does, a second or more later, data stopped). The watch
+ * reads the error's step (rx.mse over twice its calm mean and over the
+ * rate's limit; in the sequences, over V34UP_SL_SEQ_MSE) as a possible
+ * slip and tries both moves at once: two more receivers, from the
+ * receiver as it was before the step (qamrx_keep) with their instants a
+ * sample earlier (a sample dropped) and later (repeated), each deciding on
+ * its own beside the one in use for V34UP_SL_FLUSH symbols (their
+ * equaliser lines filled again) and V34UP_SL_WIN more. One whose
+ * error over those is under a quarter of the receiver's (6 dB) and under the
+ * limit takes the receiver's place, on the same symbol: nothing
+ * renegotiated, the decoder never out of step. The 4-point sequences of
+ * Phases 3 and 4 (V34UP_SL_SEQ: TRN, Ja, CPt, CP, E) are watched alike, so
+ * that a slip there (one in each 1.25 s at 100 ppm: Phases 3 and 4 take
+ * longer) does not fail the start-up: the bits of the symbols before the
+ * repair are lost, which the descrambler and CP's repeats ride out.
+ * Otherwise nothing changes (a burst of noise, a renegotiation of the far
+ * end's): no trial again for V34UP_SL_HOLD symbols, twice that after each
+ * such trial in a row.
+ *
+ * The owner's storage, used only while it watches (an answering V.90
+ * call's union: answer_t.u.slip; V.34's own, v34dx_tick_slip:
+ * answer_t.u.v34w.slip, orig_t.e.v34w.slip): v34slip_init on the first symbol of each
+ * data mode (B1 passed, no renegotiation) or run of the sequences, then
+ * v34slip_tick in place of v34up_tick on each sample and v34slip_data in
+ * place of v34up_data (v34slip_dec4 of v34up_dec4) on each symbol, until
+ * it ends (the owner's flag, p34d_t.slip_ok). A repair sets fixed, for
+ * the owner's note (rule SUPR_V90D_SLIP; V.34's own, SUPR_V34_SLIP). */
+#define V34UP_SL_KEEPS  8       /* keeps' clocks kept: timing's rate over them */
+#define V34UP_SL_EVERY  32      /* symbols between keeps (calm ones) */
+#define V34UP_SL_FLUSH  24      /* trial symbols before the error counts: the equaliser's span */
+#define V34UP_SL_WIN    32      /* trial symbols whose error counts */
+#define V34UP_SL_HOLD   256     /* symbols before a trial again, after one that changed nothing */
+#define V34UP_SL_OLD    1024    /* a keep older than this is not put back (the trials start
+                                   from the receiver as it is) */
+typedef struct {
+    qamrx_t      tr[2];         /* the trials: [0] a sample earlier, [1] a sample later */
+    qamrx_keep_t keep[2];       /* the receiver at the last two keeps (keep_i & 1 the newest) */
+    struct { uint32_t clock; int32_t nsym; } keep_at[V34UP_SL_KEEPS];
+    int64_t      e[3];          /* the trial's error, |e|^2 summed: the receiver's, tr[0]'s, tr[1]'s */
+    int64_t      favg;          /* the carrier's frequency, averaged while calm (qamrx_keep), Q12 */
+    uint32_t     samples;       /* v34slip_tick calls: the clock's count (qamrx_clock) */
+    int32_t      base;          /* rx.mse's mean while calm, Q16 (0: none yet) */
+    int32_t      n[3];          /* symbols each since the trial began */
+    int32_t      keep_n, keep_i, keeps;
+    int32_t      hold;          /* symbols before a trial may begin */
+    int32_t      hold_next;     /* ... after the next trial that changes nothing */
+    uint32_t     repairs;       /* trials that took a receiver's place */
+    int8_t       state;         /* V34UP_SL_CALM, _TRIAL, _ADOPT */
+    int8_t       pick;          /* _ADOPT: the trial that takes the receiver's place */
+    uint8_t      fixed;         /* 1: a repair, not yet noted by the owner */
+    uint8_t      mode;          /* V34UP_SL_DATA or V34UP_SL_SEQ (v34slip_init) */
+    uint8_t      flags;         /* _SEQ: the receiver's qamrx_update flags, the trials' too */
+} v34slip_t;
+enum { V34UP_SL_CALM, V34UP_SL_TRIAL, V34UP_SL_ADOPT };
+enum { V34UP_SL_DATA = 1, V34UP_SL_SEQ = 2 };
+/* _SEQ: rx.mse (|e|^2 / 2^9 of the 4-point training power) above which the
+ * receiver is out of step: -18 dB, V34UP_LOCK_MSE's (a calm 4-point mse is
+ * some 15, a slip's 5000 and more) */
+#define V34UP_SL_SEQ_MSE 1024
+
+/* mode: V34UP_SL_DATA, data mode (v34slip_data); V34UP_SL_SEQ, the 4-point
+ * sequences of Phases 3 and 4 (v34slip_dec4) */
+void v34slip_init(v34slip_t *s, int mode);
+/* v34up_tick (in data mode with data 1, the click blanker; in the sequences
+ * with data 0), and the trials' samples */
+int  v34slip_tick(v34slip_t *s, v34up_t *u, int16_t x);
+/* v34up_data, and the watch's symbol (the trials begun, judged, one taken) */
+int  v34slip_data(v34slip_t *s, v34up_t *u, int watch_dead, int watch_slow);
+/* v34up_dec4, and the watch's symbol */
+unsigned v34slip_dec4(v34slip_t *s, v34up_t *u, unsigned upd_flags);
+
 #endif

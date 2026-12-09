@@ -218,3 +218,210 @@ int v34up_ec_schedule(ec_t *ec, ecdly_t *ecd, int measure, int diff, int16_t rxs
     if (n < *from + fast) return mu_fast;
     return 3;
 }
+
+/* ---- (0.9.0, #68) the slip watch: see v34up.h ---- */
+
+#define SL_ONE      ((int32_t)1 << 24)  /* a sample, in the receiver's clock (Q24) */
+#define SL_HOLD_MAX 8192                /* the longest wait after trials that changed nothing */
+#define SL_REPAIRED 256                 /* symbols after a repair before a trial again (rx.mse,
+                                           a mean of 64, still holds the trial's first symbols) */
+#define SL_LATE     4                   /* symbols a trial chosen waits to be on the receiver's */
+typedef char v34slip_keeps_check[(V34UP_SL_KEEPS & (V34UP_SL_KEEPS - 1)) == 0 ? 1 : -1];
+
+void v34slip_init(v34slip_t *s, int mode)
+{
+    s->samples = 0; s->base = 0; s->favg = 0;
+    s->keep_n = s->keep_i = s->keeps = 0;
+    s->hold = 0; s->hold_next = V34UP_SL_HOLD;
+    s->repairs = 0; s->state = V34UP_SL_CALM; s->pick = 0; s->fixed = 0;
+    s->mode = (uint8_t)mode; s->flags = 0;
+}
+
+/* the receiver as it is, every V34UP_SL_EVERY calm symbols (right after a
+ * symbol: qamrx_clock), as V.34's echo search keeps it (sup34.c keep) */
+static void sl_keep(v34slip_t *s, const qamrx_t *r)
+{
+    s->favg = s->favg ? s->favg + r->freq - s->favg / 4096 : (int64_t)r->freq * 4096;
+    if (++s->keep_n < V34UP_SL_EVERY) return;
+    s->keep_n = 0; s->keep_i = (s->keep_i + 1) & (V34UP_SL_KEEPS - 1);
+    if (s->keeps < V34UP_SL_KEEPS) s->keeps++;
+    s->keep_at[s->keep_i].clock = qamrx_clock(r, s->samples); s->keep_at[s->keep_i].nsym = r->nsym;
+    qamrx_keep(r, s->favg, s->keep_at[s->keep_i].clock, &s->keep[s->keep_i & 1]);
+}
+
+/* The error's step: the trials begin, right after the receiver's symbol.
+ * Each from the receiver put back as it was at the keep before the last
+ * (the last may be of after the slip), its loops where they would be by
+ * now at timing's rate over the keeps (qamrx_put_back); from the receiver
+ * as it is when there is no such keep. Then their instants a sample
+ * earlier and a sample later */
+static void sl_begin(v34slip_t *s, const qamrx_t *r)
+{
+    int k;
+    s->tr[0] = *r; s->tr[1] = *r;
+    if (s->keeps >= 3) {
+        const qamrx_keep_t *kp = &s->keep[(s->keep_i - 1) & 1];
+        int i0 = (s->keep_i + 1 - s->keeps) & (V34UP_SL_KEEPS - 1);
+        int32_t t = (int32_t)(kp->clock - s->keep_at[i0].clock);
+        int32_t n = kp->nsym - s->keep_at[i0].nsym;
+        int32_t age = (int32_t)(((uint32_t)r->nsym - (uint32_t)kp->nsym) & 0x7fffffffu);
+        if (n > 0 && age <= V34UP_SL_OLD) {
+            uint32_t clock = qamrx_clock(r, s->samples);
+            for (k = 0; k < 2; k++) qamrx_put_back(&s->tr[k], kp, (int64_t)t * 4096 / n, clock);
+        }
+    }
+    s->tr[0].tnext -= SL_ONE; s->tr[1].tnext += SL_ONE;
+    for (k = 0; k < 3; k++) { s->e[k] = 0; s->n[k] = 0; }
+    s->state = V34UP_SL_TRIAL;
+}
+
+/* |e|^2 of the symbol just decided by r, into e[k] once the flush is past */
+static void sl_count(v34slip_t *s, const qamrx_t *r, int k)
+{
+    int32_t n = ++s->n[k];
+    int64_t e2;
+    if (n <= V34UP_SL_FLUSH || n > V34UP_SL_FLUSH + V34UP_SL_WIN) return;
+    /* (each held under 2^40: the window's sum, and four times it, fit) */
+    e2 = (int64_t)r->er * r->er + (int64_t)r->ei * r->ei;
+    s->e[k] += e2 < ((int64_t)1 << 40) ? e2 : (int64_t)1 << 40;
+}
+
+/* the error (rx.mse's units, Q16 of the 4-point training power) above
+ * which the receiver is not in step: data mode, the rate's limit; the
+ * sequences, V34UP_SL_SEQ_MSE */
+static int32_t sl_limit(const v34slip_t *s, const v34up_t *u)
+{
+    return s->mode == V34UP_SL_DATA ? u->mse_limit : V34UP_SL_SEQ_MSE;
+}
+
+/* All three have counted the window: a trial whose error is under a
+ * quarter of the receiver's and under the limit (rx.mse's units are |e|^2
+ * / 2^9: |d|^2 is the 4-point power 2^25 in both modes) takes the
+ * receiver's place, the better of the two; otherwise no trial again for
+ * hold_next symbols, doubled */
+static void sl_judge(v34slip_t *s, const v34up_t *u)
+{
+    int b = s->e[1] <= s->e[2] ? 1 : 2;
+    if (s->n[0] < V34UP_SL_FLUSH + V34UP_SL_WIN || s->n[1] < V34UP_SL_FLUSH + V34UP_SL_WIN
+        || s->n[2] < V34UP_SL_FLUSH + V34UP_SL_WIN) return;
+    if (s->e[b] * 4 <= s->e[0] && (s->e[b] >> 9) <= (int64_t)sl_limit(s, u) * V34UP_SL_WIN) {
+        s->state = V34UP_SL_ADOPT; s->pick = (int8_t)(b - 1); s->n[0] = 0;
+        return;
+    }
+    s->state = V34UP_SL_CALM;
+    s->hold = s->hold_next;
+    s->hold_next = s->hold_next >= SL_HOLD_MAX / 2 ? SL_HOLD_MAX : 2 * s->hold_next;
+}
+
+/* the trial chosen takes the receiver's place, on the symbol both have
+ * just decided (the decoder's next is the next of both). The click
+ * blanker's level is the receiver's own (the trials are given its
+ * samples). The keeps start again: their clock is a sample away */
+static void sl_adopt(v34slip_t *s, v34up_t *u)
+{
+    int32_t bpw = u->rx.bpw;
+    u->rx = s->tr[s->pick];
+    u->rx.bpw = bpw;
+    s->state = V34UP_SL_CALM;
+    s->hold = SL_REPAIRED; s->hold_next = V34UP_SL_HOLD;
+    s->keeps = s->keep_n = 0;
+    s->repairs++; s->fixed = 1;
+}
+
+/* A trial's symbol: decided on its own, as the receiver decides (data
+ * mode: the nearest point, the decoder's tentative decision without
+ * precoding, v34slip_data; the sequences: the quadrant's point,
+ * v34up_dec4), the loops held through the flush (its equaliser line half
+ * of the old instants), then adapted as the receiver's are */
+static void sl_trial_sym(v34slip_t *s, const v34up_t *u, int k)
+{
+    qamrx_t *t = &s->tr[k];
+    int32_t dr, di;
+    int flush = s->n[k + 1] < V34UP_SL_FLUSH;
+    if (s->mode == V34UP_SL_DATA) {
+        uint32_t g = (uint32_t)u->gain;
+        v34_pt_t in;
+        in.re = clip16((int32_t)div_s64_u32((int64_t)t->zr * 512, g));
+        in.im = clip16((int32_t)div_s64_u32((int64_t)t->zi * 512, g));
+        if (u->par.cfg.nonlinear) in = v34_nl_encode(&u->par, v34_slice(&u->par, v34_nl_decode(&u->par, in)));
+        else in = v34_slice(&u->par, in);
+        v34up_scale_out(u, in, &dr, &di);
+        qamrx_update(t, dr, di, flush ? QRX_DENSE | QRX_GLIDE | QRX_COAST
+                                      : QRX_EQ | QRX_CARRIER | QRX_TIMING | QRX_DENSE | QRX_GLIDE, 13);
+    } else {
+        dr = t->zr < 0 ? -QRX_REF : QRX_REF; di = t->zi < 0 ? -QRX_REF : QRX_REF;
+        qamrx_update(t, dr, di, flush ? QRX_COAST : (int)s->flags, 12);
+    }
+    sl_count(s, t, k + 1);
+    if (s->state == V34UP_SL_TRIAL) sl_judge(s, u);
+}
+
+int v34slip_tick(v34slip_t *s, v34up_t *u, int16_t x)
+{
+    qamrx_t *r = &u->rx;
+    int got, k;
+    if (s->mode == V34UP_SL_DATA) x = qamrx_blank(r, x);
+    s->samples++;
+    got = qamrx_tick(r, x);
+    if (got) u->zpw += (((int64_t)r->zr * r->zr + (int64_t)r->zi * r->zi) - u->zpw) / 16;
+    if (s->state == V34UP_SL_CALM) return got;
+    for (k = 0; k < 2; k++) {
+        if (!qamrx_tick(&s->tr[k], x)) continue;
+        sl_trial_sym(s, u, k);
+        /* a trial a sample later is on the receiver's symbol after it */
+        if (s->state == V34UP_SL_ADOPT && s->pick == k && !got && s->tr[k].nsym == r->nsym) { sl_adopt(s, u); return 0; }
+    }
+    return got;
+}
+
+/* the watch, right after the receiver's symbol */
+static void sl_watch(v34slip_t *s, v34up_t *u)
+{
+    const qamrx_t *r = &u->rx;
+    int32_t thr, lim = sl_limit(s, u);
+    switch (s->state) {
+    case V34UP_SL_CALM:
+        if (s->base == 0) s->base = r->mse > 0 ? r->mse : 1;
+        thr = 2 * s->base > lim ? 2 * s->base : lim;
+        if (s->hold > 0) s->hold--;
+        if (r->mse <= thr) {
+            s->base += (r->mse - s->base) / 256;
+            if (s->base <= 0) s->base = 1;
+            sl_keep(s, r);
+        } else if (s->hold == 0) {
+            sl_begin(s, r);
+        }
+        break;
+    case V34UP_SL_TRIAL:
+        sl_count(s, r, 0);
+        sl_judge(s, u);
+        /* (a trial that never counts its window: the receiver's own symbols twice it) */
+        if (s->state == V34UP_SL_TRIAL && s->n[0] > 2 * (V34UP_SL_FLUSH + V34UP_SL_WIN)) {
+            s->state = V34UP_SL_CALM; s->hold = s->hold_next;
+        }
+        break;
+    default:
+        break;
+    }
+    if (s->state == V34UP_SL_ADOPT) {
+        /* a trial a sample earlier is on the receiver's symbol by now */
+        if (s->tr[s->pick].nsym == r->nsym) sl_adopt(s, u);
+        else if (++s->n[0] > SL_LATE) { s->state = V34UP_SL_CALM; s->hold = s->hold_next; }
+    }
+}
+
+int v34slip_data(v34slip_t *s, v34up_t *u, int watch_dead, int watch_slow)
+{
+    int ev = data_sym(u, watch_dead, watch_slow, 0);
+    if (u->par.precode || !u->rx_ready) s->state = V34UP_SL_CALM;
+    else sl_watch(s, u);
+    return ev;
+}
+
+unsigned v34slip_dec4(v34slip_t *s, v34up_t *u, unsigned upd_flags)
+{
+    unsigned bits = v34up_dec4(u, upd_flags);
+    s->flags = (uint8_t)upd_flags;
+    sl_watch(s, u);
+    return bits;
+}

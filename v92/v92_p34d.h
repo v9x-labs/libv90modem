@@ -65,10 +65,13 @@ typedef struct {
     int kappa_q4;           /* constellation spacing, see v92_design.h; 0 = default */
     int16_t rx_linear;      /* the received samples did not pass a G.711 encoder (a codec
                                run in linear mode): no quantiser in the noise model */
-    int16_t rate_up;        /* (0.9.0, #31) V90M_OPT_V92_RATE_UP: the upstream rate raised
+    uint8_t rate_up;        /* (0.9.0, #31) V90M_OPT_V92_RATE_UP: the upstream rate raised
                                again after a drop of ours, once data mode measures the
                                line good for it (modem/sup92d.c). (With rx_linear, the
                                int that was rx_linear: v92d_t keeps its size) */
+    uint8_t up_slip;        /* (0.9.0, #68) V90M_OPT_UP_SLIP_REPAIR: the data mode's slip
+                               watch (v92_p34d.c, slip_*; in the octet that was rate_up's
+                               high half) */
     int dsn_pace;           /* the CPd design takes one of its steps every so many
                                samples; 0 or 1 = every sample. A step costs two to
                                four times what a sample of data mode costs (reading
@@ -127,6 +130,32 @@ enum {
 #define V92D_EQ_TAPS 9
 #define V92D_SBUF  (324 + 17 * (V92_DSN_LZ2 + V92_DSN_LP1 + V92_MAX_LC) + 72)  /* our CPd, bits */
 
+/* (0.9.0, #68) The PCM upstream's slip watch, data mode (cfg.up_slip;
+ * v92_p34d.c slip_*). A packet bearer's slip (a sample dropped or
+ * repeated) puts every later symbol in the next or the last data frame
+ * interval: the trellis frames and the moduli are decoded out of step, the
+ * points hardly further off (the intervals' constellations are much
+ * alike). At the end of each window of V92D_SL_WIN trellis frames, a rise
+ * in the best path's mean gain a frame over its calm level, or a frame the
+ * decoder flagged bad, starts a test: the last V92D_SL_TEST symbols fitted
+ * to the code numbered as they were and a symbol later or earlier
+ * (v92_dec_fit). The numbering that fits under 7/8 of both others' error
+ * is the slip's: an erasure put in for a dropped sample (v92_dec_erase), a
+ * repeated one left out. */
+#define V92D_SL_WIN   64        /* trellis frames a window (256 symbols) */
+#define V92D_SL_TEST  192       /* symbols tested (trn.rb holds the last 256) */
+#define V92D_SL_TRIES 4         /* rises in a row that no numbering explains before the level is the calm one */
+typedef struct {
+    uint32_t err_prev;          /* dec.err_avg after the last symbol */
+    uint32_t sum;               /* the window's gains so far */
+    uint32_t calm;              /* the calm level of a window's mean gain a frame, Q4; 0: none yet */
+    uint32_t bad_seen;          /* dec.bad_frames at the last window's end */
+    uint16_t n;                 /* trellis frames in the window so far */
+    uint16_t hold;              /* symbols before the next test (after the start or a repair) */
+    uint8_t  tries;             /* rises in a row that no numbering explained */
+    uint8_t  pad[3];
+} v92slip_t;
+
 typedef struct {
     v92d_cfg   cfg;
     v92d_state state;
@@ -139,7 +168,11 @@ typedef struct {
     v92_jp_t   jp;
     uint8_t    xjp[9], xsuvd[2][16], xcpd[2][(V92D_SBUF + 7) / 8];
     int        ncpd;                /* bits of our CPd */
-    uint8_t    sbits[V92D_SBUF];    /* scratch for building sequences */
+    union {
+        uint8_t   b[V92D_SBUF];     /* scratch for building sequences (no value kept between calls) */
+        v92slip_t slip;             /* (0.9.0, #68) the slip watch, in data mode alone (no sequence
+                                       is built then; started again at each data mode) */
+    } sbits;
     /* echo */
     ec_t       ec;
     int        ec_mu;

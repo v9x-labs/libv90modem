@@ -590,6 +590,36 @@ typedef enum {
  * receiver's to bear (docs/limits.md). 10 KB more of the call's memory,
  * within v90m_mem_size(). Off by default (docs/api.md "The slip watch") */
 #define V90M_OPT_V90_SLIP_REPAIR 0x0200u
+/* (0.9.0, #68) An option, in v90m_cfg.options only (in .modulations 0x0100
+ * is V90M_MOD_X2): the upstream's slip watch of the V.90 and V.92 digital
+ * modem, answering, and V.34's receiver, either role (not x2 or K56flex).
+ * V.90's upstream is V.34's, the answerer its receiver: a slip of
+ * the packet bearer's (a sample dropped or repeated, every 1.25 s at
+ * 100 ppm) moves its symbol instants by 0.4 of a symbol and its carrier
+ * with them, every decision goes wrong, and the loops do not pull
+ * it back: in data mode a renegotiation a second later, in Phases 3 and 4
+ * a failed start-up. With it, a step in the receiver's error starts two
+ * more receivers from the one before the step, a sample earlier and a
+ * sample later; one whose error is a quarter of the receiver's and under
+ * the limit takes its place on the same symbol. Data mode and the 4-point
+ * sequences of Phases 3 and 4. Each is a decision with rule
+ * V90M_RULE_V90D_SLIP, action V90M_ACT_REPAIR, cause V90M_CAUSE_RX_FRAMES.
+ * With V90M_OPT_V90_SLIP_REPAIR at the caller, a V.90 call holds both ways
+ * at +-20, +-60 and -100 ppm. V.34 (either role, and the answerer's V.34
+ * after V.90's Phase 2 chose it): the same watch on our receiver, rule
+ * V90M_RULE_V34_SLIP; with it at both ends a V.34 call holds each way and
+ * both at +-20, +-60 and +-100 ppm. V.92's PCM upstream (data mode): a slip
+ * puts every later symbol in the next or the last data frame interval, the
+ * trellis and the moduli decoded out of step, until the error watches ask
+ * for a lower rate or the V.34 upstream; with it, a rise in the decoder's
+ * error or a frame it flags bad starts a test of the last 192 symbols
+ * numbered as they were and a symbol either way; a numbering that fits
+ * clearly better is the slip, repaired in place (an erasure for a dropped
+ * sample, a repeated one left out). Each is a decision with rule
+ * V90M_RULE_V92D_SLIP, action V90M_ACT_REPAIR, cause V90M_CAUSE_RX_FRAMES.
+ * v90m_mem_size() unchanged. Off by default (docs/api.md "The slip
+ * watch") */
+#define V90M_OPT_UP_SLIP_REPAIR 0x0100u
 /* (0.9.0, #51) An option, in v90m_cfg.options only (in .modulations 0x0080
  * is V90M_MOD_BELL212A). Answering HST, holding the forward channel: our
  * forward ceiling from how the far end takes our frames, in place of the
@@ -1593,7 +1623,16 @@ typedef enum {
     V90M_RULE_HST_QUIETER,      /* our HST level a step (3 dB) quieter (repair; cause tx_again) */
     V90M_RULE_HST_LOUDER,       /* ... a step louder */
     /* (appended, 0.9.0, #52) V.FC, either role */
-    V90M_RULE_VFC_LOST          /* the far carrier gone 1 s in data mode: the call ends (give up) */
+    V90M_RULE_VFC_LOST,         /* the far carrier gone 1 s in data mode: the call ends (give up) */
+    /* (appended, 0.9.0, #68) the V.90 answerer's upstream slip watch (V90M_OPT_UP_SLIP_REPAIR) */
+    V90M_RULE_V90D_SLIP,        /* a sample dropped or repeated on the way: the upstream's
+                                   receiver moved back in step (repair) */
+    /* (appended, 0.9.0, #68) the V.92 answerer's PCM upstream slip watch (V90M_OPT_UP_SLIP_REPAIR) */
+    V90M_RULE_V92D_SLIP,        /* a sample dropped or repeated on the way: the upstream's
+                                   decoder moved back in step (repair) */
+    /* (appended, 0.9.0, #68) V.34's slip watch, either role (V90M_OPT_UP_SLIP_REPAIR) */
+    V90M_RULE_V34_SLIP          /* a sample dropped or repeated on the way: our V.34 receiver
+                                   moved back in step (repair) */
 } v90m_rule;
 
 /* what the decision did (v90m_decision.action), cheapest first */

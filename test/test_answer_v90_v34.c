@@ -128,6 +128,7 @@ static int16_t c_tick(void *u, int16_t rx)
 }
 
 static answer_t A; static caller_t C; static line34_t L; static prbs_t UA, UC;
+static uint16_t A_OPTS;     /* answer_cfg.v8_opts */
 
 static int16_t a_tick(void *u, int16_t rx) { return answer_tick((answer_t *)u, rx); }
 
@@ -140,6 +141,7 @@ static void start(unsigned modes, int max_down, int max_up, int hi_carrier, int 
     memset(&UA, 0, sizeof UA); memset(&UC, 0, sizeof UC); UA.tx = 1; UC.tx = 77;
     memset(&ac, 0, sizeof ac);
     ac.level = 3000; ac.modes = modes; ac.getbit = p_get; ac.putbit = p_put; ac.user = &UA;
+    ac.v8_opts = A_OPTS;
     answer_init(&A, &ac);
     answer_v90_line(&A, 0, max_down, max_up);
     c_init(&C, &UC, hi_carrier, preemph); line34_init(&L, &lc);
@@ -176,12 +178,13 @@ static void data_ok(const char *what)
 
 int main(void)
 {
-    long t;
+    long t, t_data;
 
     /* ---- the call: V.8 selects V.90, INFO1a selects V.34 ---- */
     start(ALL, 0, 0, 0, 0, 0, 0);
     CHECK_EQ_I(answer_snr_db10(&A), -1); CHECK_EQ_I(answer_rtd(&A), -1);
     CHECK_EQ_I(to_data(25000), 1);
+    t_data = L.n;
     printf("  V.90 caller that selects V.34: data mode at %.2f s\n", L.n / 8000.0);
     if (A.phase == ANS_FAILED) printf("    failed: p2 state %d err %d\n", (int)A.p2.state, A.p2.error);
     CHECK_EQ_I(A.v8.selected, V8_SEL_V90);
@@ -319,6 +322,19 @@ int main(void)
     CHECK_EQ_I(A.phase, ANS_FAILED); CHECK_EQ_I(A.connected, 0);
     CHECK(answer_end(&A) != ANS_END_NONE);
     CHECK(A.retrains <= 3);
+
+    /* ---- (0.9.0, #68) the same call with our receiver's slip watch
+     * (ANS_V8_OPT_UP_SLIP; answer.h u.v34w.slip): it watches V.34's data
+     * mode here too, and on this line, which slips nowhere, changes nothing ---- */
+    A_OPTS = ANS_V8_OPT_UP_SLIP;
+    start(ALL, 0, 0, 0, 0, 0, 0);
+    CHECK_EQ_I(to_data(25000), 1);
+    A_OPTS = 0;
+    CHECK_EQ_I(L.n, t_data);
+    CHECK_EQ_I(A.modulation, ANS_MOD_V34); CHECK_EQ_I(A.v34.dx.cfg.answer, 0);
+    data_ok("with the slip watch");
+    CHECK_EQ_I(A.v34.dx.slip_ok, V34UP_SL_DATA);
+    CHECK_EQ_I((int)A.u.v34w.slip.repairs, 0);
 
     /* ---- V.34 not offered here: INFO1a's choice cannot be served ---- */
     start(ANS_MODE_V90 | V8_MOD_V22 | V8_MOD_V21, 0, 0, 0, 0, 0, 0);

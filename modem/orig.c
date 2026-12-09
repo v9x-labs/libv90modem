@@ -728,7 +728,7 @@ int16_t orig_tick(orig_t *o, int16_t rx)
         break;
 
     case ORIG_V34:
-        tx = v34orig_tick(&o->e.v34, rx);
+        tx = v34orig_tick_slip(&o->e.v34, rx, (o->cfg.opts & ORIG_OPT_UP_SLIP) ? &o->e.v34w.slip : NULL);
         /* x2 offered: the first Phase 2 has heard the server's reversal
          * before its L1, and its INFO0a is an x2 server's */
         /* K56flex agreed: the first Phase 2's INFO1a flagged it */

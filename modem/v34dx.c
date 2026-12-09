@@ -9,6 +9,7 @@ int16_t v34dx_trace_tx(int16_t y);
 #include "sup34.h"
 #include "clock.h"
 #include "probe.h"
+#include "compiler.h"
 #include "pcmenc.h"
 #include "../v90/v90_pcm.h"
 
@@ -519,6 +520,23 @@ static void ec_schedule(v34dx_t *p, int16_t rxs, int16_t x)
 
 /* ---- receiver ---- */
 
+/* (0.9.0, #68) a repair of the slip watch's, for the supervisor's records */
+static void slip_noted(v34dx_t *p, v34slip_t *sl)
+{
+    sl->fixed = 0;
+    supnote(&p->note, SUPR_V34_SLIP, SUPA_REPAIR, CEV_FRAMES, 0);
+}
+
+/* (0.9.0, #68) the mode the slip watch watches this sample in, 0 none: data
+ * mode with B1 passed and no renegotiation, not while the echo search has
+ * the receiver; the 4-point sequences */
+static int slip_mode(const v34dx_t *p)
+{
+    const v34srch_t *s = p->cfg.srch;
+    if (p->rxmode == RX_DATA) return p->up.rx_ready && !p->in_reneg && !(s && (s->coast || s->resume)) ? V34UP_SL_DATA : 0;
+    return p->rxmode == RX_SEQ && !p->rx16 ? V34UP_SL_SEQ : 0;
+}
+
 /* silent or sending J: 1 when the S-to-S-bar transition before PP has come */
 static int wait_s(v34dx_t *p, int16_t x)
 {
@@ -535,7 +553,7 @@ static int wait_s(v34dx_t *p, int16_t x)
     return 1;
 }
 
-static void rx_symbol(v34dx_t *p)
+static V90M_INLINE_ALWAYS void rx_symbol(v34dx_t *p, v34slip_t *sl)
 {
     qamrx_t *r = &p->up.rx;
 
@@ -551,7 +569,9 @@ static void rx_symbol(v34dx_t *p)
     case RX_SEQ: {
         /* decisions on 4 or 16 points; TRN, J, J', MP and E all look like this */
         int k, nb = p->rx16 ? 4 : 2;
-        unsigned bits = p->rx16 ? v34up_dec16(&p->up, 0) : v34up_dec4(&p->up, QRX_EQ | QRX_CARRIER | QRX_TIMING);
+        unsigned bits = p->rx16 ? v34up_dec16(&p->up, 0)
+                      : sl ? v34slip_dec4(sl, &p->up, QRX_EQ | QRX_CARRIER | QRX_TIMING)
+                      : v34up_dec4(&p->up, QRX_EQ | QRX_CARRIER | QRX_TIMING);
         for (k = 0; k < nb && p->rxmode == RX_SEQ; k++) seq_bit(p, (int)((bits >> k) & 1));
         break;
     }
@@ -575,7 +595,11 @@ static void rx_symbol(v34dx_t *p)
         /* the watches are off during a renegotiation; a receiver the echo
          * search put back coasts until its carrier's phase is found */
         int ev = p->cfg.srch && sup34_coast(p) ? v34up_data_coast(&p->up, !p->in_reneg, !p->in_reneg)
-                                               : v34up_data(&p->up, !p->in_reneg, !p->in_reneg);
+               : !sl ? v34up_data(&p->up, !p->in_reneg, !p->in_reneg)
+               : v34slip_data(sl, &p->up, 1, 1);
+        /* (0.9.0, #68) the slip watch's repair a note, which a rule of the
+         * supervisor's on the same symbol replaces */
+        if (sl && sl->fixed) slip_noted(p, sl);
 #ifdef P34D_TRACE
         if (!was_ready && p->up.rx_ready)
             printf("          V.34 B1 good: %d errors in %d bits, mse %d\n", (int)p->up.vrx.b1_errors, (int)p->up.vrx.b1_bits, (int)r->mse);
@@ -592,10 +616,14 @@ static void rx_symbol(v34dx_t *p)
 
 /* ---- the procedure ---- */
 
-int16_t v34dx_tick(v34dx_t *p, int16_t rxs)
+/* v34dx_tick and v34dx_tick_slip: one body, each a copy of its own, so
+ * that without the slip watch (sl NULL) its tests fold away and the path is
+ * as before it (0.9.0, #68: ARMv5's count of V.34 data mode) */
+static V90M_INLINE_ALWAYS int16_t tick(v34dx_t *p, int16_t rxs, v34slip_t *sl)
 {
     int16_t y, x, x1;
     int32_t lim;
+    int mode;
 
     p->now++; p->t++;
     if (p->state == DX_FAILED || p->state == DX_RETRAIN) return 0;
@@ -630,7 +658,19 @@ int16_t v34dx_tick(v34dx_t *p, int16_t rxs)
     if (p->rxmode == RX_WAIT_S) {
         if (wait_s(p, x)) enter(p, DX_P3_RX);
     } else if (p->rxmode != RX_OFF) {
-        if (v34up_tick(&p->up, x, p->rxmode == RX_DATA)) rx_symbol(p);
+        /* (0.9.0, #68) the slip watch (v34dx_tick_slip). One call of
+         * rx_symbol, so that it stays inline */
+        int sym;
+        mode = sl ? slip_mode(p) : 0;
+        if (mode) {
+            if (p->slip_ok != mode) { v34slip_init(sl, mode); p->slip_ok = (uint8_t)mode; }
+            sym = v34slip_tick(sl, &p->up, x);
+            if (!sym && sl->fixed) slip_noted(p, sl);
+        } else {
+            p->slip_ok = 0; sl = NULL;
+            sym = v34up_tick(&p->up, x, p->rxmode == RX_DATA);
+        }
+        if (sym) rx_symbol(p, sl);
         if (p->state == DX_FAILED || p->state == DX_RETRAIN) return y;
         if (p->rxmode == RX_DATA) {
             (void)sdet_tick(&p->sdet, x);
@@ -744,6 +784,9 @@ int16_t v34dx_tick(v34dx_t *p, int16_t rxs)
     }
     return y;
 }
+
+int16_t v34dx_tick(v34dx_t *p, int16_t rxs) { return tick(p, rxs, NULL); }
+int16_t v34dx_tick_slip(v34dx_t *p, int16_t rxs, v34slip_t *sl) { return tick(p, rxs, sl); }
 
 int v34dx_renegotiate(v34dx_t *p, int max_rx_rate)
 {

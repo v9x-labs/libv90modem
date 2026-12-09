@@ -9,4 +9,5 @@
   caller's signal lost in data mode: over after 530 ms, 0 retrain(s)
   a V.34 choice of 3429: 31200 bit/s to it, 31200 bit/s from it; 93548 / 93621 bits, 0 / 0 bad; SNR 35.8 dB, rtd 45
   the same with ANS_MODE_V34_NO_3429: over after 5160 ms, end 1, 0 retrain(s), caller 0
-answer_v90_v34: 170 checks, 0 failures
+  with the slip watch: 28800 bit/s to it, 28800 bit/s from it; 86400 / 86400 bits, 0 / 0 bad; SNR 37.0 dB, rtd 45
+answer_v90_v34: 184 checks, 0 failures

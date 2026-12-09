@@ -279,11 +279,24 @@ typedef struct {
     uint32_t    byp_at, host_at;    /* v34up_budget's clocks: DX_BYP_*, DX_HOST_* (0.8.0 follow-up) */
     uint8_t     byp_used, host_used;
     supnote_t   note;               /* the decision taken last (the supervisor's records) */
+    uint8_t     slip_ok;            /* (0.9.0, #68) the mode the slip watch's storage (v34dx_tick_slip's
+                                       sl) was last begun for, V34UP_SL_DATA or _SEQ; 0 none (in the
+                                       tail's padding: v34dx_t keeps its size) */
 } v34dx_t;
 
 /* Returns 0, or -1 (state DX_FAILED, DX_ERR_CFG). */
 int     v34dx_init(v34dx_t *p, const v34dx_cfg *cfg);
 int16_t v34dx_tick(v34dx_t *p, int16_t rx);
+/* (0.9.0, #68) v34dx_tick with our receiver's slip watch (v34up.h, v34slip_*)
+ * in sl, the owner's storage, or NULL (v34dx_tick: none). It watches in data
+ * mode (B1 passed, no renegotiation) and in the 4-point sequences of Phases
+ * 3 and 4 (TRN, J, J', MP and E when 4-point), begun again at each change
+ * between them (slip_ok); with the echo search (cfg.srch), not while the
+ * search has the receiver (put back, or coasting to find its phase). Each
+ * repair is a note (rule SUPR_V34_SLIP, action repair, cause frames). The
+ * owner keeps sl where nothing else is in use from Phase 3 on and passes the
+ * same storage, or NULL, on every sample of a start-up */
+int16_t v34dx_tick_slip(v34dx_t *p, int16_t rx, v34slip_t *sl);
 /* From data mode: rate renegotiation (11.6); max_rx_rate > 0 sets a new
  * ceiling for our receive direction first. Returns 0, or -1 when not in
  * data mode. */

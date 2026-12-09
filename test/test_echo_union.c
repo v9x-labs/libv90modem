@@ -1,8 +1,8 @@
 /* The echo search's storage (V90M_OPT_ECHO_SEARCH, #26): the answering
- * modem keeps it in answer_t's union (u.srch), which x2's, K56flex's,
+ * modem keeps it in answer_t's union (u.v34w.srch), which x2's, K56flex's,
  * V.32bis's, V.92's and the others' engines share; the calling modem in
  * orig_t, a member of its own. The union is safe only if the V.34 engine,
- * the one thing that reads u.srch, never runs while another engine owns u:
+ * the one thing that reads u.v34w.srch, never runs while another engine owns u:
  * V.34 is entered only through V.8's choice (ans_start_v34: a fresh engine,
  * the search cleared at its Phase 3), and left for good (x2's marker or
  * K56flex's flagged INFO1a, from Phase 2; the call's end). Checked here on
@@ -11,11 +11,11 @@
  *
  *   - a V.34 call through a retrain of each end's, a renegotiation of each
  *     end's and a cleardown: while V.34 trains or moves data its engine's
- *     search is u.srch; no other engine's phase comes between, none after;
+ *     search is u.v34w.srch; no other engine's phase comes between, none after;
  *     after the end nothing writes u, nor the caller's search, and the V.34
  *     engine does not run (its sample count stands still);
  *   - an x2 client, which V.8 sends to V.34 and its marker in Phase 2 to x2
- *     (u.x2 over u.srch): the V.34 engine never ran a sample of Phase 3 or
+ *     (u.x2 over u.v34w.srch): the V.34 engine never ran a sample of Phase 3 or
  *     data (the search never wrote u), and never runs after; x2 carries
  *     data; the caller's search, never started, is all zero.
  *
@@ -31,7 +31,7 @@ typedef struct {
     unsigned phases_after;      /* answerer phases seen after its first ANS_V34 (bit per phase) */
     int      in_v34, left_v34;  /* the answerer: in ANS_V34 now; has left it */
     long     reentries;         /* ANS_V34 again after leaving it */
-    long     bad_ptr;           /* the V.34 engine running with another search than u.srch */
+    long     bad_ptr;           /* the V.34 engine running with another search than u.v34w.srch */
     uint32_t dx_now_left;       /* the V.34 engine's sample count when the answerer left V.34 */
     long     dx_ran_after;      /* samples on which that count moved after */
     long     o_reentries;       /* the caller: ORIG_V34 again after leaving it */
@@ -48,7 +48,7 @@ static void watch(int search)
     if (!a_v34 && W.in_v34) { W.left_v34 = 1; W.dx_now_left = A.v34.dx.now; }
     W.in_v34 = a_v34;
     if (a_v34 && search && (A.v34.state == V34A_TRAINING || A.v34.state == V34A_DATA || A.v34.state == V34A_RENEG)
-        && A.v34.dx.cfg.srch != &A.u.srch)
+        && A.v34.dx.cfg.srch != &A.u.v34w.srch)
         W.bad_ptr++;
     if (!a_v34 && W.left_v34 && A.v34.dx.now != W.dx_now_left) W.dx_ran_after++;
     if (o_v34 && W.o_left_v34 && !W.o_in_v34) W.o_reentries++;
@@ -103,14 +103,14 @@ static void v34_call(void)
     CHECK_EQ_I(wdata(30000), 1);
     CHECK_EQ_I(A.phase, ANS_V34); CHECK_EQ_I(O.phase, ORIG_V34);
     frames_ok("V.34, both searches on", 6000, 1);
-    keeps = A.u.srch.keeps;
+    keeps = A.u.v34w.srch.keeps;
     CHECK(keeps > 0); CHECK(O.srch.keeps > 0);                 /* (live: snapshots of the receiver) */
 
     CHECK_EQ_I(answer_retrain(&A), 0);
     while (L.n < 8000L * 120 && answer_moving(&A)) { step(); watch(1); }
     CHECK_EQ_I(wdata(30000), 1);
-    printf("  after the answerer's retrain: the search's snapshots %d (were %d)\n", A.u.srch.keeps, keeps);
-    CHECK(A.u.srch.keeps < keeps);                              /* cleared at its Phase 3 */
+    printf("  after the answerer's retrain: the search's snapshots %d (were %d)\n", A.u.v34w.srch.keeps, keeps);
+    CHECK(A.u.v34w.srch.keeps < keeps);                              /* cleared at its Phase 3 */
     frames_ok("after the answerer's retrain", 4000, 1);
 
     CHECK_EQ_I(orig_retrain(&O), 0);
@@ -160,7 +160,7 @@ static void x2_call(void)
            W.phases_after, W.reentries, (unsigned)A.v34.dx.now, W.dx_ran_after);
     CHECK_EQ_I((int)(W.phases_after & ~(1u << ANS_V34)), 1 << ANS_X2);
     CHECK_EQ_I((int)W.reentries, 0);
-    CHECK_EQ_I((int)A.v34.dx.now, 0);                           /* no Phase 3: u.srch never written */
+    CHECK_EQ_I((int)A.v34.dx.now, 0);                           /* no Phase 3: u.v34w.srch never written */
     CHECK(memcmp(zero, &O.srch, sizeof zero) == 0);             /* the caller's: never started */
 }
 
