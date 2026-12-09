@@ -475,11 +475,32 @@ static int echo_matters(const ec_t *c, int32_t noise)
     return ((n >> 20) * (c->energy / EC_NTAP) >> 22) * 4 >= noise;
 }
 
-static void find_begin(v34srch_t *s, int far, int refill)
+/* the history again from here, where quiet left none (sup34.h) */
+static void hist_begin(v34srch_t *s)
 {
+    s->calm = 0;
+    if (s->quiet) { s->quiet = 0; s->hist_from = s->find.pos; }
+}
+
+static void find_begin(v34dx_t *p, int far, int refill)
+{
+    v34srch_t *s = p->cfg.srch;
+    uint32_t kept;
+    hist_begin(s);
     ecfind_start(&s->find);
     if (refill || far != s->find_far) s->find.upto += ECF_HIST;     /* its history is of another place */
     s->find_far = far;
+    /* (0.9.0, #32) where its history begins at hist_from, less than its
+     * first block reads: what was received, ECF_NEED_Y back from upto, it
+     * waits for (whole blocks); the estimate, ECF_NEED back, a lag whose
+     * block of it is not there yet is left out of that block (ecfind's
+     * from). On the search's usual start, ours of the error watch, SUP34_FIND_FROM
+     * symbols of history are there: the first only of the farthest lags */
+    kept = s->find.pos - s->hist_from;
+    if (kept >= ECF_NEED) return;
+    if ((int32_t)(s->hist_from + ECF_NEED_Y - s->find.upto) > 0)
+        s->find.upto += (s->hist_from + ECF_NEED_Y - s->find.upto + ECF_BLK - 1) / ECF_BLK * ECF_BLK;
+    s->find.from = s->hist_from;
 }
 
 /* the echo from beyond a packet network can move, the near hybrid's cannot:
@@ -491,7 +512,7 @@ static void find_start(v34dx_t *p)
     search_stop(s);
     s->find_t0 = p->now;
     s->find_trouble = 1;
-    find_begin(s, p->far_on && echo_matters(&p->fec, error_power(p, p->up.rx.mse)), 0);
+    find_begin(p, p->far_on && echo_matters(&p->fec, error_power(p, p->up.rx.mse)), 0);
 }
 
 /* the receiver as it is, every KEEP_EVERY symbols of good data (right
@@ -547,7 +568,7 @@ static void find_reneg(v34dx_t *p, int rule)
     v34srch_t *s = p->cfg.srch;
     supnote(&p->note, rule, SUPA_RENEG_SAME, rule == SUPR_ECHO_TX_SLIP ? CEV_FRAMES : CEV_OF(WHY_RX_ERRORS), 0);
     s->find_tries++; s->find_settle = 0; s->find_rn = 1; s->find_resent = 0;
-    find_begin(s, s->find_far, 0);
+    find_begin(p, s->find_far, 0);
     v34dx__neg_reset(p);
     start_reneg_tx(p);
 }
@@ -697,7 +718,7 @@ static int find_move(v34dx_t *p, int d, int rule)
     else { p->ecd.delay += d; p->far_back -= d; }
     s->finds++; s->find_moved++; s->find_settle = 1; s->find_good = 0; s->find_by = d;
     s->moved = 1; s->moved_t = p->now;
-    find_begin(s, s->find_far, 1);
+    find_begin(p, s->find_far, 1);
     s->resume = 1;
     return 0;
 }
@@ -748,7 +769,7 @@ static void find_tick(v34dx_t *p)
     if (late || (v != ECF_STAYED && n >= FIND_MAX)) { find_gives_up(p); return; }
     if (v != ECF_STAYED || s->ph_n != -PH_OFF || s->resume) return;
     if (s->find_moved) {
-        if (p->in_reneg && !b1) find_begin(s, s->find_far, 0);           /* watch on, through it */
+        if (p->in_reneg && !b1) find_begin(p, s->find_far, 0);           /* watch on, through it */
         else if (!b1 && p->up.q_bad == 0) ;                              /* (good so far) */
         else if ((s->find_settle || b1) && s->find_tries < FIND_TRIES) find_reneg(p, SUPR_ECHO_RENEG);
         else find_gives_up(p);
@@ -756,13 +777,13 @@ static void find_tick(v34dx_t *p)
     }
     if (p->in_reneg && !b1) {                       /* so far; from here on */
         s->find_stayed = !other;                   /* (the other is not looked at here) */
-        find_begin(s, s->find_far, 0);
+        find_begin(p, s->find_far, 0);
         return;
     }
     if (other) {
         s->find_2nd = 1;
         s->find_stayed = 0;
-        find_begin(s, !s->find_far, 0);
+        find_begin(p, !s->find_far, 0);
         return;
     }
     if (b1 || wait) find_gives_up(p);
@@ -819,7 +840,7 @@ static int search_b1(v34dx_t *p)
     if (s->b1_bad) return 1;    /* (said on every symbol) */
     if (!s->find_moved && s->find_stayed) { search_stop(s); return 0; }
     s->b1_bad = 1;
-    find_begin(s, s->find_far, 0);
+    find_begin(p, s->find_far, 0);
     if (s->find_moved) { supnote(&p->note, SUPR_ECHO_B1_RESUME, SUPA_REPAIR, CEV_B1, 0); s->resume = 1; }
     else supnote(&p->note, SUPR_ECHO_B1_WAIT, SUPA_COAST, CEV_B1, 0);
     return 1;
@@ -841,8 +862,17 @@ int sup34__search_put(v34dx_t *p, int16_t rxs, int16_t x1, int16_t x)
     /* the echo the canceller searched for took out: the far one's or the near one's */
     int32_t e = s->find_far ? x1 - x : rxs - x1;
     ecfind_put(&s->find, e, x + e);
-    sup34__gap(s, rxs, p->now);
+    sup34__gap(p, rxs);
     return sup34__search_busy(p);
+}
+
+/* sup34__gap (sup34.h): a run of samples at 0 goes on, or ends */
+void sup34__gap_edge(v34dx_t *p, int16_t rxs)
+{
+    v34srch_t *s = p->cfg.srch;
+    if (rxs == 0) { s->gap_run++; return; }
+    if (s->gap_run >= SUP34_GAP_MIN) { s->gap_len = s->gap_run; s->gap_t = p->now; }
+    s->gap_run = 0;
 }
 
 /* ... and (sup34.h) after its history and the samples at 0, while it
@@ -863,7 +893,7 @@ int sup34__search_symbol(v34dx_t *p, int was_ready, int ev)
     v34srch_t *s = p->cfg.srch;
     if (s->resume) resume(p);
     if (p->up.rx_ready && !p->in_reneg && p->up.q_bad == FIND_FROM) find_start(p);
-    if (p->up.rx_ready && !p->in_reneg && p->up.q_bad == 0 && !s->find.on && !s->coast) sup34__keep(p);
+    sup34__steady(p, 0);
     resume_point(p);
     if (!was_ready && p->up.rx_ready && ev == V34UP_B1_BAD) ev = V34UP_NONE;     /* (resumed) */
     if (!p->in_reneg) sane_tick(p);
@@ -875,6 +905,7 @@ void sup34_search_begin(v34dx_t *p)
     v34srch_t *s = p->cfg.srch;
     s->b1_bad = 0; s->coast = 0; s->resume = 0;
     s->ph_n = -PH_OFF; s->sane_on = 0;
+    hist_begin(s);                      /* (quiet only in data mode) */
 }
 
 void sup34_search_data(v34dx_t *p)

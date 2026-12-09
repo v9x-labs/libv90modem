@@ -477,6 +477,85 @@ mapping and points checked against the Courier's own data at that rate).
   41.9 M at 14400 before. ARMv5 code +6.4 KB (`libv90modem.a` text,
   +1.0 %).
 
+### Changed, either role: V.34's echo search costs less (#32)
+
+With the echo search on and nothing to search, V.34 now costs
+0.77 % over it off on ARMv5 (`make cost-v34`, data mode, second 10 to 11:
+32.68 million instructions a second of line, against 32.43 off), where it
+cost 3.00 % (33.40 million, main at 775d7d7). #69 turns the search on
+by default, so this is everyone's cost. A change of behaviour, small and
+only with the search on:
+
+- In good data (320 good symbols in a row on the fast path, 0.1 s at 3200
+  baud) the search keeps no history to correlate (`v34srch_t.quiet`,
+  `SUP34_QUIET_AFTER` in `modem/sup34.h`); the first symbol that is not
+  good, and every search, renegotiation and put-back, begins it again
+  (`hist_from`). A search begun with less than the 704 samples of the
+  estimate its first block reads makes do (`sup34.c`'s `find_begin`): a
+  lag whose block of the estimate would begin before the history is left
+  out of that block (`ecfind_t.from`, `ecfind_put`), every other block
+  summed as before; and one begun on the far end's S heard while quiet
+  waits for the 384 samples of what was received its first block reads
+  (48 ms). On the usual start, a search after V.34's error watch has
+  counted 160 bad symbols, 397 to 423 samples are kept and only the
+  farthest lags lose their first one to three blocks.
+- `test_echo_search`: every case recovers as before. 43 of 46 lines the
+  same (retrains, renegotiations, moves, rates, stopped and bad times);
+  `jump +44` with a far echo of 0.20 bad 0.3 s to 0.2 s; "no echo at the
+  far end, noise" 3 renegotiations ending at 19200 bit/s to 2 at 28800;
+  "an echo 800 samples later" (past the search's span: a retrain either
+  way) back at 26400 to 28800 after its retrain. Golden re-recorded for
+  these three lines only.
+- `test_ecfind` (new checks): with the history from 400 samples before
+  the search, every lag's sum is the exact sum of its blocks left in (484
+  lag blocks left out), and all nine moves are found to the sample after
+  as many samples as with the whole history.
+- The bearer A/B #64 and #59 used (`bearer-trial`, V.34, loss, late,
+  dup, ht802v2, audiocodes, drift+100 and drift-100, seeds 1 to 10, 60 s,
+  search on and off) is line for line the same as main's, as are 900 s
+  soaks of clean, loss, late, dup, drift±100, ht802v2 (-sntp, -wrap) and
+  audiocodes, and seven slip phases of drift±100 over 900 s: no call lost,
+  no time added. The replay proof with `-E` on both sides: 2528 of 2544
+  outputs the same; the 16 that differ are `v34a` and `v34b` in all eight
+  sets, only their search's own trace lines (lags and z found while it
+  searched noise); every decision, rate, retrain and bit the same.
+  `ht802-move` with `-E` (Will Sowerbutts's recording): the same two
+  decisions (`echo_moved, repair`, `echo_tx_slip, reneg_same`), 0.13 s
+  sooner, and the same 98640 bits.
+
+Underneath, unchanged in what it decides:
+
+- What runs on every sample and symbol while it does not search is
+  inline in `modem/sup34.h`, its fields at the front of `v34srch_t`; the
+  gap counter's rare edge out of line (`sup34__gap_edge`). The history is
+  stored halved and clamped only (`ecfind_keep`), its tail mirror and the
+  clamp of a half past int16 done once when a search starts
+  (`ecfind_start`); `test_ecfind`: three starts and two stops, 0 of 12722
+  searched samples differ from `ecfind_put`'s.
+- Off, every receiver drops the test of `QRX_COAST` (gone: `qamrx_coast()`
+  after a `qamrx_update` without timing) on every symbol: V.34 32.43
+  million, as main (+0.01 %); V.90 31.45 to 31.44.
+- Against 0.7.4, issue #32's base (V.34 33.44 million, V.90 31.22; Will
+  Sowerbutts's voip-fixes +1.53 % and +0.25 % on them): V.34 off 3.0 %
+  under it, on 2.3 % under; V.90 0.70 % over (main 0.74 %), with or
+  without the option (V.90 has no search: it does nothing there).
+  `v34_rx_inversions` was not ported (8e83d8c), and `keep()`, the gap
+  counter and the frequency average run only with the search on.
+  `v90m_mem_size()` is the same.
+- A search measured (`rec_v34 -s -m 160`: our echo moves 160 samples at
+  10 s; the search runs 0.65 s, moves the canceller, one renegotiation):
+  that second costs 43.47 million, 33 % over nothing to search; its
+  correlation some 80 %, its worst 10 ms block 104 % (the phase search
+  after the put-back). Will's figure was +67 % for up to 2 s; ours gives
+  up after 6 s at most (`FIND_TOTAL`).
+- `make cost-v34` counts both (new lines), and `tools/cost-check.sh`
+  keeps them as `v34.srch` and `v34.find` in `test/golden/costs.txt`, so
+  the search-on cost is held to 1 % like the rest; `make bench-v34`
+  records the moved-echo call and checks the host's and qemu's replays
+  with `bench_v34 -s` (new) send what the recorder did. `rec_v34` takes
+  `-s` (the search on) and `-m BY` (our echo moved at 10 s); without them
+  its recording is the same as before.
+
 ### Added, either role: V.34's slip watch (#68)
 
 `V90M_OPT_UP_SLIP_REPAIR` (V.90's, below) now covers V.34 itself, either
@@ -570,43 +649,6 @@ docs/api.md, "The slip watch"; docs/limits.md.
 - Off, nothing changes (the replay proof against main; every golden
   output but test_sup_shadow's count of checks, the new rule's name).
   ARMv5 cost off within 0.001 %. New test: test/api/test_v90_upslip.c.
-
-### Changed, either role: V.34's echo search costs less (#32)
-
-Behaviour unchanged: every bit, rule and note the same (the replay proof
-against main 0 differ, every golden the same but `test_ecfind`'s new
-check). Cost on ARMv5 (`make cost-v34`, data mode, second 10 to 11):
-
-- With `V90M_OPT_ECHO_SEARCH` on and nothing to search, V.34 costs 1.62 %
-  over it off, where it cost 2.98 % (33.40 to 32.94 million
-  instructions a second of line). What runs on every sample and symbol
-  while it does not search is inline in `modem/sup34.h`; the history a
-  correlation would need is stored halved and clamped only
-  (`ecfind_keep`), its tail mirror and the clamp of a half past int16
-  done once when a search starts (`ecfind_start`), and `ecfind_put`'s
-  history comes out the same (`test_ecfind`'s new check: three starts
-  and two stops, 0 of 12722 searched samples differ). Under 1 % would
-  need a history kept only from a symbol's first trouble, a change of
-  what the search finds; not done.
-- Off, V.34 and V.90 save the test of `QRX_COAST` (gone: `qamrx_coast()`
-  after a `qamrx_update` without timing) on every symbol: V.34 32.43 to
-  32.41 million, V.90 31.35 to 31.34.
-- Against 0.7.4, issue #32's base (33.44 million, Will Sowerbutts's
-  voip-fixes +1.53 % on it): V.34 off 3.1 % under it, on 1.5 % under.
-  `v34_rx_inversions` was not ported (8e83d8c), and `keep()`, the gap
-  counter and the frequency average run only with the search on.
-- A search measured (`rec_v34 -s -m 160`: our echo moves 160 samples at
-  10 s; the search runs 0.65 s, moves the canceller, one renegotiation):
-  that second costs 43.42 million, 32 % over nothing to search; its
-  correlation some 80 %, its worst 10 ms block 104 % (the phase search
-  after the put-back). Will's figure was +67 % for up to 2 s; ours gives
-  up after 6 s at most (`FIND_TOTAL`).
-- `make cost-v34` counts both (new lines), and `tools/cost-check.sh`
-  keeps them as `v34.srch` and `v34.find` in `test/golden/costs.txt`;
-  `make bench-v34` records the moved-echo call and checks the host's and
-  qemu's replays with `bench_v34 -s` (new) send what the recorder did.
-  `rec_v34` takes `-s` (the search on) and `-m BY` (our echo moved at 10
-  s); without them its recording is the same as before.
 
 ### Changed, answering: V.92's PCM upstream under the supervisor (#71)
 

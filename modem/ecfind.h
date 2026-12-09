@@ -13,6 +13,8 @@
 #define ECF_BLK  64             /* samples correlated at a time, a 64th of the lags each tick */
 #define ECF_HIST 1024           /* >= ECF_LAGS + 2 ECF_BLK; a power of two, as ECF_YHIST */
 #define ECF_YHIST 512           /* >= ECF_SPAN + 2 ECF_BLK */
+#define ECF_NEED (ECF_LAGS + ECF_BLK - 1)  /* samples of the estimate the first block reads, back from upto */
+#define ECF_NEED_Y (ECF_SPAN + ECF_BLK)    /* ... and of what was received (both while from is older) */
 
 typedef struct {
     int16_t  e[ECF_HIST + ECF_BLK];     /* estimate, halved (ecfind_half); its first block again
@@ -21,6 +23,9 @@ typedef struct {
     int16_t  y[ECF_YHIST];      /* received, all but this echo cancelled, halved (the same) */
     uint32_t pos;               /* samples put */
     uint32_t upto;              /* the block being correlated ends before this one */
+    uint32_t from;              /* the first place whose estimate is in the history: a lag
+                                   whose block of it would begin before is left out of that
+                                   block (ecfind_start: all of ECF_HIST is) */
     int      on, lag;           /* running; lags of the block done so far */
     int32_t  n;                 /* samples correlated over every lag */
     int64_t  ee;                /* the estimate's energy over them */

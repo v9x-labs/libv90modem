@@ -901,7 +901,7 @@ V34M_REC := $(BUILD)/v34_move.rec
 # cost-v34 counts ARM instructions per second of data mode for V.34 and, the
 # same way, for V.90 (whose data mode was timed on the real box), so the two
 # can be compared; and V.34's with the echo search on (#32): the same second
-# with nothing to search (1.6 % over it off), and the second of the
+# with nothing to search (0.8 % over it off), and the second of the
 # moved echo, most of it searching. Slow (minutes): qemu logs every
 # instruction.
 .PHONY: cost-v34

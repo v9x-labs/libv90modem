@@ -1180,15 +1180,22 @@ never ran a sample of Phase 3 or data). `make check-asan-echo` runs it and
 `test_echo_search` under ASan; `make check-ubsan` covers both.
 
 Cost (ARMv5, `make cost-v34`, data mode, second 10 to 11 of the call;
-issue #32): off, a test a sample (32.41 million instructions a second of
-line). On, with nothing to search, 1.6 % more (32.94 million: the
-history a correlation would need, the gap counter and the receiver kept
-every 1024 symbols; 3.0 % before #32), all of it still 1.5 % under
-0.7.4's V.34 (33.44 million). While it searches, much more: the second in
-which our echo moved 160 samples (`rec_v34 -s -m 160`; the search ran
-0.65 s of it, one renegotiation) costs 43.42 million, 32 % over nothing
-to search; its correlation some 80 %, its worst 10 ms block (the phase
-search after the put-back) 104 %. A search gives up after 6 s
+issue #32): off, a test a sample (32.43 million instructions a second of
+line). On, with nothing to search, 0.8 % more (32.68 million;
+3.0 % before #32): after 320 good symbols in a row (0.1 s at 3200
+baud) it keeps no
+history to correlate, only the gap counter and the receiver kept every
+1024 symbols, and the first symbol that is not good begins the history
+again. A search begun with less than the 704 samples its first block
+reads makes do: the lags whose first blocks would reach back past the
+history leave those blocks out, and a search begun on the far end's S
+heard while quiet waits for 384 samples of what was received (48 ms)
+before its first block. All of it 2.3 % under 0.7.4's V.34 (33.44
+million). While it searches, much more: the second in which our echo
+moved 160 samples (`rec_v34 -s -m 160`; the search ran 0.65 s of it,
+one renegotiation) costs 43.47 million, 33 % over nothing to search;
+its correlation some 80 %, its worst 10 ms block (the phase search after
+the put-back) 104 %. A search gives up after 6 s
 (`FIND_TOTAL`). cost-check keeps all three (`v34`, `v34.srch`,
 `v34.find`).
 

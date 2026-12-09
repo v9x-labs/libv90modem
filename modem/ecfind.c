@@ -27,6 +27,7 @@ void ecfind_start(ecfind_t *f)
     memcpy(&f->e[ECF_HIST], f->e, ECF_BLK * sizeof f->e[0]);
     /* the first whole block that begins after now */
     f->upto = (f->pos / ECF_BLK + 1) * ECF_BLK + ECF_BLK;
+    f->from = f->pos - ECF_HIST;
     f->lag = ECF_LAGS;
 }
 
@@ -61,7 +62,8 @@ void ecfind_put(ecfind_t *f, int32_t e, int32_t y)
     to = (int)((i + 1) * ECF_LAGS / ECF_BLK);
     /* y ECF_SPAN late, so that the estimate's future is there for an echo come earlier */
     for (; f->lag < to; f->lag++)
-        f->c[f->lag] += dot(f, f->upto - 1 - ECF_SPAN, f->upto - 1 - (uint32_t)f->lag);
+        if ((int32_t)(f->upto - ECF_BLK - (uint32_t)f->lag - f->from) >= 0)
+            f->c[f->lag] += dot(f, f->upto - 1 - ECF_SPAN, f->upto - 1 - (uint32_t)f->lag);
     if (i == ECF_BLK - 1) {
         for (j = 0; j < ECF_BLK; j++) {
             int32_t v = f->e[(f->upto - 1 - ECF_SPAN - j) & (ECF_HIST - 1)];
