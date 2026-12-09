@@ -8,7 +8,7 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
-## Unreleased (0.8.10)
+## 0.8.10 (2026-12-09)
 
 V.FC answering a WebTV box (a Rockwell chipset): a field call ended
 `VFCA_ERR_NO_E`. Its training 1's absolute segment is 1024 symbols (a
