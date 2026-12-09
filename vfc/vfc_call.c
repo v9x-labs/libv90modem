@@ -1,6 +1,8 @@
 /* v90d/vfc - V.FC's caller at 14400 bit/s (vfc_call.h; spec 10). */
 #include "vfc_call.h"
 #include "../modem/sintab.h"
+#include "../modem/callev.h"
+#include <string.h>
 
 /* ---- timings (samples at 8 kHz from our 800 Hz's first: t) ------------ */
 
@@ -99,6 +101,7 @@ void vfc_call_init(vfc_call_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn
     unsigned i;
     v->state = VFCC_WATCH; v->err = VFCC_OK;
     v->id_ok = 0; v->rx_stage = RXS_OFF; v->clr = 0;
+    memset(&v->note, 0, sizeof v->note);
     v->gain = clip_gain(gain_q12);
     v->n = 0; v->t = 0;
     tonedet_init(&v->ans, TONEDET_2100);
@@ -551,7 +554,10 @@ static void lost_watch(vfc_call_t *v, int16_t rx)
     v->e_acc += (int32_t)rx * rx;
     if (++v->e_n < LOST_BLOCK) return;
     if (v->e_acc >= LOST_FLOOR) v->e_blocks = 0;
-    else if (++v->e_blocks >= LOST_MS / 20) fail(v, VFCC_ERR_LOST);
+    else if (++v->e_blocks >= LOST_MS / 20) {
+        supnote(&v->note, SUPR_VFC_LOST, SUPA_GIVE_UP, CEV_OF(WHY_RX_LOST), 0);
+        fail(v, VFCC_ERR_LOST);
+    }
     v->e_acc = 0; v->e_n = 0;
 }
 

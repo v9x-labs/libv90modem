@@ -262,6 +262,8 @@ typedef struct {
     uint8_t   sync_at;
     int32_t   err_avg;          /* the winning path's metric a symbol, smoothed (256: 1 unit^2) */
     int32_t   sig_avg;          /* the points' power, smoothed, the same units */
+    int32_t   err_m;            /* err_avg's mean over about 1024 symbols, x 16 (-1: none yet;
+                                   the link supervisor's, as V.34's mse_m: modem/sup.c) */
     uint32_t  viol;             /* hard decisions against the trellis rule (spec 7.5: 0 in lock),
                                    from symbol VFC_LOCK_SYMS of data mode */
     uint32_t  frames;           /* mapping frames decoded */
@@ -312,7 +314,22 @@ void     vfc_rx_put_point(vfc_rx_t *r, int32_t X, int32_t Y);
 void     vfc_rx_flush(vfc_rx_t *r);
 /* the equaliser's error against its decisions, dB x 10 (training) */
 int      vfc_rx_snr_db10(const vfc_rx_t *r);
+/* The link supervisor's figures for data mode at 14400 (modem/sup.c,
+ * sup_from_vfc). VFC_LIMIT_DB10: the error's mean where the rate fails,
+ * V.34's rule for its 4.2 bits a symbol (9 dB + 3 dB a bit, 4.5 dB of
+ * slack: modem/v34up.h), which our receiver bears out: on test_rx's line
+ * with noise (three seeds, 0.5 dB steps, 251,096 bits each), none wrong
+ * at 17.6 dB and over, 28 to 67 wrong at 16.4 to 17.3 dB, 0.07 to 6 %
+ * at 14.4 to 16 dB. VFC_DEAD_DB10: under this now, the decoder is out of
+ * step with the far signal (it reads 8.9 to 9.7 dB then; still in step,
+ * 14.4 at least; a 4-point signal on its grid, such as a Courier's
+ * cleardown, 13.3 to 14) */
+#define VFC_LIMIT_DB10  171
+#define VFC_DEAD_DB10   110
+
 /* data mode: the points' power over the decoded path's error, dB x 10 */
 int      vfc_rx_data_snr_db10(const vfc_rx_t *r);
+/* ... over its mean (err_m); with err_m < 0 (none yet), meaningless */
+int      vfc_rx_mean_snr_db10(const vfc_rx_t *r);
 
 #endif

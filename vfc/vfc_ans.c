@@ -1,6 +1,8 @@
 /* v90d/vfc - V.FC's answerer at 14400 bit/s (vfc_ans.h; spec 1-7). */
 #include "vfc_ans.h"
 #include "../modem/sintab.h"
+#include "../modem/callev.h"
+#include <string.h>
 
 /* ---- timings (samples at 8 kHz; symbols at 3429 baud) ---------------- */
 
@@ -82,6 +84,7 @@ void vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn p
     unsigned i;
     v->state = VFCA_ANS; v->err = VFCA_OK;
     v->heard800 = v->s_heard = v->synced = 0; v->clr = 0;
+    memset(&v->note, 0, sizeof v->note);
     v->t = 0; v->t_end = -1;
     v->gain = clip_gain(gain_q12);
     v->get = get; v->put = put; v->user = user;
@@ -219,8 +222,9 @@ static void s_watch(vfc_ans_t *v, int16_t rx)
 }
 
 /* the caller's carrier gone in data mode: 20 ms blocks under -43 dBm0
- * (our echo cancelled) for LOST_MS. The spec gives no cleardown of its
- * own (12); a modem that hangs up just stops */
+ * (our echo cancelled) for LOST_MS. A Courier that hangs up sends a rate
+ * renegotiation with no rate first, for about 350 ms (vfc/README.md, "The
+ * Courier's own cleardown"): read as data out of step, then this */
 #define LOST_BLOCK  160
 #define LOST_FLOOR  (12400LL * LOST_BLOCK)
 #define LOST_MS     1000
@@ -229,7 +233,10 @@ static void lost_watch(vfc_ans_t *v, int16_t rx)
     v->e_acc += (int32_t)rx * rx;
     if (++v->e_n < LOST_BLOCK) return;
     if (v->e_acc >= LOST_FLOOR) v->e_blocks = 0;
-    else if (++v->e_blocks >= LOST_MS / 20) fail(v, VFCA_ERR_LOST);
+    else if (++v->e_blocks >= LOST_MS / 20) {
+        supnote(&v->note, SUPR_VFC_LOST, SUPA_GIVE_UP, CEV_OF(WHY_RX_LOST), 0);
+        fail(v, VFCA_ERR_LOST);
+    }
     v->e_acc = 0; v->e_n = 0;
 }
 

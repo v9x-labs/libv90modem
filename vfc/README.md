@@ -214,8 +214,81 @@ within 52 ms, and the Courier held its own carrier about 470 ms after its
 DISC whatever we did, so its V.FC receiver ran on our silence for 430 ms
 (BLERs 4, 5, 4, 6 over four calls) or 510 and 530 ms (7 and 7, the calls
 where we sent DISC). V.32bis left it 82 ms of silence and V.34 191 ms (its
-cleardown), both with 0 BLERs and the same 7 blocks. Inferred, not
-measured inside the Courier: a live call with the hold decides it.
+cleardown), both with 0 BLERs and the same 7 blocks. Verified live on
+2026-12-09 (`vfc3-*`, 1d38f29): with the hold, 0 BLERs in all four calls,
+two each way.
+
+### The Courier's own cleardown
+
+A Courier that hangs up in V.FC data mode sends a rate renegotiation with
+no rate, as DG898 (Function 75) says a clear-down is sent, then drops its
+carrier. Decoded from the heard side of `vfc2-courier-calls-1` (the
+Courier calling, its tail after our carrier had gone) and
+`vfc3-we-call-1` (the Courier answering), our data receiver kept on it:
+
+- about 57 symbols of a fixed pattern (calling: one point over and over,
+  the 1959 Hz carrier alone; answering: two points 180 degrees apart in
+  turn), a 180 degree reversal, about 8 symbols more;
+- then 4-point symbols, constant envelope, differential (the training's
+  map, spec 5.2) through the start-up scrambler of the sender's role
+  (calling GPC, answering GPA), carrying R with no rate bit,
+  `1010000100010001` (spec 6.3's frame with B6 to B14 all 0), over and
+  over, 1,100 to 1,320 symbols (330 to 385 ms);
+- then nothing. It does not wait for an answer: with our carrier held, or
+  gone, the same.
+
+Our receiver reads it as data out of step (13 to 14 dB, every frame bad)
+until the carrier goes, then ends `V90M_END_LOST` a second later. That is
+all of V.FC's renegotiation the recordings hold: a renegotiation with a
+rate, the answer to one, and a retrain are in none ("The link
+supervisor").
+
+
+## The link supervisor
+
+Stage 7 of the link supervisor (#23, #52), either role, in data mode.
+`sup_from_vfc` (`modem/sup.c`) reports each 10 ms:
+
+- `snr_db10`: the decoded path's error now (`vfc_rx_data_snr_db10`, about
+  64 symbols), and `avg_db10` its mean over about 1,024 symbols
+  (`vfc_rx_t.err_m`, as V.34's mean);
+- `margin_db10`: the mean less `VFC_LIMIT_DB10`, 17.1 dB. That is V.34's
+  rule for 4.2 bits a symbol (9 dB, 3 dB a bit, 4.5 dB of slack), and our
+  receiver bears it out (`vfc/vfc.h`: on `test_rx`'s noisy line, nothing
+  wrong at 17.6 dB and over, 1 to 3 in 10,000 at 16.4 to 17.3 dB);
+- `SUP_EV_DEAD` under `VFC_DEAD_DB10`, 11 dB now: the decoder out of step
+  reads 8.9 to 9.7 dB; in step, 14.4 at least;
+- `SUP_EV_LOST` and a hole while the engine's lost watch hears the far
+  carrier under -43 dBm0 (20 ms blocks).
+
+No fit (14400 is the one rate), no level, no collapse (the decoder's
+error saturates near 9 dB, so "12 dB over the limit" is never read; DEAD
+says it). The one rung is giving up: below 14400 V.FC falls back by
+hanging up (USR's support note 10530; vfc_technical.md), and nothing in
+our recordings shows how a retrain or a rate renegotiation with a rate is
+signalled. So the supervisor runs in shadow (`policy` 1): its records say
+what it would have done, always give up, and nothing acts on them. The
+engine's own decision, the far carrier gone 1 s, is its note:
+`V90M_RULE_VFC_LOST`, give up, cause `rx_lost`.
+
+On a replay of `vfc2-courier-calls-1` the only record is the shadow's
+`sup_dead` as the Courier's carrier goes (the recording ends before our
+lost watch's second). `test_vfc_api` ("the link supervisor"), each role:
+none on a clean line; noise at once into one end (its mean about 16 dB)
+gives one shadow record, `sup_step`, give up, the margin under 0, none at
+the other end; the far end gone gives `vfc_lost` and `V90M_END_LOST`.
+
+What a bench would need to show the rest:
+
+1. **A retrain.** A V.FC call with the Courier (either role, both legs
+   captured as now), then a retrain of the Courier's: its escape and
+   `ATO1` (back on line with a retrain, in USR's command set; unchecked
+   on this model), or a burst of noise on the line. What it sends, and
+   what it waits for: our end has to answer, so a second V.FC modem on
+   the other leg (two-leg tap, vfc_feasibility.md G8) shows both halves.
+2. **A rate renegotiation with a rate.** Only above 14400, so it needs a
+   rate over 14400 decoded first (spec 12.1), then a Courier against a
+   second V.FC modem at 28800 with noise added until one end steps down.
 
 ### The far modem's cleardown
 

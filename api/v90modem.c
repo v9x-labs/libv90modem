@@ -508,6 +508,12 @@ static void keep_measures(v90m_t *m, int orig)
  * (modem/sup34.c, #26), stage 4 (modem/sup90d.c, sup90a.c, #27) and
  * stage 5 (modem/sup32.c, #28) */
 #define RUNGS_V34 (SUP_RUNG_RENEG_SAME | SUP_RUNG_RATE_DOWN | SUP_RUNG_RETRAIN | SUP_RUNG_RATE_UP | SUP_RUNG_GIVE_UP)
+/* V.FC (#52, stage 7): giving up only. 14400 is its one rate, and below it
+ * V.FC falls back by hanging up; no retrain or rate renegotiation with a
+ * rate is in any recording (vfc/README.md, "The link supervisor"). The
+ * policy shadows it (what it would have done: give up), and the engine's
+ * own decision, the far carrier gone 1 s, is its note */
+#define RUNGS_VFC SUP_RUNG_GIVE_UP
 /* HST is not measured: its rules are the supervisor's own from stage 6
  * (modem/suphst.c, #51), asked by the engine, so there is nothing to
  * shadow; and the second of means over its receiver, which gives no more
@@ -529,7 +535,7 @@ static void sup_measure(v90m_t *m, int orig, int moving, uint32_t n)
         case ORIG_V90: sup_from_v90a(&r, &o->e.v90); r.rungs = RUNGS_V34; policy = 0; break;
         case ORIG_V32: sup_from_v32(&r, &o->e.leg.v32); r.rungs = RUNGS_V34; policy = 0; break;
         /* V.FC: as answering */
-        case ORIG_VFC: sup_from_vfc(&r, &o->vfc.rx, o->vfc.rx_data_at >= 0); r.rungs = 0; break;
+        case ORIG_VFC: sup_from_vfc(&r, &o->vfc.rx, o->vfc.rx_data_at >= 0, o->vfc.e_blocks * 20); r.rungs = RUNGS_VFC; break;
         default: break;
         }
     } else {
@@ -541,8 +547,7 @@ static void sup_measure(v90m_t *m, int orig, int moving, uint32_t n)
         case ANS_X2:  sup_from_v34up(&r, &a->u.x2.up, a->u.x2.sym_rate); r.rungs = SUP_RUNG_RETRAIN | SUP_RUNG_GIVE_UP; break;
         case ANS_K56: sup_from_v34up(&r, &a->u.k56.up, K56D_SYM_RATE); break;
         case ANS_V32: sup_from_v32(&r, &a->u.v32); r.rungs = RUNGS_V34; policy = 0; break;
-        /* V.FC: its SNR only; no rung (no retrain or rate change yet; it ends by itself on a lost carrier) */
-        case ANS_VFC: sup_from_vfc(&r, &a->u.vfc.rx, a->u.vfc.rx_data_at >= 0); r.rungs = 0; break;
+        case ANS_VFC: sup_from_vfc(&r, &a->u.vfc.rx, a->u.vfc.rx_data_at >= 0, a->u.vfc.e_blocks * 20); r.rungs = RUNGS_VFC; break;
         default: break;
         }
     }
@@ -666,6 +671,7 @@ static const supnote_t *note_of(const v90m_t *m, uint8_t *src)
         case ORIG_MOD_V90: case ORIG_MOD_V92: return &o->e.v90.note;
         case ORIG_MOD_V32BIS: return &o->e.leg.v32.note;
         case ORIG_MOD_V22BIS: return &o->e.leg.v22.note;
+        case ORIG_MOD_VFC:    return &o->vfc.note;
         default: break;
         }
     } else {
@@ -682,6 +688,7 @@ static const supnote_t *note_of(const v90m_t *m, uint8_t *src)
                                 then Phase 2, and the next engine may take the union */
             if (a->phase == ANS_V92 || a->phase == ANS_RETRAIN) return &a->u.v92.note;
             break;
+        case ANS_MOD_VFC:    return &a->u.vfc.note;
         default: break;
         }
     }
@@ -1653,7 +1660,8 @@ typedef char dec_check_rules[(int)V90M_RULE_RESYNC == SUPR_RESYNC && (int)V90M_R
                               && (int)V90M_RULE_V92_OFF == SUPR_V92_OFF && (int)V90M_RULE_V92_FRAMES == SUPR_V92_FRAMES
                               && (int)V90M_RULE_V90A_SLIP == SUPR_V90A_SLIP
                               && (int)V90M_RULE_HST_CAP == SUPR_HST_CAP && (int)V90M_RULE_HST_LOUDER == SUPR_HST_LOUDER
-                              && SUPR_HST_LOUDER + 1 == SUPR_COUNT ? 1 : -1];
+                              && (int)V90M_RULE_VFC_LOST == SUPR_VFC_LOST
+                              && SUPR_VFC_LOST + 1 == SUPR_COUNT ? 1 : -1];
 
 const char *v90m_rule_name(v90m_rule rule)
 {
@@ -1669,7 +1677,7 @@ const char *v90m_rule_name(v90m_rule rule)
         "sup_dead", "sup_lost", "sup_slip", "sup_hole", "sup_step", "sup_long", "sup_unknown", "sup_noise", "sup_room",
         "echo_wait", "echo_b1_wait", "echo_moved", "echo_b1_resume", "echo_tx_slip", "echo_reneg",
         "v32_slip", "noisy_training", "v92_off", "v92_mild", "v92_frames", "v90a_slip", "hst_cap", "hst_quieter",
-        "hst_louder" };
+        "hst_louder", "vfc_lost" };
     typedef char rows[sizeof names / sizeof names[0] == SUPR_COUNT ? 1 : -1];
     (void)sizeof(rows);
     return (unsigned)rule < sizeof names / sizeof names[0] ? names[rule] : "?";

@@ -30,4 +30,13 @@ the levels at tx_level 3961
 our cleardown
   the answerer's cleardown: 0; its carrier until 0.700 s, ended at 0.700 s, 4
   the caller's cleardown: 0; its carrier until 0.700 s, ended at 0.700 s, 4
-test_vfc_api: 162 checks, 0 failures
+the link supervisor
+  the answerer's receiver
+    shadow: sup_step, give_up (cause 3); SNR 15.2 mean 15.9 margin -1.2, evidence 001
+    shadow: sup_dead, give_up (cause 4); SNR -8.5 mean -6.3 margin -23.4, evidence 039
+    vfc_lost, give_up (cause 4); SNR -8.5 mean -8.5 margin -25.6, evidence 039
+  the caller's receiver
+    shadow: sup_step, give_up (cause 3); SNR 15.2 mean 16.4 margin -0.7, evidence 001
+    shadow: sup_dead, give_up (cause 4); SNR -8.5 mean -6.3 margin -23.4, evidence 039
+    vfc_lost, give_up (cause 4); SNR -8.5 mean -8.5 margin -25.6, evidence 039
+test_vfc_api: 204 checks, 0 failures

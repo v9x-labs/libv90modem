@@ -512,6 +512,27 @@ drops are records too: rules `v92_off`, `v92_mild`, `v92_frames`
   end's receive rate at the end (`rates=A/B`). `v90m_mem_size()`
   unchanged (narrowed ints; x86-64 and armv5).
 
+### Changed, either role: V.FC under the supervisor (the link supervisor's stage 7)
+
+V.FC (#52) is measured and shadowed, either role, in data mode; nothing it
+does changes (the replay proof: every decided bit and exit the same, the
+replay's text gains shadow lines). `sup_from_vfc`: the SNR now, its mean
+over about 1,024 symbols (`vfc_rx_t.err_m`, new), the margin over
+`VFC_LIMIT_DB10` (17.1 dB: V.34's rule for 4.2 bits a symbol, which our
+receiver's noise sweep bears out), `V90M_EVID_DEAD` under 11 dB (the
+decoder out of step), `LOST` and a hole while the far carrier is gone;
+no fit, level or collapse. Its one rung is giving up (14400 is its one
+rate; no retrain or renegotiation with a rate is in any recording), so
+every shadow record of it says give up. The engine's own end of a call,
+the far carrier gone 1 s, is recorded: `V90M_RULE_VFC_LOST` (appended),
+give up, cause `rx_lost`. V.FC is the one pump between two of ours that
+is shadowed. Found on the way: a Courier hangs up with a rate
+renegotiation that names no rate (`vfc/README.md`, "The Courier's own
+cleardown"); our receiver reads it as data out of step, as before.
+`test_vfc_api`: "the link supervisor", either role. Memory: `vfc_ans_t`
+and `vfc_call_t` grow by the note and the mean (`v90m_mem_size` does not
+move).
+
 ### Added, either role: V.34's training watch (#30)
 
 `V90M_OPT_RETRAIN_CLEAN` (new, 0x0040 in `v90m_cfg.options`; off by
