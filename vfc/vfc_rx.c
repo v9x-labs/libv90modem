@@ -25,6 +25,7 @@ void vfc_rx_init(vfc_rx_t *r, const v34_params_t *shell, int far_poly, v34_putbi
     sdet_init(&r->sd, 3429, 4, 7);
     r->shell = shell; r->put = put; r->user = user;
     v34_scr_init(&r->scr, far_poly);
+    r->far_poly = (uint8_t)far_poly;
     for (w = 0; w < 32; w++)
         for (sp = 0; sp < 4; sp++) r->nxt[w][sp] = (uint8_t)vfc_trellis_next(w, sp & 1u, sp >> 1);
     r->sync_at = 0;
@@ -70,6 +71,8 @@ void vfc_rx_data_begin(vfc_rx_t *r)
     r->err_avg = 0; r->sig_avg = 0;
     r->frames = 0; r->shell_bad = 0; r->bits = 0;
     r->mute = 2 + 23;
+    vfc_tdem_init(&r->cd, r->far_poly, 0);
+    r->cd_n = 0; r->cd_left = 0; r->cd_x = 0; r->cd_y = 0; r->cd_win = 0;
 }
 
 /* one line bit through the descrambler to the user: ones, the idle line,
@@ -161,7 +164,12 @@ void vfc_rx_put_point(vfc_rx_t *r, int32_t X, int32_t Y)
          * whatever it started from */
         unsigned h = nearest40(X, Y), hc = h & 7u, hs = (hc >> 1) & 1u, hp = hc >> 2, hy = (hc ^ (hc >> 1)) & 1u;
         if (r->wn < VFC_LOCK_SYMS) r->wn++;
-        else if (hy != (r->wh & 1u)) r->viol++;
+        else if (hy != (r->wh & 1u)) {
+            r->viol++;
+            /* the cleardown's watch (vfc_rx_data), armed afresh when idle */
+            if (!r->cd_left) r->cd_n = 0;
+            r->cd_left = VFC_CD_SYMS;
+        }
         r->wh = r->nxt[(r->wh & ~1u) | hy][hs | hp << 1];
     }
     /* add, compare, select: from each state, its four branches (s, p; Y0 is
@@ -196,7 +204,34 @@ void vfc_rx_put_point(vfc_rx_t *r, int32_t X, int32_t Y)
     r->head = (uint8_t)(r->head + 1 == VFC_VIT_DEPTH ? 0 : r->head + 1);
 }
 
-void vfc_rx_data(vfc_rx_t *r, int flags, int mu_shift)
+/* The far modem's cleardown (vfc_rx_data). A violation (vfc_rx_put_point)
+ * arms the watch for VFC_CD_SYMS symbols (data mode breaks none in lock; the cleardown's
+ * 4-point symbols some 30 in every 68 a Courier's). Each symbol's phase
+ * step from the last, the nearest quarter turn, whatever the loops make of
+ * the 4 points, goes through the training's differential decoder and the
+ * far start-up descrambler; the last VFC_CD_REPS * 16 bits compared at
+ * either bit alignment. Freshly armed, the first step and the 23 bits the
+ * descrambler needs are not yet right */
+#define CD_BITS (16 * VFC_CD_REPS)
+#define CD_MIN  (2 + 23 + CD_BITS + 1)
+static int cleardown_heard(vfc_rx_t *r, int32_t X, int32_t Y)
+{
+    const uint64_t want = (uint64_t)VFC_RATE_NONE * 0x000100010001ull, mask = (1ull << CD_BITS) - 1u;
+    int64_t pr, pi, apr, api;
+    unsigned k, b;
+    r->cd_left--;
+    pr = (int64_t)X * r->cd_x + (int64_t)Y * r->cd_y;
+    pi = (int64_t)Y * r->cd_x - (int64_t)X * r->cd_y;
+    r->cd_x = X; r->cd_y = Y;
+    apr = pr < 0 ? -pr : pr; api = pi < 0 ? -pi : pi;
+    k = apr >= api ? (pr >= 0 ? 0u : 2u) : (pi >= 0 ? 1u : 3u);
+    b = vfc_tdem_put(&r->cd, (r->cd.q + k) & 3u);
+    r->cd_win = r->cd_win >> 2 | (uint64_t)(b & 1u) << 62 | (uint64_t)(b >> 1) << 63;
+    if (r->cd_n < CD_MIN) { r->cd_n = (uint8_t)(r->cd_n + 2); return 0; }
+    return (r->cd_win >> (64 - CD_BITS)) == want || ((r->cd_win >> (63 - CD_BITS)) & mask) == want;
+}
+
+int vfc_rx_data(vfc_rx_t *r, int flags, int mu_shift)
 {
     int32_t zr = r->q.zr, zi = r->q.zi, X, Y, dr, di;
     int64_t a = (int64_t)zr * RX_UR + (int64_t)zi * RX_UI, b = (int64_t)zi * RX_UR - (int64_t)zr * RX_UI;
@@ -209,6 +244,7 @@ void vfc_rx_data(vfc_rx_t *r, int flags, int mu_shift)
     dr = x * RX_UR - y * RX_UI; di = x * RX_UI + y * RX_UR;
     qamrx_update(&r->q, dr, di, flags | QRX_DENSE, mu_shift);
     vfc_rx_put_point(r, X, Y);
+    return r->cd_left && cleardown_heard(r, X, Y);
 }
 
 void vfc_rx_flush(vfc_rx_t *r)

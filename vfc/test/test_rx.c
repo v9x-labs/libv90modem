@@ -5,7 +5,12 @@
  *   - the whole receiver over a simulated line (sim/v32line: delay, loss,
  *     noise, a carrier offset, a clock offset, G.711): a test transmitter
  *     sends S, S-bar, known 4-point symbols and data; the receiver finds
- *     S-bar, trains on the known symbols and decodes the data. */
+ *     S-bar, trains on the known symbols and decodes the data; then the
+ *     transmitter clears down as a Courier does (vfc/README.md): one point
+ *     CD_PRE symbols, a reversal, and R with no rate (VFC_RATE_NONE) on
+ *     4-point differential symbols through its start-up scrambler, which
+ *     vfc_rx_data must report within CD_HEAR symbols of its R, and never
+ *     before. */
 #include "test.h"
 #include "tv.h"
 #include "vfc_priv.h"
@@ -131,6 +136,9 @@ static void test_noisy_points(void)
 #define N_SBAR  17
 #define N_KNOWN 1500
 #define N_DATA  20000
+#define CD_PRE  57
+#define N_CD    1200
+#define CD_HEAR 100
 
 typedef struct {
     vfc_mod_t m;
@@ -139,9 +147,28 @@ typedef struct {
     int       k;            /* symbols pushed */
     uint8_t  *q;            /* the known symbols */
     const uint8_t *bits; int nbits, bi;
+    v34_scr_t cs;           /* the cleardown's: the start-up scrambler */
+    unsigned  cq;           /* its last symbol */
 } caller_t;
 
 static int caller_bit(void *u) { caller_t *c = u; return c->bi < c->nbits ? c->bits[c->bi++] : (c->bi++, 1); }
+
+/* the cleardown's symbol i: CD_PRE of one point, its reversal, then R with
+ * no rate, B0 first, through the start-up scrambler on the training's
+ * differential map (spec 5.2: 00 +3, 10 0, 11 +1, 01 +2) */
+static unsigned cleardown_q(caller_t *c, int i)
+{
+    static const uint8_t step[4] = { 3, 0, 2, 1 };     /* [first | second << 1] */
+    unsigned j, b = 0;
+    if (i == 0) { c->cq = 0; v34_scr_init(&c->cs, V34_GPC); }
+    if (i < CD_PRE) return c->cq;
+    if (i == CD_PRE) return c->cq = (c->cq + 2u) & 3u;
+    for (j = 0; j < 2; j++) {
+        unsigned bit = (unsigned)(2 * (i - CD_PRE - 1) + (int)j) % 16u;
+        b |= (unsigned)vfc_scr_startup(&c->cs, (int)((VFC_RATE_NONE >> bit) & 1u)) << j;
+    }
+    return c->cq = (c->cq + step[b]) & 3u;
+}
 
 static double caller_tick(void *u, double rx)
 {
@@ -153,6 +180,7 @@ static double caller_tick(void *u, double rx)
         else if (k < N_S + N_SBAR) vfc_mod_push_q(&c->m, 2u + ((unsigned)(k - N_S) & 1u));
         else if (k < N_S + N_SBAR + N_KNOWN) vfc_mod_push_q(&c->m, c->q[k - N_S - N_SBAR]);
         else if (k < N_S + N_SBAR + N_KNOWN + N_DATA) vfc_mod_push_pt(&c->m, vfc_enc_symbol(&c->e), 1);
+        else if (k < N_S + N_SBAR + N_KNOWN + N_DATA + N_CD) vfc_mod_push_q(&c->m, cleardown_q(c, k - (N_S + N_SBAR + N_KNOWN + N_DATA)));
         else break;
     }
     return vfc_mod_out(&c->m);
@@ -169,9 +197,10 @@ static void test_line(const line_case *lc)
     v32line_cfg cfg;
     sink_t s;
     uint32_t lfsr = 0x1234567u;
-    int i, n, synced = 0, nsym, bad = 0, cmp, snr = 0;
+    int i, n, synced = 0, nsym, bad = 0, cmp, snr = 0, heard = -1;
     uint32_t viol = 0;
-    int total = (N_S + N_SBAR + N_KNOWN + N_DATA + 600) * 7 / 3;
+    const int r_at = N_KNOWN + N_DATA + CD_PRE + 1;       /* the receiver's symbol of its first R */
+    int total = (N_S + N_SBAR + N_KNOWN + N_DATA + N_CD + 600) * 7 / 3;
     printf("line %s: %.0f dBm0 noise, %.1f Hz, %.0f ppm, %s\n", lc->name, lc->noise, lc->foff, lc->ppm, lc->mulaw ? "mu-law" : "linear");
     for (i = 0; i < N_KNOWN; i++) { lfsr = lfsr * 1103515245u + 12345u; q[i] = (uint8_t)(lfsr >> 29 & 3u); }
     for (i = 0; i < (int)sizeof tx_bits; i++) { lfsr = lfsr * 1103515245u + 12345u; tx_bits[i] = (uint8_t)(lfsr >> 30 & 1u); }
@@ -203,7 +232,7 @@ static void test_line(const line_case *lc)
                 vfc_rx_data_begin(&r);
             }
         } else {
-            vfc_rx_data(&r, QRX_EQ | QRX_CARRIER | QRX_TIMING, 12);
+            if (vfc_rx_data(&r, QRX_EQ | QRX_CARRIER | QRX_TIMING, 12) && heard < 0) heard = nsym;
             if (nsym == N_KNOWN + N_DATA - 50) { snr = vfc_rx_data_snr_db10(&r); viol = r.viol; }
         }
     }
@@ -214,6 +243,8 @@ static void test_line(const line_case *lc)
     printf("  data: %.1f dB, %d of %d bits wrong, %u trellis violations, %u shell errors\n",
            snr / 10.0, bad, cmp - 64, (unsigned)viol, (unsigned)r.shell_bad);
     CHECK(bad <= lc->max_bad);
+    printf("  the cleardown heard %d symbols into its R\n", heard - r_at);
+    CHECK(heard >= r_at && heard < r_at + CD_HEAR);
 }
 
 int main(void)

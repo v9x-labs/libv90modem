@@ -61,7 +61,6 @@ typedef char orig_check_k56c[sizeof(k56c_t) <= sizeof(v90a_t) ? 1 : -1];
 
 static void fail(orig_t *o, int why) { o->phase = ORIG_FAILED; o->connected = 0; o->end = why; o->t = 0; }
 
-
 static void start_v22(orig_t *o)
 {
     v22m_init(&o->e.leg.v22, V22_CALLER, 1, o->cfg.level, o->cfg.getbit, o->cfg.putbit, o->cfg.user);
@@ -389,33 +388,34 @@ void orig_init(orig_t *o, const orig_cfg *cfg)
         v8bisr_init(&o->e.k56r, (int16_t)(cfg->level * 181 / 128), vers, cfg->law == 2);
     }
     if (cfg->modes & BELL_MODES) belltone_init(&o->btone, 0);
+    o->phase = ORIG_V8;
     if (cfg->opts & ORIG_OPT_VFC) {
-        o->vfc_on = 1;
         /* the levels under the configured one as the answerer's (vfc/vfc.h
          * VFC_ANS_RMS): the 800 Hz 1 dB, the data 7.1 dB */
         vfc_call_init(&o->vfc, vfc_gain_of_level(cfg->level), cfg->getbit, cfg->putbit, cfg->user);
+        o->vfc_under = ORIG_V8;
+        o->phase = ORIG_VFC_WATCH;
     }
-    o->phase = ORIG_V8;
 }
 
-/* V.FC's watch beside the rest (orig.h), from ORIG_V8, ORIG_LEGACY and
- * ORIG_BELL only (the phases before any modulation starts; the others,
- * data mode among them, pay nothing for it): 1 when it has this sample
- * (*tx set: our 800 Hz's first, or the end with nothing else on offer;
- * or silence while it decides, the phase's clock held), 0 when the rest
- * goes on as without it */
+/* V.FC's watch beside the rest (orig.h), under ORIG_VFC_WATCH: beside
+ * ORIG_V8, ORIG_LEGACY and ORIG_BELL only (the phases before any
+ * modulation starts; the others, data mode among them, pay nothing for
+ * it, nor does any call without V.FC): 1 when it has this sample (*tx
+ * set: our 800 Hz's first, or the end with nothing else on offer; or
+ * silence while it decides, the phase's clock held), 0 when the rest goes
+ * on as without it (o->phase o->vfc_under once it has decided against) */
 static int vfc_watch(orig_t *o, int16_t rx, int16_t *tx)
 {
     int16_t y = vfc_call_tick(&o->vfc, rx);
     if (o->vfc.state == VFCC_800) {
-        o->vfc_on = 0;
         o->phase = ORIG_VFC; o->t = 0;
         *tx = y;
         return 1;
     }
     if (o->vfc.state != VFCC_WATCH) {
         /* not V.FC's tone: the rest from where it stopped */
-        o->vfc_on = 0;
+        o->phase = o->vfc_under;
         if (v8_offer(o) || (o->cfg.modes & BELL_MODES)) return 0;
         fail(o, ORIG_END_NO_COMMON);
         *tx = 0;
@@ -593,8 +593,24 @@ int16_t orig_tick(orig_t *o, int16_t rx)
     int16_t tx = 0;
     o->t = clk_sat_inc(o->t);
     switch (o->phase) {
+    case ORIG_VFC_WATCH: {
+        /* the watch, then on this same sample the phase it runs beside,
+         * which may move on to another before modulation (V.8 to legacy,
+         * legacy to Bell) with the watch still beside it */
+        int watching;
+        if (vfc_watch(o, rx, &tx)) break;
+        watching = o->phase == ORIG_VFC_WATCH;
+        if (watching) o->phase = o->vfc_under;
+        o->t--;         /* counted once: the call below counts this sample */
+        tx = orig_tick(o, rx);
+        if (watching && (o->phase == ORIG_V8 || o->phase == ORIG_LEGACY || o->phase == ORIG_BELL)) {
+            o->vfc_under = o->phase;
+            o->phase = ORIG_VFC_WATCH;
+        }
+        return tx;
+    }
+
     case ORIG_V8:
-        if (o->vfc_on && vfc_watch(o, rx, &tx)) break;
         /* K56flex offered: V.8bis as the responding station while V.8 listens
          * for its answer tone (whichever comes first) */
         if (o->k56_on && !o->k56_res) {
@@ -665,7 +681,6 @@ int16_t orig_tick(orig_t *o, int16_t rx)
         break;
 
     case ORIG_LEGACY:
-        if (o->vfc_on && vfc_watch(o, rx, &tx)) break;
         tx = tick_legacy(o, rx);
         break;
 
@@ -776,10 +791,7 @@ int16_t orig_tick(orig_t *o, int16_t rx)
     case ORIG_BELL: {
         /* orig.h, 3.: silent; the Bell answer tone, or (Bell 103) a carrier
          * in its answer channel that is not the 2100 Hz tone */
-        int carrier, tone, b212;
-        if (o->vfc_on && vfc_watch(o, rx, &tx)) break;
-        tone = belltone_tick(&o->btone, rx);
-        b212 = (o->cfg.modes & ORIG_MODE_BELL212A) && !o->b212_failed;
+        int carrier, tone = belltone_tick(&o->btone, rx), b212 = (o->cfg.modes & ORIG_MODE_BELL212A) && !o->b212_failed;
         (void)v21_rx(o, rx, &carrier);
         (void)tonedet_tick(&o->t2100, rx);
         if (carrier && o->t2100.blocks == 0) { if (o->bell_run < MS(60000)) o->bell_run++; }
@@ -797,7 +809,10 @@ int16_t orig_tick(orig_t *o, int16_t rx)
         tx = vfc_call_tick(&o->vfc, rx);
         /* our cleardown (orig_cleardown): VFC_CLEAR_MS more of our carrier, then the end */
         if (o->vfc.clr && (o->t >= (int32_t)VFC_CLEAR_MS * 8 || o->vfc.state == VFCC_FAILED)) { fail(o, ORIG_END_HANGUP); tx = 0; break; }
-        if (o->vfc.state == VFCC_FAILED) { fail(o, o->vfc.err == VFCC_ERR_LOST ? ORIG_END_LOST : ORIG_END_NO_CARRIER); tx = 0; break; }
+        if (o->vfc.state == VFCC_FAILED) {
+            fail(o, o->vfc.err == VFCC_ERR_LOST ? ORIG_END_LOST : o->vfc.err == VFCC_ERR_CLEARDOWN ? ORIG_END_CLEARDOWN : ORIG_END_NO_CARRIER);
+            tx = 0; break;
+        }
         if (!o->connected && vfc_call_data(&o->vfc)) { o->connected = 1; o->modulation = ORIG_MOD_VFC; o->bitrate = 14400; }
         break;
 

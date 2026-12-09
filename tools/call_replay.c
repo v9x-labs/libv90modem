@@ -78,11 +78,11 @@ static void trace(const orig_t *o, long k)
     /* K56flex: V.8bis as the responding station, and Phase 2's INFO1a */
     if (o->k56_on) {
         static int last_r = -1, said_res, said_1a, said_cl;
-        if (o->phase == ORIG_V8 && !o->k56_res && (int)o->e.k56r.state != last_r) {
+        if (orig_phase_now(o) == ORIG_V8 && !o->k56_res && (int)o->e.k56r.state != last_r) {
             last_r = (int)o->e.k56r.state;
             printf("k56 %ld V.8bis state %d%s\n", k, last_r, last_r == V8R_GAP_CRD ? (o->e.k56r.mre ? " (MRe heard)" : " (CRe heard)") : "");
         }
-        if (o->phase == ORIG_V8 && !o->k56_res && o->e.k56r.cl_vers >= 0 && !said_cl) {
+        if (orig_phase_now(o) == ORIG_V8 && !o->k56_res && o->e.k56r.cl_vers >= 0 && !said_cl) {
             said_cl = 1;
             printf("k56 %ld the server's CL: version octet %02x\n", k, o->e.k56r.cl_vers);
         }

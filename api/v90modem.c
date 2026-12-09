@@ -523,7 +523,7 @@ static void sup_measure(v90m_t *m, int orig, int moving, uint32_t n)
     r.tx_bps = tx_of(m, orig); r.rx_bps = rx_of(m, orig);
     if (orig) {
         const orig_t *o = &m->u.o;
-        switch (o->phase) {
+        switch (orig_phase_now(o)) {
         case ORIG_V34: sup_from_v34up(&r, &o->e.v34.dx.up, o->e.v34.dx.cfg.sym_rate); r.rungs = RUNGS_V34;
                        sup34_measure(&r, &o->e.v34.dx); policy = 0; break;
         case ORIG_V90: sup_from_v90a(&r, &o->e.v90); r.rungs = RUNGS_V34; policy = 0; break;
@@ -551,7 +551,7 @@ static void sup_measure(v90m_t *m, int orig, int moving, uint32_t n)
 }
 
 /* the diagnostics after a sample that did not end the call */
-static uint8_t iphase_of(const v90m_t *m, int orig) { return (uint8_t)(orig ? m->u.o.phase : m->u.a.phase); }
+static uint8_t iphase_of(const v90m_t *m, int orig) { return (uint8_t)(orig ? orig_phase_now(&m->u.o) : m->u.a.phase); }
 static void diag_track(v90m_t *m, int orig)
 {
     if (orig) {

@@ -2,8 +2,9 @@
  * the engine of vfc/vfc_ans, from the caller's 800 Hz heard under our
  * answer tone (answer.c tick_v8, ANS_V8_OPT_VFC) to data mode. Connected
  * once both directions are in data mode; any failure of the start-up ends
- * the call (ANS_END_FAILED), a lost connection ANS_END_LOST. No retrain
- * and no rate change: the spec has none yet (vfc_impl_spec.md 12). */
+ * the call (ANS_END_FAILED), a lost connection ANS_END_LOST, the caller's
+ * cleardown (vfc_rx_data) ANS_END_CLEARDOWN_FAR. No retrain and no rate
+ * change: the spec has none yet (vfc_impl_spec.md 12). */
 #include "ans_scheme.h"
 
 /* the engine's gain: our answer tone is at the configured level, and the
@@ -33,7 +34,10 @@ static int16_t tick(answer_t *a, int16_t rx)
     int16_t tx = vfc_ans_tick(v, rx);
     /* our cleardown: VFC_CLEAR_MS more of our carrier, then the end */
     if (v->clr && (a->t >= MS8_VFC(VFC_CLEAR_MS) || v->state == VFCA_FAILED)) { ans_fail(a, ANS_END_CLEARDOWN_OURS); return 0; }
-    if (v->state == VFCA_FAILED) { ans_fail(a, ans_lost_or(a, ANS_END_FAILED)); return 0; }
+    if (v->state == VFCA_FAILED) {
+        ans_fail(a, v->err == VFCA_ERR_CLEARDOWN ? ANS_END_CLEARDOWN_FAR : ans_lost_or(a, ANS_END_FAILED));
+        return 0;
+    }
     if (!a->connected && vfc_ans_data(v)) {
         a->connected = 1; a->modulation = ANS_MOD_VFC; a->bitrate = 14400;
     }

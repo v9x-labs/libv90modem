@@ -74,11 +74,12 @@ static const char *const k56c_names[] = {
 };
 static const char *const vfc_names[] = {
     N(VFCA_ERR_800), N(VFCA_ERR_ONSET), N(VFCA_ERR_NO_S), N(VFCA_ERR_NO_SBAR), N(VFCA_ERR_NO_E),
-    N(VFCA_ERR_BAD_E), N(VFCA_ERR_LOST)
+    N(VFCA_ERR_BAD_E), N(VFCA_ERR_LOST), N(VFCA_ERR_CLEARDOWN)
 };
 static const char *const vfcc_names[] = {
     N(VFCC_ERR_NO_ALT), N(VFCC_ERR_NO_A0), N(VFCC_ERR_NO_S), N(VFCC_ERR_NO_SEQ2), N(VFCC_ERR_NO_SBAR),
-    N(VFCC_ERR_RECORDS), N(VFCC_ERR_NO_R), N(VFCC_ERR_RATE), N(VFCC_ERR_NO_E), N(VFCC_ERR_BAD_E), N(VFCC_ERR_LOST)
+    N(VFCC_ERR_RECORDS), N(VFCC_ERR_NO_R), N(VFCC_ERR_RATE), N(VFCC_ERR_NO_E), N(VFCC_ERR_BAD_E), N(VFCC_ERR_LOST),
+    N(VFCC_ERR_CLEARDOWN)
 };
 #undef N
 
@@ -265,7 +266,7 @@ void neg_track_answer(neg_track_t *t, const answer_t *a, uint8_t sel)
 void neg_track_orig(neg_track_t *t, const orig_t *o, uint8_t sel)
 {
     uint8_t on = t->trying, why = t->basis;
-    switch (o->phase) {
+    switch (orig_phase_now(o)) {
     case ORIG_V8:
         on = o->v8.selected ? v8_choice(o->v8.selected, o->cfg.modes) : V90M_CONN_NONE;
         why = on != V90M_CONN_NONE ? V90M_BASIS_V8 : V90M_BASIS_NONE;
@@ -378,7 +379,7 @@ void diag_track_answer(diag_track_t *t, const answer_t *a)
 void diag_track_orig(diag_track_t *t, const orig_t *o)
 {
     uint8_t ph = t->phase, sel = t->sel;
-    switch (o->phase) {
+    switch (orig_phase_now(o)) {
     case ORIG_V8:
         ph = o->v8.state == V8O_LISTEN ? V90M_PHASE_TONE : V90M_PHASE_V8;
         if (o->v8.selected) sel = v8_choice(o->v8.selected, o->cfg.modes);
@@ -430,7 +431,7 @@ void diag_track_orig(diag_track_t *t, const orig_t *o)
     default:
         break;
     }
-    t->iphase = (uint8_t)o->phase; t->sel = sel;
+    t->iphase = (uint8_t)orig_phase_now(o); t->sel = sel;
     if (ph > t->phase) t->phase = ph;           /* the furthest reached */
 }
 

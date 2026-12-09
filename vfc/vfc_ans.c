@@ -176,7 +176,7 @@ static void rx_symbol(vfc_ans_t *v)
         if (k > RX_E_MAX) fail(v, VFCA_ERR_NO_E);
         return;
     }
-    vfc_rx_data(&v->rx, QRX_EQ | QRX_CARRIER | QRX_TIMING, 12);
+    if (vfc_rx_data(&v->rx, QRX_EQ | QRX_CARRIER | QRX_TIMING, 12)) fail(v, VFCA_ERR_CLEARDOWN);
 }
 
 /* the receiver, from the caller's S on */

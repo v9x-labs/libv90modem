@@ -37,7 +37,8 @@ enum { VFCA_OK = 0, VFCA_ERR_800,       /* the 800 Hz did not end within VFCA_80
        VFCA_ERR_NO_SBAR,                /* the caller's S heard but not its S-bar */
        VFCA_ERR_NO_E,                   /* the caller's E not found in its sequence 2 */
        VFCA_ERR_BAD_E,                  /* its E names a rate other than 14400 */
-       VFCA_ERR_LOST };                 /* data mode: its carrier gone for 1 s */
+       VFCA_ERR_LOST,                   /* data mode: its carrier gone for 1 s */
+       VFCA_ERR_CLEARDOWN };            /* data mode: it cleared down (vfc_rx_data) */
 
 #define VFCA_800_MAX_MS 2000
 

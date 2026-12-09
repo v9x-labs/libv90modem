@@ -101,8 +101,8 @@ enum {
 #define DG_COUNT_ORIG ORIG_ERR_TIMEOUT
 #define DG_COUNT_X2C  X2C_ERR_RETRAINS
 #define DG_COUNT_K56C K56C_ERR_CARRIER
-#define DG_COUNT_VFC  VFCA_ERR_LOST
-#define DG_COUNT_VFCC VFCC_ERR_LOST
+#define DG_COUNT_VFC  VFCA_ERR_CLEARDOWN
+#define DG_COUNT_VFCC VFCC_ERR_CLEARDOWN
 static inline int dg_count(int fam)
 {
     static const uint8_t n[DG_NFAM] = {

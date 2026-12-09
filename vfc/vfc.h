@@ -199,6 +199,8 @@ static inline unsigned vfc_trn_pre(unsigned n_s) { return n_s + VFC_SBAR_LEN + V
 #define VFC_RATE_14400 0x88C5u  /* `1010001100010001` */
 #define VFC_RATE_ALL   0xFFC5u  /* `1010001111111111` */
 #define VFC_E_14400    0x004Au  /* `0101001000000000` */
+#define VFC_RATE_NONE  0x8885u  /* `1010000100010001`: no rate, the far modem's
+                                   cleardown in data mode (vfc/README.md) */
 typedef struct { uint16_t ones1, ones2, r, e; uint8_t r_reps, e_reps; } vfc_seq2_t;
 unsigned vfc_msg_bit(unsigned i);                       /* the message's bit i (1 past it) */
 int      vfc_seq2_bit(const vfc_seq2_t *c, uint32_t i); /* bit i; -1 past the end */
@@ -267,7 +269,19 @@ typedef struct {
     uint32_t  bits;             /* bits delivered */
     uint8_t   mute;             /* bits still to deliver as ones: the first symbol's two
                                    (no V before it) and the 23 the descrambler needs */
+    /* the far modem's cleardown (vfc_rx_data): watched for VFC_CD_SYMS
+     * symbols from each trellis violation */
+    uint8_t   far_poly;         /* V34_GPC / V34_GPA: the far transmitter's */
+    uint8_t   cd_n;             /* bits through cd since it was armed (saturates) */
+    uint16_t  cd_left;          /* symbols still watched; 0: idle */
+    int32_t   cd_x, cd_y;       /* the last symbol's point (vfc_rx_put_point's units) */
+    vfc_tdem_t cd;              /* the training's differential decoder and descrambler */
+    uint64_t  cd_win;           /* its bits, the newest in bit 63 */
 } vfc_rx_t;
+/* the cleardown's watch: some 0.3 s from a violation; its R heard this many
+ * times in a row */
+#define VFC_CD_SYMS 1024
+#define VFC_CD_REPS 3
 
 /* far_poly: the far transmitter's scrambler (V34_GPC: the caller); put
  * gets the data bits. shell (vfc_shell_init) must outlive r */
@@ -286,8 +300,12 @@ unsigned vfc_rx_dec4(vfc_rx_t *r, int flags, int mu_shift);
 /* data mode from the next symbol: mapping frame 0 (K = 17) */
 void     vfc_rx_data_begin(vfc_rx_t *r);
 /* a symbol of data mode: the tentative decision for the loops (flags,
- * QRX_DENSE added), the Viterbi decoder for the bits */
-void     vfc_rx_data(vfc_rx_t *r, int flags, int mu_shift);
+ * QRX_DENSE added), the Viterbi decoder for the bits. 1 once the far
+ * modem's cleardown is heard: its rate sequence with no rate
+ * (VFC_RATE_NONE, VFC_CD_REPS times in a row) on 4-point differential
+ * symbols through its start-up scrambler, as a Courier sends it (DG898
+ * Function 75, vfc/README.md); 0 otherwise */
+int      vfc_rx_data(vfc_rx_t *r, int flags, int mu_shift);
 /* the decoder alone: one point in Q8 lattice units (x * 256, y * 256) */
 void     vfc_rx_put_point(vfc_rx_t *r, int32_t X, int32_t Y);
 /* the decisions still held, along the best path (the end of a test) */
