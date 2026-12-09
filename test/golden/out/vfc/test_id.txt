@@ -1,0 +1,11 @@
+Courier: ANS, tone at 6891, +0.0 Hz: 475 runs, the ID missed 0, reversals miscounted 0, the tone told wrong 0
+ANSam: ANSam, tone at 6891, +0.0 Hz: 475 runs, the ID missed 0, reversals miscounted 0, the tone told wrong 0
+ANSam: ANSam, tone at 4000, +0.0 Hz: 490 runs, the ID missed 0, reversals miscounted 0, the tone told wrong 0
+loud: ANSam, tone at 12000, +0.0 Hz: 98 runs, the ID missed 0, reversals miscounted 0, the tone told wrong 0
+offset: ANS, tone at 6891, +2.0 Hz: 98 runs, the ID missed 0, reversals miscounted 0, the tone told wrong 0
+offset: ANSam, tone at 6891, -2.0 Hz: 98 runs, the ID missed 0, reversals miscounted 0, the tone told wrong 0
+offset: ANSam, tone at 4000, +4.5 Hz: 98 runs, the ID missed 0, reversals miscounted 0, the tone told wrong 0
+the tone from 64 phases: the ID heard 64, reversals over the two 0
+the tone without the ID: heard 0 of 8
+with V.8 to offer: the ID under ANSam V.FC's 0 of 16, under the plain tone 16 of 16
+vfc test_id: 1968 checks, 0 failures
