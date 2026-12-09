@@ -190,7 +190,7 @@ SPLIT_TESTS := test_p34 test_orig_v92 test_orig_seeds test_orig_bell test_hstcal
 HST_PARTS := 1 2 3 4 5 6
 # test_answer_hst_xid likewise, three parts (-DHSTX_PART=k)
 HSTX_PARTS := 1 2 3
-API_TESTS := test_api test_ec_fields test_getters_compat test_sup test_sup_shadow test_decision test_reneg test_v32terbo test_v32_slip test_v90_slip test_v90_upslip test_v92_upslip test_v34_upslip test_restarts test_data_end test_v34align test_slips test_line_events test_rideout test_bearer test_diag test_neg test_qc test_mnp_call test_ec_hstlink test_x2 test_v23_api test_call_pcm test_phase2 test_vfc_api $(addprefix test_answer_hst_,$(HST_PARTS)) $(addprefix test_answer_hst_xid_,$(HSTX_PARTS))
+API_TESTS := test_api test_orig_hst test_ec_fields test_getters_compat test_sup test_sup_shadow test_decision test_reneg test_v32terbo test_v32_slip test_v90_slip test_v90_upslip test_v92_upslip test_v34_upslip test_restarts test_data_end test_v34align test_slips test_line_events test_rideout test_bearer test_diag test_neg test_qc test_mnp_call test_ec_hstlink test_x2 test_v23_api test_call_pcm test_phase2 test_vfc_api $(addprefix test_answer_hst_,$(HST_PARTS)) $(addprefix test_answer_hst_xid_,$(HSTX_PARTS))
 SUBS     := v34 v90 v92 v42 v32 vfc
 
 .PHONY: test-x2-courier test-k56-sm56 test-fixtures replay-extra test-examples all lib dev install uninstall clean check check-arm check-ubsan test test-arm test-all test-times test-api test-interop examples bench-v90 bench-v34 bench-v90a bench-v90c bench-v92c replay
@@ -391,7 +391,7 @@ API_INC := -Iinclude -Itest -Isim -Imodem -Iv90 -Iv92 -Iv34
 # sim/bert, test/callpair.h); test_slips: repeated slips and the rate
 # after them (the same harness); test_line_events: the host's gaps, slips and
 # hints (v90m_line_*; the same harness, and the fill watch's test switch)
-API_DEV_TESTS := test_getters_compat test_sup test_sup_shadow test_decision test_reneg test_v32terbo test_v32_slip test_v90_slip test_v90_upslip test_v92_upslip test_v34_upslip test_restarts test_data_end test_v34align test_slips test_line_events test_qc test_mnp_call test_ec_hstlink test_rideout test_bearer test_call_pcm test_phase2 test_vfc_api
+API_DEV_TESTS := test_orig_hst test_getters_compat test_sup test_sup_shadow test_decision test_reneg test_v32terbo test_v32_slip test_v90_slip test_v90_upslip test_v92_upslip test_v34_upslip test_restarts test_data_end test_v34align test_slips test_line_events test_qc test_mnp_call test_ec_hstlink test_rideout test_bearer test_call_pcm test_phase2 test_vfc_api
 $(addprefix $(BUILD)/api_,$(API_DEV_TESTS)): $(BUILD)/api_%: test/api/%.c $(DEV) $(LIB_HDR) $(HDRS)
 	$(CC) $(CFLAGS) -D_POSIX_C_SOURCE=200809L $(API_INC) -Iapi -o $@ $< $(DEV) $(LDLIBS)
 # the HST answering branch against sim/hstcall and the legacy callers,
@@ -571,12 +571,13 @@ replay-extra: $(BUILD)/v90m-replay
 	   V90M_FIXTURE_DIR=$(abspath $(or $(V90M_FIXTURE_DIR),test/fixtures/extra)) \
 	   test/fixtures/check.sh $(abspath $(BUILD))/v90m-replay
 # recordings of real calls (test/fixtures/fixtures.txt) through the replay tool
-test-fixtures: $(BUILD)/v90m-replay $(BUILD)/rec_orig $(BUILD)/rec_hst $(BUILD)/hst-scan $(BUILD)/bench_hst
+test-fixtures: $(BUILD)/v90m-replay $(BUILD)/rec_orig $(BUILD)/rec_hst $(BUILD)/hst-scan $(BUILD)/bench_hst $(BUILD)/hst-call-replay
 	@echo "== real-modem recordings =="; test/fixtures/check.sh $(abspath $(BUILD))/v90m-replay
 	@echo "== v90m-replay -s, -l, -r, -B, -C, -M and -F =="; test/fixtures/replay-opts.sh $(abspath $(BUILD))/v90m-replay $(abspath $(BUILD))/rec_orig
 	@echo "== HST: v90m-replay -H, hst-scan -b and -f, bench_hst -c =="; test/fixtures/replay-hst.sh $(abspath $(BUILD))/v90m-replay \
 	   $(abspath $(BUILD))/rec_hst $(abspath $(BUILD))/hst-scan $(abspath $(BUILD))/bench_hst
 	@echo "== HST: a Courier's reversal request (courier-hst-rev) =="; test/fixtures/replay-courier-rev.sh $(abspath $(BUILD))/v90m-replay
+	@echo "== HST: our call to a Courier answering (courier-hst-ans) =="; test/fixtures/replay-courier-ans.sh $(abspath $(BUILD))/hst-call-replay
 	@echo "== tools/rtp2rec.py --self-test =="; if command -v python3 >/dev/null 2>&1; then python3 tools/rtp2rec.py --self-test; \
 	 else echo "  python3 not found: rtp2rec's self-test skipped"; fi
 	@echo "== tools/g711_path.py --self-test =="; if command -v python3 >/dev/null 2>&1; then python3 tools/g711_path.py --self-test; \
@@ -741,6 +742,12 @@ $(BUILD)/tonea-scan: tools/tonea_scan.c modem/tonedet.c modem/sintab.c v90/v90_p
 $(BUILD)/call-replay: tools/call_replay.c $(MODEM_SRC) $(HDRS) tools/rec.h
 	@mkdir -p $(BUILD)
 	$(CC) $(T_CFLAGS) -o $@ tools/call_replay.c $(MODEM_SRC) $(LDLIBS)
+# our HST caller and its endpoint open loop on a recording of our own call
+# (#66, tools/hst_call_replay.c), run by test/fixtures/replay-courier-ans.sh.
+# Host only.
+$(BUILD)/hst-call-replay: tools/hst_call_replay.c $(STATIC) $(LIB_HDR) tools/rec.h
+	@mkdir -p $(BUILD)
+	$(CC) $(T_CFLAGS) -Iinclude -o $@ tools/hst_call_replay.c $(STATIC) $(LDLIBS)
 # V.8bis messages (modem/v8bismsg) in what the answerer heard in recorded
 # calls (tools/v8bis_scan.c): RECS=<dir> of v90m-replay recordings (*.raw,
 # and *.raw.xz unpacked to $(BUILD)/tmp one at a time); a recording with an

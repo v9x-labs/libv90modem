@@ -6,6 +6,7 @@ attn_0r: LN 04 holding forward: LNA 1, rev_lna_sent 1, rev_code 4, violations +0
 attn_same_nsa: LNs 34, 35, 35, 36 all N(SA) 1: rate_order 34, 35, none for the repeat, 36; V(RA) 2 throughout 1
 attn_same_code: 36 taken (order 36), again at 14400: a repeat; our 25, then its 36: order 36; after a retrain at 12000, its 36: order 36
 attn_out: ln_req 16: LN 16 sent, attn_tx 16, rev_lna_rx 1; LTs held 1, LAs 5, the peer's LN answered 1; LTs after the epoch; our LN and LD during a hold out
+ask_at_switch: 0x35 asked with our 0x14 out: at its LNA ln_req 35 kept, endpoint's LN -1; after the switch the peer got no 0x35
 hold_bound: no epoch: LTs again 12000 ms after the LN was asked for
 layout_learn: A: LT 4 lost, then LT 5: 3 octets, right; C: LT 2 again as 01 01 30: state 2, 2 octets; D: a standard LNA at V(R) 7: 6 octets, right
 unknown: rx_unknown 1, id 3F, no LA for it; its data 3004 ms later (the peer's T401 3000 ms)
@@ -19,4 +20,4 @@ rej_03: the peer's 03 frames 15; our going back after them 14, 214 ms on average
 far_ld: far_ld 1, peer_ld_reason 255
 t401: 14400/450 2932 ms, 9600/450 3088 ms, 450/9600 11027 ms, 9600/300 3887 ms
 throughput: clean >= 70 % at 14400/450 and 9600/300: yes; bit errors: >= 55 %, at most k sent again per LT lost: yes
-test_ec_hst: 205 checks, 0 failures
+test_ec_hst: 211 checks, 0 failures

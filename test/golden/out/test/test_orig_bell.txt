@@ -30,4 +30,6 @@ no call
   212A only, answerer 103 only: phase 4, end 4; answerer phase 3, modulation 0
   no Bell offered, 2225 Hz-only answerer: phase 4, end 1
   Bell offered, nobody answers: phase 4, end 1
-orig_bell: 211 checks, 0 failures
+HST offered
+  V.22, Bell and HST, 2225 Hz-only 212A answerer 10 dB, echoes, -45 dBm0 noise, 1 Hz, 50 ppm    up  1.63 s, mod 9 / 9, 1200 bit/s; up 10040 bits 0 errors, down 10040 bits 0 errors
+orig_bell: 219 checks, 0 failures

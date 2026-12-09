@@ -12,8 +12,9 @@
 
 /* orig_cfg.modes: every ORIG_MODE_* is one bit of its own, above the
  * V8_MOD_* bits; a new one goes in both lists */
-#define ORIG_MODES_OR (ORIG_MODE_V90 | ORIG_MODE_V92 | ORIG_MODE_BELL103 | ORIG_MODE_BELL212A)
-#define ORIG_MODES_SUM ((unsigned long long)ORIG_MODE_V90 + ORIG_MODE_V92 + ORIG_MODE_BELL103 + ORIG_MODE_BELL212A)
+#define ORIG_MODES_OR (ORIG_MODE_V90 | ORIG_MODE_V92 | ORIG_MODE_BELL103 | ORIG_MODE_BELL212A | ORIG_MODE_HST)
+#define ORIG_MODES_SUM ((unsigned long long)ORIG_MODE_V90 + ORIG_MODE_V92 + ORIG_MODE_BELL103 + ORIG_MODE_BELL212A \
+                        + ORIG_MODE_HST)
 typedef char orig_modes_distinct[ORIG_MODES_SUM == ORIG_MODES_OR && !(ORIG_MODES_OR & 0xFFFFu) ? 1 : -1];
 
 #define LEGACY_MS      10000   /* after ANS: how long to wait for V.22bis or V.21 */
@@ -66,6 +67,16 @@ static void start_v22(orig_t *o)
     v22m_init(&o->e.leg.v22, V22_CALLER, 1, o->cfg.level, o->cfg.getbit, o->cfg.putbit, o->cfg.user);
     o->cd_run = 0;
     o->phase = ORIG_V22; o->t = 0;
+}
+
+/* HST offered (orig.h): 2250 Hz ORIG_USB1_MS past tonedet's own 60 ms, in
+ * its 10 ms blocks (longer than belltone's 200 ms at most: a Bell
+ * answerer's 2225 Hz, which the watch also takes, is told by belltone
+ * first) */
+static int usb1_heard(orig_t *o, int16_t rx)
+{
+    (void)tonedet_tick(&o->t2100, rx);
+    return o->t2100.blocks >= TONEDET_BLOCKS + ORIG_USB1_MS * 8 / TONEDET_BLOCK;
 }
 
 /* V.32bis (6.1): the calling modem, sending AA from now on. One rate both
@@ -389,6 +400,8 @@ void orig_init(orig_t *o, const orig_cfg *cfg)
         v8bisr_init(&o->e.k56r, (int16_t)(cfg->level * 181 / 128), vers, cfg->law == 2);
     }
     if (cfg->modes & BELL_MODES) belltone_init(&o->btone, 0);
+    /* HST offered: a V.22 answerer's unscrambled binary 1 (usb1_heard) */
+    if (cfg->modes & ORIG_MODE_HST) tonedet_init(&o->t2100, ORIG_USB1_DPH);
     o->phase = ORIG_V8;
     if (cfg->opts & ORIG_OPT_VFC) {
         /* the levels under the configured one as the answerer's (vfc/vfc.h
@@ -627,11 +640,19 @@ int16_t orig_tick(orig_t *o, int16_t rx)
             /* the answer tone first: no V.8bis */
             if (o->v8.state != V8O_LISTEN) o->k56_res = V8R_RES_NO_CL;
         }
-        /* Bell offered: 2225 Hz before a 2100 Hz tone was told is a pre-V.8
-         * Bell answerer */
-        if ((o->cfg.modes & BELL_MODES) && o->v8.state == V8O_LISTEN && belltone_tick(&o->btone, rx)) {
-            bell_on_tone(o);
-            break;
+        if ((o->cfg.modes & (BELL_MODES | ORIG_MODE_HST)) && o->v8.state == V8O_LISTEN) {
+            /* Bell offered: 2225 Hz before a 2100 Hz tone was told is a
+             * pre-V.8 Bell answerer */
+            if ((o->cfg.modes & BELL_MODES) && belltone_tick(&o->btone, rx)) {
+                bell_on_tone(o);
+                break;
+            }
+            /* HST offered: 2250 Hz, no answer tone, is a V.22 answerer's
+             * unscrambled binary 1 (a Courier forced to HST: orig.h) */
+            if ((o->cfg.modes & ORIG_MODE_HST) && usb1_heard(o, rx)) {
+                start_v22(o);
+                break;
+            }
         }
         if (v8orig_tick(&o->v8, rx, &tx) != V8O_DONE) {
             /* ANSam, but nothing to offer in CM: no V.8 (orig.h, 3.) */
@@ -693,6 +714,8 @@ int16_t orig_tick(orig_t *o, int16_t rx)
                 o->connected = 1; o->bitrate = o->e.leg.v22.bitrate;
                 o->modulation = o->bitrate == 2400 ? ORIG_MOD_V22BIS : o->via_bell ? ORIG_MOD_BELL212A : ORIG_MOD_V22;
                 o->cd_run = 0;
+                /* HST through the XID may follow (orig.h) */
+                if ((o->cfg.modes & ORIG_MODE_HST) && o->bitrate == 2400) orig_hst_xid_open(o);
             } else if (o->via_bell && (o->cfg.modes & ORIG_MODE_BELL103) && o->e.leg.v22.state == V22S_TRAIN
                        && o->t > MS(B212_WAIT_MS)) {
                 /* no 1200 bit/s answer to our scrambled ones: a Bell 103 answerer */
@@ -706,7 +729,13 @@ int16_t orig_tick(orig_t *o, int16_t rx)
             if (o->e.leg.v22.state == V22S_FAILED) fail(o, ORIG_END_LOST);     /* a retrain (6.4) that never completed */
             else if (o->e.leg.v22.rx.carrier) o->cd_run = 0;
             else if (++o->cd_run > MS(CD_LOSS_MS)) fail(o, ORIG_END_LOST);
+            /* the endpoint's commit (our DM handed out): HST */
+            if (o->hst_xid && o->phase == ORIG_V22 && o->e.hst.h.link.xid_commit) orig_start_hst_xid(o);
         }
+        break;
+
+    case ORIG_HST:
+        tx = orig_hst_tick(o, rx);
         break;
 
     case ORIG_V21:
@@ -832,6 +861,7 @@ int orig_moving(const orig_t *o)
     if (o->phase == ORIG_V90) return o->e.v90.state == V90A_DATA;
     if (o->phase == ORIG_X2) return x2c_moving(&o->e.x2);
     if (o->phase == ORIG_K56) return k56c_moving(&o->e.k56);
+    if (o->phase == ORIG_HST) return !o->e.hst.retraining;
     return 1;
 }
 
@@ -854,6 +884,7 @@ int orig_retraining(const orig_t *o)
     if (o->phase == ORIG_V90) return o->connected && o->e.v90.state != V90A_DATA && o->e.v90.state != V90A_RENEG;
     /* x2: a rate change is not one */
     if (o->phase == ORIG_X2) return o->connected && o->e.x2.state != X2CL_DATA && o->e.x2.state != X2CL_RENEG;
+    if (o->phase == ORIG_HST) return o->e.hst.retraining != 0;
     return 0;
 }
 
@@ -868,6 +899,9 @@ int orig_retrains(const orig_t *o)
     if (o->phase == ORIG_V90 || (o->phase == ORIG_FAILED && (o->modulation == ORIG_MOD_V90 || o->modulation == ORIG_MOD_V92)))
         return o->e.v90.retrains;
     if (o->phase == ORIG_X2 || (o->phase == ORIG_FAILED && o->modulation == ORIG_MOD_X2)) return o->e.x2.retrains;
+    /* HST: V.22bis's before the switch, and the pump's */
+    if (o->phase == ORIG_HST || (o->phase == ORIG_FAILED && o->modulation == ORIG_MOD_HST))
+        return o->e.hst.v22.retrains + o->e.hst.retrains;
     return 0;
 }
 
@@ -886,6 +920,14 @@ int orig_snr_db10(const orig_t *o)
     if (o->phase == ORIG_V32) {
         if (o->e.leg.v32.rate < 0 || o->e.leg.v32.retraining) return -1;
         return v32_snr_db10(&o->e.leg.v32, o->e.leg.v32.rx.mse);
+    }
+    if (o->phase == ORIG_HST) {
+        /* the pump's receiver: holding back the forward one, holding
+         * forward the back lane we take (hst_pump.h snr_den) */
+        int64_t num, den;
+        if (orig_hst_snr(o, &num, &den) != 0) return -1;
+        v = probe_db10(num, den > 0 ? den : 1);
+        return v < 0 ? 0 : v > 600 ? 600 : v;
     }
     if (o->phase != ORIG_V22) return -1;
     /* as answer_snr_db10: 4096 = one unit squared, the points have a mean
@@ -915,6 +957,7 @@ int orig_retrain(orig_t *o)
     if (o->phase == ORIG_V90) return o->connected ? v90a_retrain(&o->e.v90) : -1;
     if (o->phase == ORIG_X2) return x2c_retrain(&o->e.x2);
     if (o->phase == ORIG_V32) return o->connected ? v32_retrain(&o->e.leg.v32) : -1;
+    if (o->phase == ORIG_HST) return orig_hst_retrain(o);
     if (o->phase != ORIG_V22 || !o->connected || o->e.leg.v22.bitrate != 2400) return -1;
     v22m_retrain(&o->e.leg.v22);
     return 0;
@@ -952,6 +995,7 @@ int orig_cleardown(orig_t *o)
      * far's has been heard first, nothing changes: ORIG_END_CLEARDOWN once
      * its carrier has gone and VFC_HOLD_TAIL_MS more */
     if (o->phase == ORIG_VFC && o->connected) { vfc_call_cleardown(&o->vfc); return 0; }
+    if (o->phase == ORIG_HST) return orig_hst_cleardown(o);
     return o->phase == ORIG_V34 && o->connected ? v34orig_cleardown(&o->e.v34) : -1;
 }
 

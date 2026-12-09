@@ -90,13 +90,29 @@ void v42ec__mnp_sync(v42ec_t *e)
     }
     switch (m->state) {
     case MNP_S_CONNECTED:    e->state = V42EC_CONNECTED; e->lr_cap_len = 0; break;
-    case MNP_S_DISCONNECTED: v42ec__finish(e, m->reason); return;
+    case MNP_S_DISCONNECTED: v42ec__finish(e, e->reason_override ? e->reason_override : m->reason); return;
     default:                 e->state = V42EC_ESTABLISH; return;
     }
-    /* the link holds one LT: into the ring before the next frame */
+    /* the link holds one LT: into the ring before the next frame; through
+     * the decoder the XID agreed (#66: MNP-HST after a Courier's response
+     * with V.42 bis), its stream running on from LT to LT */
     for (;;) {
         int n = mnp_rx_avail(m, &p);
-        size_t c = (size_t)n < ring_free(&e->rxr) ? (size_t)n : ring_free(&e->rxr);
+        size_t c;
+        if (e->comp_rx) {
+            int rc = v42ec__decode_step(e, p, (size_t)n, &c);
+            if (c) mnp_rx_consume(m, (int)c);
+            if (rc < 0) {
+                /* C-ERROR: released as LAPM is (v42.c drain_rx) */
+                if (n > (int)c) mnp_rx_consume(m, n - (int)c);
+                e->reason_override = V42EC_R_COMPRESSION;
+                mnp_release(m);
+                return;
+            }
+            if (rc == 0) break;
+            continue;
+        }
+        c = (size_t)n < ring_free(&e->rxr) ? (size_t)n : ring_free(&e->rxr);
         if (c == 0) break;
         ring_put(&e->rxr, p, c);
         mnp_rx_consume(m, (int)c);
@@ -105,7 +121,7 @@ void v42ec__mnp_sync(v42ec_t *e)
     mnp_set_busy(m, ring_free(&e->rxr) < (size_t)m->k * (size_t)m->n401);
     /* a break is handed up once everything received before it is in the
      * user's buffer; LN types that are no break are dropped */
-    while (!e->brk_have && mnp_rx_avail(m, &p) == 0 && mnp_get_ln(m, &code)) {
+    while (!e->brk_have && mnp_rx_avail(m, &p) == 0 && !v42ec__dec_pending(e) && mnp_get_ln(m, &code)) {
         int opt = mnp_brk_of_ln(code);
         if (opt < 0) continue;
         brk_up(e, opt, 0);
@@ -123,10 +139,10 @@ static void feed_mnp(v42ec_t *e)
         uint8_t info[MNP_MAX_N401];
         size_t n;
         if (m->framing == 3 && room > HDLC_MAX_LT) room = HDLC_MAX_LT;
-        n = take_user(e, info, (size_t)room);
+        n = v42ec__fill(e, info, (size_t)room);    /* through the XID's encoder, if any (#66) */
         if (n > 0) (void)mnp_send(m, info, (int)n);
     }
-    if (e->brk_tx_pend && e->brk_tx_after == 0 && mnp_send_ln(m, MNP_LN_INSEQ) == 0)
+    if (e->brk_tx_pend && e->brk_tx_after == 0 && v42ec__enc_idle(e) && mnp_send_ln(m, MNP_LN_INSEQ) == 0)
         e->brk_tx_pend = 0;
 }
 
@@ -215,7 +231,12 @@ int v42ec__hst_window(v42ec_t *e, const hst_link_t *L, unsigned ms)
 static void xid_commit(v42ec_t *e, hst_link_t *L, int by)
 {
     v42lapm_hst_t t = e->l.lapm.hst_theirs, o = e->l.lapm.hst_ours;
+    /* answering, our response's set is the agreement; calling (#66), the
+     * response's, its rates those in common with our offer */
+    uint8_t rates = e->cfg.originator ? (uint8_t)(t.rates & o.rates) : o.rates;
+    uint8_t flags = e->cfg.originator ? t.flags : o.flags;
     mnp_xid_t x;
+    int cbad;
     e->hinfo.via = V42EC_HST_VIA_XID;
     e->hinfo.t_flags = t.c0 ? t.flags : -1; e->hinfo.t_rates = t.c0 ? t.rates : -1; e->hinfo.t_f1 = t.f1;
     e->hinfo.o_flags = o.flags; e->hinfo.o_rates = o.rates; e->hinfo.o_f1 = o.f1;
@@ -223,11 +244,17 @@ static void xid_commit(v42ec_t *e, hst_link_t *L, int by)
     e->xid_call = V42EC_XID_COMMITTED;
     L->xid_by = by;
     L->agreed = 1;
-    L->agreed_rates = o.rates;
-    L->back300 = (o.flags & 0x08) != 0;
+    L->agreed_rates = rates;
+    L->back300 = (flags & 0x08) != 0;
     L->xid_commit = 1;
-    x.rates = o.rates;
+    x.rates = rates;
     x.back300 = L->back300;
+    /* the compression the XID agreed (#66), started while the link's
+     * union still holds LAPM's agreement (mnp_start_xid writes over it):
+     * calling, what a Courier's response granted beside its set
+     * (V.42 bis over MNP-HST from its first LT); answering, none (our
+     * response leaves it out). Refused: released once MNP stands */
+    cbad = v42ec__comp_start(e);
     mnp_start_xid(&e->l.mnp, &e->cfg.mnp.link, &x, L);
     if (e->tx_bps > 0) mnp_set_rates(&e->l.mnp, e->tx_bps, e->rx_bps);
     e->protocol = V42EC_PROTO_MNP;
@@ -245,6 +272,7 @@ static void xid_commit(v42ec_t *e, hst_link_t *L, int by)
     v42hdlc_rx_init(&e->hrx);
     v42hdlc_rx_set_fcs(&e->hrx, V42HDLC_FCS16);
     e->hrx.tail_id = 0x07;                  /* the Courier's LNA run on after an LT it cut */
+    if (cbad) mnp_release(&e->l.mnp);
 }
 
 static void xid_decline(v42ec_t *e, hst_link_t *L)
@@ -273,6 +301,19 @@ void v42ec__xid_poll(v42ec_t *e, hst_link_t *L, unsigned ms)
         return;
     }
     v42lapm_hst_allow(l, L->offer_rates);
+    if (e->cfg.originator) {
+        /* calling (#66): our set in our XID command (none without the
+         * opening rate in our offer), the response taking it, our DM
+         * handed out: the commit, the DM's bits still going (the pump's
+         * cut waits for them). A response without HST (our SABME), LAPM
+         * gone on without our set (no XID, or sent before the link): no
+         * HST */
+        if (!(L->offer_rates & V42LAPM_HST_OPEN) || l->hst_sabme
+            || (l->state != V42LAPM_IDLE && l->state != V42LAPM_NEGOTIATING)) { xid_decline(e, L); return; }
+        if (l->hst_ours.have) L->xid_offered = 1;
+        if (l->hst_sent) xid_commit(e, L, HST_XID_BY_DM);
+        return;
+    }
     if (l->xid_seen && !l->hst_ours.have) { xid_decline(e, L); return; }   /* our response has no set */
     if (l->hst_sabme) { xid_decline(e, L); return; }                       /* the caller stays in LAPM */
     if (!l->hst_sent) return;
@@ -285,13 +326,15 @@ void v42ec__xid_poll(v42ec_t *e, hst_link_t *L, unsigned ms)
 
 void v42ec_set_link(v42ec_t *e, hst_link_get_fn get, void *ctx)
 {
-    if (!e->cfg.mnp.enable) get = NULL;     /* MNP off or an originator */
+    if (!e->cfg.mnp.enable && !e->hst_orig) get = NULL;     /* MNP off */
     if (get) {
         /* a link is for a call not yet decided: start that call afresh,
          * as v42ec_reset with our configuration would, so that a host
          * that links again between calls without a reset still meets the
-         * next caller's LR in detection */
+         * next caller's LR in detection (an originator's MNP asked for
+         * again: v42ec_init reads it as hst_orig) */
         v42ec_cfg_t c = e->cfg;
+        c.mnp.enable = c.mnp.enable || e->hst_orig;
         v42ec_init(e, &c);
     }
     e->link_get = get;

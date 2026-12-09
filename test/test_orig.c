@@ -1,8 +1,9 @@
 /* modem/orig: the calling modem up to V.22bis, V.22 and V.21 data mode,
  * against the library's answering modem (modem/answer) and against pre-V.8
  * answerers (ANS, then V.22bis / V.22 / V.21), over a 2-wire line
- * (sim/v32line). Text is carried both ways through V.14 start-stop framers
- * and compared. */
+ * (sim/v32line), and against a V.22bis answerer with no answer tone (a
+ * Courier in B1, #66: HST offered). Text is carried both ways through V.14
+ * start-stop framers and compared. */
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -20,7 +21,7 @@
 static const char up_text[] = "the calling modem says: 0123456789 abcdefghijklmnopqrstuvwxyz";
 static const char down_text[] = "the answering modem says: ZYXWVUTSRQPONMLKJIHGFEDCBA 9876543210";
 
-enum { P_ANSWER, P_LEGACY_V22, P_LEGACY_V21, P_SILENT };
+enum { P_ANSWER, P_LEGACY_V22, P_LEGACY_V21, P_SILENT, P_USB1 };
 static int peer_kind, peer_2400, peer_mute;
 static long peer_n;
 static answer_t A;                 /* the library's answerer */
@@ -54,6 +55,9 @@ static double peer(void *u, double rx)
          * answering modem's start-up */
         if (peer_n < MS(3300)) return ans(peer_n, 3300);
         if (peer_n < MS(3375)) return 0;
+        return v22m_tick(&PV, r);
+    case P_USB1:
+        /* no answer tone: V.22bis's unscrambled ones (2250 Hz) at once */
         return v22m_tick(&PV, r);
     case P_LEGACY_V21: {
         /* answer tone, then a steady mark on channel 2, our text after 1 s */
@@ -114,7 +118,7 @@ static void start(int kind, unsigned our_modes, unsigned their_modes, int realis
         ac.level = 3000; ac.modes = their_modes; ac.getbit = v14_getbit; ac.putbit = v14_putbit; ac.user = &a_dte;
         answer_init(&A, &ac);
     }
-    if (kind == P_LEGACY_V22) v22m_init(&PV, V22_ANSWERER, peer_2400, 3000, v14_getbit, v14_putbit, &a_dte);
+    if (kind == P_LEGACY_V22 || kind == P_USB1) v22m_init(&PV, V22_ANSWERER, peer_2400, 3000, v14_getbit, v14_putbit, &a_dte);
     if (kind == P_LEGACY_V21) {
         v21mod_init(&PFM, V21H_MARK, V21H_SPACE, FS, 300, 4243);
         v21demod_init(&PFD, V21L_MARK, V21L_SPACE, FS, 300);
@@ -157,6 +161,25 @@ static void exchange(const char *what, long ms)
     printf("    %s: caller got %d of %d octets, answerer got %d of %d\n", what, ng, (int)strlen(down_text), ag, (int)strlen(up_text));
     CHECK(ng == (int)strlen(down_text) && !memcmp(got, down_text, strlen(down_text)));
     CHECK(ag == (int)strlen(up_text) && !memcmp(agot, up_text, strlen(up_text)));
+}
+
+/* the answerer's 2250 Hz with no tone before it (#66): HST offered, V.22bis
+ * at 2400 without V.8, text both ways; without HST, no answer tone (as before) */
+static void usb1(void)
+{
+    double t;
+    printf("V.22bis with no answer tone (a Courier in B1)\n");
+    peer_2400 = 1;
+    start(P_USB1, V8_MOD_V22 | V8_MOD_V21 | ORIG_MODE_HST, 0, 1);
+    t = to_data(20000, 1);
+    printf("  HST offered: data at %.2f s, %d bit/s, modulation %d, V.8 %d\n", t, O.bitrate, O.modulation, O.used_v8);
+    CHECK(t > 0);
+    CHECK_EQ_I(O.modulation, ORIG_MOD_V22BIS); CHECK_EQ_I(O.bitrate, 2400); CHECK_EQ_I(O.used_v8, 0);
+    if (t > 0) exchange("2400 bit/s", 2000);
+    start(P_USB1, V8_MOD_V22 | V8_MOD_V21, 0, 1);
+    run(MS(12000));
+    printf("  HST not offered: phase %d, end %d\n", O.phase, O.end);
+    CHECK_EQ_I(O.phase, ORIG_FAILED); CHECK_EQ_I(O.end, ORIG_END_NO_TONE);
 }
 
 int main(void)
@@ -241,6 +264,8 @@ int main(void)
     run(MS(12000));
     printf("  nothing in common: phase %d, end %d\n", O.phase, O.end);
     CHECK_EQ_I(O.phase, ORIG_FAILED); CHECK_EQ_I(O.end, ORIG_END_NO_COMMON);
+
+    usb1();
 
     T_REPORT("orig");
 }
