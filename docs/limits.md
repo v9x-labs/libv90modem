@@ -1616,6 +1616,22 @@ has called it yet.
   points, the tolerance taking in neighbours; the Task 22b review's Monte
   Carlo): 16 in a row, 4e-15 or less.
 
+- **A real Courier's resend ring at the start of MNP (#66; a Courier
+  limit, not ours).** A U.S. Robotics Courier V.Everything, in either
+  role, sends a go-back from a V(A) of 0xAF early in the link: N(S) 0xB0
+  round to its V(S) - 1, 85 frames when we call and 81 or 82 when it
+  calls, each carrying its slot's old contents (`docs/history/hst-facts.md`,
+  the ring's entries). When we call, it starts when the Courier receives
+  our first LT, which it does not take; sent again 1.1 to 2.1 s later,
+  byte for byte the same, it is taken. Every change tried on our side
+  left it as it was, on the bench, 2026-12-09: that LT held 1 s, sent
+  twice, an XID with P=1 (the Courier ignores it), V.42 bis off. Where
+  0xAF comes from is not proven (it is our XID's second octet and the
+  Courier's own). Its cost: ATI6's "Blocks resent" counts it (some 85 to
+  103 of a call's 180 or so), and when the Courier calls us, PPP comes up
+  about 10 s late on about 1 call in 3. No data is lost or corrupted:
+  MNP takes every frame in order once the ring is done.
+
 ## V.23 (either role)
 
 Added in 0.8.0, off by default (`V90M_MOD_V23`). From Matthew Harrold's
