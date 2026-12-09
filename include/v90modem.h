@@ -550,6 +550,23 @@ typedef enum {
  * measured within 6 dB of its best. Off by default (docs/api.md "The
  * training watch") */
 #define V90M_OPT_RETRAIN_CLEAN  0x0040u
+/* (0.9.0, #31) the V.92 answerer's rate-up: its PCM upstream raised again
+ * after a drop of its own. 0.8.0 drops the upstream a step of 4000 bit/s
+ * within half a second of the line getting worse (decisions off their
+ * points, fewer near them, or the decoder's frames wrong), and nothing
+ * brought it back: a burst of noise of under a second cost a step or more
+ * for the rest of the call. With it, once data mode has measured the line
+ * within 1 dB of the noise its start-up trained on, at every check for
+ * 10 s since the drop: a renegotiation of ours, its ceiling the rate
+ * before the drops, whose design on the start-up's noise decides how far
+ * up (a decision with rule V90M_RULE_UP_STEP, action V90M_ACT_RATE_UP).
+ * Per drop cause, the wait doubles (to 16 min) after a raise a drop
+ * follows within 30 s, or one that comes back a step (4000) or more
+ * short (tried again) or is turned down, and halves after one that holds
+ * 30 s. The drops are recorded too
+ * (V90M_RULE_V92_*). Changes nothing on a call without a drop of ours.
+ * Off by default (docs/api.md "The V.92 rate-up") */
+#define V90M_OPT_V92_RATE_UP    0x0020u
 
 /* the modulation of a connection (v90m_state.modulation) */
 typedef enum {
@@ -1478,8 +1495,15 @@ typedef enum {
     V90M_RULE_V32_SLIP,         /* a sample dropped or repeated on the way: the receiver moved
                                    back in step (repair) */
     /* (appended, 0.9.0, #30) the training watch (V90M_OPT_RETRAIN_CLEAN) */
-    V90M_RULE_NOISY_TRAINING    /* a start-up trained in noise, the noise since gone and the
+    V90M_RULE_NOISY_TRAINING,   /* a start-up trained in noise, the noise since gone and the
                                    rate still under the call's best: retrain */
+    /* (appended, 0.9.0, #31) the V.92 answerer's PCM upstream drops, as
+     * records with its rate-up (V90M_OPT_V92_RATE_UP), which raises the
+     * rate again with V90M_RULE_UP_STEP (V90M_RULE_UP_REFUSED: its design
+     * gave no more) */
+    V90M_RULE_V92_OFF,          /* decisions off their points: a step down (at the lowest, a retrain) */
+    V90M_RULE_V92_MILD,         /* fewer near their points than the rate was designed for: a step down */
+    V90M_RULE_V92_FRAMES        /* the decoder's frames wrong two seconds running: a step down */
 } v90m_rule;
 
 /* what the decision did (v90m_decision.action), cheapest first */

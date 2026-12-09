@@ -161,6 +161,7 @@ values. The rule:
 | `V90M_OPT_ECHO_SEARCH` | 0x0400 | (added in 0.9.0, #26) in `.options` only (in `.modulations` 0x0400 is `V90M_MOD_HST`), experimental, off by default (on a line with steady clock drift it can cost throughput), either role, V.34 when V.8 chose it (not V.90's or V.92's V.34 upstream, nor V.34 from V.90's Phase 2): the echo search, Will Sowerbutts's; see "The echo search" |
 | `V90M_OPT_V32_SLIP_REPAIR` | 0x1000 | (added in 0.9.0, #58) in `.options` only (in `.modulations` 0x1000 is `V90M_MOD_V32TERBO`), off by default, either role, V.32bis and V.32terbo: the slip watch, a sample dropped or repeated on a packet bearer repaired in place; see "The slip watch" |
 | `V90M_OPT_RETRAIN_CLEAN` | 0x0040 | (added in 0.9.0, #30) in `.options` only (in `.modulations` 0x0040 is `V90M_MOD_BELL103`), off by default, either role, V.34 when V.8 chose it and the V.90 / V.92 answerer's V.34 upstream: the training watch, a retrain once the noise a start-up trained in has gone; see "The training watch" |
+| `V90M_OPT_V92_RATE_UP` | 0x0020 | (added in 0.9.0, #31) in `.options` only (in `.modulations` 0x0020 is `V90M_MOD_V92`), off by default, answering V.92 only: its PCM upstream raised again after a drop of ours, once the line is back to the noise its start-up trained on; see "The V.92 rate-up" |
 | `V90M_OPT_K56_REAL` | 0x800000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56`: K56flex's training with a real server's lengths (Gough Lui's server, measured: TRN1C 16416, Js until the client's S is heard and 0.3 s more, TRN2A 8320, TRN2B at least 4080) instead of SM56's; no S within 11 s of Js: `V90M_END_K56_FAILED`. `v90m_k56.profile` says which ran; calling: ignored |
 | `V90M_OPT_K56_V1_NO_TRN1B` | 0x1000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_OPT_K56_V1`: a client whose MS selected version 1 gets the training without TRN1B, the grid of 24 then counted from TRN1C (our choice). Alone it changes nothing; for a live WebTV test. `v90m_k56.trn1b` says whether TRN1B went out; calling: ignored |
 | `V90M_OPT_K56_ALAW` | 0x4000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56` on an A-law line: K56flex offered there too (V.8bis with the CL's law octet 0xc0, INFO1c 0x009 taken, INFO1a 0x005, the training on A-law codes, data on the A-law tables at 0 dB; a 3 or 6 dB pad ends the call at the client's J24); see [limits.md](limits.md). Without it an A-law line offers no K56flex. Calling (0.8.0): our K56flex client on an A-law line (our MS's law octet A-law, INFO1c 0x009, MICA's data sign); without it an A-law line calls without K56flex |
@@ -1005,6 +1006,7 @@ The rules (`V90M_RULE_*`, appended to only; `v90m_rule_name`):
 | `echo_tx_slip`, `echo_reneg` | ... | the move was on the path to the far end (its frames out of step with ours), or the data not good again after the move: the same rates |
 | `v32_slip` | V.32bis's and V.32terbo's slip watch (`V90M_OPT_V32_SLIP_REPAIR`) | a sample dropped or repeated on the way: the receiver moved back in step (repair; cause `rx_frames`) |
 | `noisy_training` | the training watch (`V90M_OPT_RETRAIN_CLEAN`), V.34 and the V.90 / V.92 answerer's V.34 upstream | a start-up that trained in noise, the noise gone and the rate still short of the call's best: a retrain (cause `rate_up`) |
+| `v92_off`, `v92_mild`, `v92_frames` | the V.92 answerer's PCM upstream, with its rate-up (`V90M_OPT_V92_RATE_UP`) | its drops: decisions off their points, fewer near them than the rate was designed for, the decoder's frames wrong two seconds running; a step down (`v92_off` at the lowest rate: a retrain; cause `rx_errors`). Its raise after them is `up_step` (a higher rate, its ceiling the rate before the drops), and `up_refused` when the raise's design gave no more |
 | `sup_dead`, `sup_lost`, `sup_slip`, `sup_hole`, `sup_step`, `sup_long`, `sup_unknown`, `sup_noise`, `sup_room` | the supervisor, in shadow (0.9.0, stage 2; `shadow` 1 only) | the cause it named: below |
 
 `int v90m_link_report(v90m_t *m, const v90m_link_counts *c)`: the host's
@@ -1282,6 +1284,66 @@ talking) ended at 12000 to 24000 with an echo.
 
 `v90m_mem_size()` unchanged: the state lives in the bytes of ints
 narrowed for it.
+
+### The V.92 rate-up
+
+Added in 0.9.0 (#31), `V90M_OPT_V92_RATE_UP` (0x0020 in
+`v90m_cfg.options`); off by default. The answering V.92 modem's PCM
+upstream (`v92/v92_p34d.c`, its rules in `modem/sup92d.c`).
+
+0.8.0's drops (T21.10, F5) take the upstream down a step of 4000 bit/s
+within half a second of the line getting worse: decisions off their
+points, fewer near them than the rate was designed for, or the decoder's
+frames wrong two seconds running. The drop's design takes the noise of
+the last half second of data mode, so a burst can cost more than a step.
+Nothing brought the rate back: in the sim a burst of 0.8 s, 5 dB over
+the line's noise, cost 4000 to 5333 bit/s for the rest of the call (RMS
+60: 32000 to 28000; RMS 80: 32000 to 26666; RMS 100: 29333 to 25333).
+
+With the option on, a drop of ours keeps the rate before it (the highest
+since the last time the rate was back there) and the drop's cause. Each
+second (1.024 s) of data mode measures the decisions' error of the last
+half second on the line's scale, against the noise the start-up's TRN1d
+measured; on a steady line the two agree within 0.4 dB, and a burst of
++5 dB reads 3 dB over within half a second. Room is that measure within
+1 dB (5/4) of the start-up's, taken as RMS 16 at least (`SUP92_ROOM_FLOOR`:
+on a clean line TRN1d measures nothing, and data mode the codec's own
+steps, RMS 5 or 6). Once there has been room at every check for
+10 s since our last move of the rate (a drop or a raise): a
+renegotiation of ours (`up_step`, `V90M_ACT_RATE_UP`, the rate before
+the drops as its ceiling), whose design, on the start-up's noise as the
+caller's own renegotiations have, decides how far up. A line that has
+really got worse reads over the start-up's noise and is never raised.
+
+Back-off, per drop cause: a drop within 30 s of a raise doubles that
+cause's wait, as does a raise whose design comes back 4000 or more short
+of the ceiling (tried again after the doubled wait) and one it turns
+down altogether (`up_refused`, and no more tries until the next drop of
+ours); at most 16 min. A raise that holds 30 s halves it again. One that
+comes back short by less is left there: a renegotiation's design on the
+same line comes out a step either side (RMS 80 gives 30666 or 32000), and
+a second renegotiation for 1333 bit/s cost more than it gave (7 % of the
+bits of 50 s at RMS 80; over the bearer's audiocodes profile one met a
+jitter spike and the data stalled 20 s). A retrain starts the engine
+afresh, its memory with it.
+
+In the sim (`test_answer_v92`, the rate-up after a burst): RMS 60 back
+to 32000 12.8 s after the burst, RMS 100 to 29333 13.1 s after, RMS 80
+to 30666 (5 % more bits over 50 s than without it); the noise up 5 dB for
+good: no raise. Bursts every 7 s: the room never holds for 10 s, and the
+counts are those without it. Bursts every 20 s: one raise, which the
+next burst takes down, then the doubled wait outlasts them. Each raise
+costs a renegotiation, about 2 s without data (a drop's took 2.0 s).
+Through the API over the packet bearer's clean line (`test_slips`, the
+V.92 rate-up): a burst of 0.8 s at RMS 100 takes 37333 to 26666, back to
+37333 12.5 s after it (one `up_step`); at RMS 150 to 24000, then 36000.
+Without the option both stay down and there is no record.
+
+The drops are recorded too (`v92_off`, `v92_mild`, `v92_frames`,
+`V90M_ACT_RATE_DOWN` or at the lowest rate `V90M_ACT_RETRAIN`, cause
+`rx_errors`); without the option there are none, as before. The raise's
+renegotiation is counted in `v90m_get_restarts` as ours, as V.90's
+up-steps are. `v90m_mem_size()` unchanged (narrowed ints).
 
 
 ## Control calls

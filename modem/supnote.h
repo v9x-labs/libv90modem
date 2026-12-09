@@ -68,6 +68,12 @@ enum {
     SUPR_V32_SLIP,          /* a sample dropped or repeated: the receiver moved back in step (repair) */
     /* (0.9.0, #30) the training watch (suptrn.h), V.34's and V.90's upstream, when it runs */
     SUPR_NOISY_TRAINING,    /* a start-up trained in noise, the noise gone, the rate short of the best: retrain */
+    /* (0.9.0, #31) the V.92 digital modem's drops of its PCM upstream (0.8.0's, v92_p34d.c),
+     * recorded with its rate-up on (sup92d.c); the raise is SUPR_UP_STEP, one its own design
+     * turned down SUPR_UP_REFUSED */
+    SUPR_V92_OFF,           /* the decisions off the points (no caller, or a collapse): a step down */
+    SUPR_V92_MILD,          /* fewer near their points than the rate was designed for: a step down */
+    SUPR_V92_FRAMES,        /* the decoder's frames flagged two seconds running: a step down */
     SUPR_COUNT
 };
 

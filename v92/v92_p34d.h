@@ -33,6 +33,7 @@
 #include <stdint.h>
 #include "../modem/seqhunt.h"
 #include "../modem/callev.h"
+#include "../modem/supnote.h"
 #include "../modem/ec.h"
 #include "../modem/ecdly.h"
 #include "../modem/tonedet.h"
@@ -62,8 +63,12 @@ typedef struct {
                                (what INFO0d bits 33:37 told the caller); 0 = -9 dBm0.
                                The echo the upstream has to live with follows from it */
     int kappa_q4;           /* constellation spacing, see v92_design.h; 0 = default */
-    int rx_linear;          /* the received samples did not pass a G.711 encoder (a codec
+    int16_t rx_linear;      /* the received samples did not pass a G.711 encoder (a codec
                                run in linear mode): no quantiser in the noise model */
+    int16_t rate_up;        /* (0.9.0, #31) V90M_OPT_V92_RATE_UP: the upstream rate raised
+                               again after a drop of ours, once data mode measures the
+                               line good for it (modem/sup92d.c). (With rx_linear, the
+                               int that was rx_linear: v92d_t keeps its size) */
     int dsn_pace;           /* the CPd design takes one of its steps every so many
                                samples; 0 or 1 = every sample. A step costs two to
                                four times what a sample of data mode costs (reading
@@ -177,8 +182,22 @@ typedef struct {
     int        after_seq;           /* bits since a sequence was completed, -1 = none yet */
     v92_ja_t   ja;
     v92_cpu_t  cpx;                 /* CPt, later CPu */
-    int        got_ja, got_cpt, got_e1u, got_suvu, got_cpu, got_ack, got_e2u;
-    int        ri_sent, cpd_sent; uint32_t t_cpd;
+    uint8_t    got_ja, got_cpt, got_e1u, got_suvu, got_cpu, got_ack, got_e2u;
+    uint8_t    ri_sent, cpd_sent;   /* (cpd_sent 0, 1 or 2) */
+    /* (0.9.0, #31) the rate-up after a drop of ours (cfg.rate_up; the rules
+     * are the supervisor's, modem/sup92d.c, its constants modem/sup92.h).
+     * In what were the ints of the flags above: v92d_t keeps its size */
+    uint8_t    up_cause;            /* the cause of our last drop (SUP92_C_*) */
+    uint8_t    up_fl;               /* SUP92_F_*: a raise in flight, one not yet judged */
+    uint8_t    up_dbl[3];           /* per drop cause: the raise's grace doubled this often */
+    uint16_t   up_from;             /* bit/s: the rate before our drops, to come back to; 0 none */
+    uint16_t   up_was;              /* bit/s: the rate a raise in flight left */
+    uint16_t   up_at, up_raise_at;  /* units of 8192 samples (1.024 s, 16 bits): since when data
+                                       mode has measured room (our last move of the rate, or the
+                                       last check without room), and the last raise's landing */
+    supnote_t  note;                /* the supervisor's decisions for this engine (with
+                                       cfg.rate_up only: none without it) */
+    uint32_t   t_cpd;
     uint32_t   t_clear;             /* sample our cleardown began */
     /* design */
     v92_dsn_t  dsn;

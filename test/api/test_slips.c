@@ -451,9 +451,69 @@ static void one_slip(int mi)
     cp_free(&p);
 }
 
+/* (0.9.0, #31) the V.92 answerer's rate-up through the API: a burst of
+ * noise heard by the answerer (RMS nz for burst_ms, 2 s into data), then
+ * the line as before for 40 s, with V90M_OPT_V92_RATE_UP and
+ * V90M_OPT_DECISION_EVENTS on (on) or neither. Its PCM upstream drops; with
+ * the option it comes back to the start's rate, and the records say so:
+ * one drop (v92_*, a rate down of cause rx_errors) and one up_step (a rate
+ * up, its rate the start's); without it, no record */
+static void v92_rate_up(int nz, int burst_ms, int on)
+{
+    static cpair_t p;
+    bearer_cfg bc;
+    v90m_decision d;
+    long k0, back_at = -1;
+    int r0, low = 0, drops = 0, drops_bad = 0, ups = 0, ups_bad = 0, other = 0, rate;
+    bearer_cfg_clear(&bc);
+    cp_options = on ? V90M_OPT_V92_RATE_UP | V90M_OPT_DECISION_EVENTS : 0;
+    if (cp_init(&p, V90M_MOD_V90 | V90M_MOD_V92 | V90M_MOD_V34, V90M_MOD_V90 | V90M_MOD_V92 | V90M_MOD_V34, V90M_CONN_V92, &bc)) {
+        cp_options = 0; CHECK(0); return;
+    }
+    cp_options = 0;
+    if (cp_to_data(&p, 8000L * 40)) { cp_free(&p); CHECK(0); return; }
+    while (p.k < p.t_data + 8000L * 2 && cp_step(&p)) ;
+    r0 = rate = p.a.s.rx_bps;
+    k0 = p.k;
+    while (p.k < k0 + 8000L * 40) {
+        p.line.c.noise_a = p.k - k0 < 8L * burst_ms ? nz : 0;
+        if (!cp_step(&p)) break;
+        if (p.a.s.moving) rate = p.a.s.rx_bps;
+        if (rate < r0 && !low) low = rate;
+        if (low && back_at < 0 && rate >= r0) back_at = p.k;
+        while (on && v90m_get_decision(p.a.m, &d, sizeof d) > 0) {
+            if (d.shadow) continue;
+            if (d.rule == V90M_RULE_V92_OFF || d.rule == V90M_RULE_V92_MILD || d.rule == V90M_RULE_V92_FRAMES) {
+                drops++;
+                if (d.action != V90M_ACT_RATE_DOWN || d.cause != V90M_CAUSE_RX_ERRORS) drops_bad++;
+            } else if (d.rule == V90M_RULE_UP_STEP) {
+                ups++;
+                if (d.action != V90M_ACT_RATE_UP || d.cause != V90M_CAUSE_RATE_UP) ups_bad++;
+            } else other++;
+        }
+    }
+    printf("  V.92 noise RMS %d for %d ms%s: %d bit/s up, dropped to %d, at the end %d", nz, burst_ms,
+           on ? ", the rate-up on" : "", r0, low, rate);
+    if (back_at >= 0) printf(", back %ld.%ld s after the burst", (back_at - k0) / 8000, (back_at - k0) / 800 % 10);
+    printf("; records: %d drop(s), %d up_step, %d other; call %s\n", drops, ups, other, p.a.s.end == V90M_END_NONE ? "up" : "ended");
+    CHECK_EQ_I(p.a.s.end, V90M_END_NONE);
+    CHECK(low > 0 && low < r0);                 /* (the burst took the upstream down) */
+    if (on) {
+        CHECK_EQ_I(rate, r0); CHECK(back_at >= 0);
+        CHECK(drops >= 1); CHECK_EQ_I(drops_bad, 0); CHECK(ups >= 1); CHECK_EQ_I(ups_bad, 0); CHECK_EQ_I(other, 0);
+    } else {
+        CHECK(rate < r0); CHECK(back_at < 0);
+    }
+    cp_free(&p);
+}
+
 int main(int argc, char **argv)
 {
     int mi, si, li;
+    if (argc == 2 && argv[1][0] == 'v') {  /* vRMS: the V.92 rate-up cases only, its burst at RMS */
+        v92_rate_up(atoi(argv[1] + 1), 800, 0); v92_rate_up(atoi(argv[1] + 1), 800, 1);
+        T_REPORT("slips");
+    }
     if (argc == 2 && argv[1][0] == 'r') {  /* r: the retrain-in-a-burst cases only */
         for (mi = 0; mi < 2; mi++) { retrain_in_burst(mi); retrain_in_burst_watched(mi, 0); retrain_in_burst_watched(mi, 1); }
         T_REPORT("slips");
@@ -474,6 +534,8 @@ int main(int argc, char **argv)
         slips(atoi(argv[1]), atoi(argv[2]), atoi(argv[3]));
         T_REPORT("slips");
     }
+    printf("slips: the V.92 answerer's rate-up through the API (#31)\n");
+    v92_rate_up(100, 800, 0); v92_rate_up(100, 800, 1);
     printf("slips: repeated late packets heard by the answerer, and its rate\n");
     for (mi = 0; mi < 2; mi++) {
         one_slip(mi);

@@ -5,6 +5,7 @@
 #include "v90_pcm.h"
 #include "fixmath.h"
 #include "v92_mod.h"
+#include "../modem/sup92.h"
 
 #define MS(ms) ((int32_t)(ms) * 8)
 
@@ -41,6 +42,7 @@
 #define T_PACE_MS      2500     /* more for each sample the design waits between steps */
 
 #define RENEG_DROP     2        /* reneg_ours: ours, to drop the upstream rate */
+#define RENEG_UP       3        /* ... ours, to raise it again (0.9.0, #31: modem/sup92d.c) */
 
 #define UP_UNITY       16384    /* up_scale of a caller at the level designed for */
 
@@ -845,6 +847,13 @@ static void design_start(v92d_t *p)
         if (!c.max_rate || lim < c.max_rate) c.max_rate = lim;
         if (nd > c.noise) c.noise = nd;
     }
+    /* (0.9.0, #31) our raise after a drop (modem/sup92d.c), asked for once
+     * data mode measures the line within 1 dB of the start-up's noise: the
+     * rate before the drops its ceiling, the start-up's noise as for the
+     * caller's renegotiations (data mode's measure carries the residual
+     * interference the design adds again by itself: on it, RMS 80's 32000
+     * came back as 30666) */
+    if (p->reneg_ours == RENEG_UP && (!c.max_rate || p->up_from < c.max_rate)) c.max_rate = p->up_from;
     c.kappa_q4 = p->cfg.kappa_q4;
     v92_dsn_start(&p->dsn, &c);
     p->dsn_state = 1;
@@ -921,13 +930,19 @@ static void reneg_begin(v92d_t *p, int ours)
 }
 
 /* the upstream does not hold its rate: one step down, or a retrain from
- * the lowest */
-static void rate_drop(v92d_t *p)
+ * the lowest. c: the watch that asked (SUP92_C_*: the rate-up's memory
+ * and its record, cfg.rate_up) */
+static void rate_drop(v92d_t *p, int c)
 {
+    if (p->cfg.rate_up) sup92d_drop(p, c, p->up_rate - 4000 < 24000);
     p->rate_drops++;
     if (p->up_rate - 4000 < 24000) { retrain(p, WHY_RX_ERRORS); p->up_floor = 1; }
     else reneg_begin(p, RENEG_DROP);
 }
+
+/* (0.9.0, #31) for the supervisor's rate-up (modem/sup92.h) */
+uint32_t v92d__dn_noise(const v92d_t *p) { return dn_noise(p); }
+void v92d__raise(v92d_t *p) { reneg_begin(p, RENEG_UP); }
 
 /* the caller's Ru has just turned into Ru-bar: TRN2u is 24 symbols away */
 static void reneg_resume(v92d_t *p)
@@ -1183,6 +1198,7 @@ static void tick_ph4(v92d_t *p, v90tx_sig_t sig)
             if (p->in_reneg) { p->renegs++; p->in_reneg = 0; }
             v92_p6_init(&p->p6); p->cd_idle = 0;
             enter(p, V92D_DATA);
+            if (p->cfg.rate_up) sup92d_data_again(p);  /* (0.9.0, #31: a raise of ours, judged) */
         } else if ((int64_t)p->t > MS(p->in_reneg ? T_RENEG_MS + pace_ms(p) : T_PHASE4_MS) + 6 * p->cfg.rtd) {
             if (p->in_reneg) retrain(p, 1); else fail(p, V92D_ERR_B1);
         }
@@ -1209,17 +1225,19 @@ static void tick_data(v92d_t *p, int16_t rxs, int16_t x, v90tx_sig_t sig)
          * while the line is quiet: a dead line leaves the canceller's own
          * estimate of our echo, off the points too, and the carrier watch
          * ends that call as it is */
-        if (on_bad(p) >= ON_BAD && !p->cd_quiet) { rate_drop(p); break; }
+        if (on_bad(p) >= ON_BAD && !p->cd_quiet) { rate_drop(p, SUP92_C_OFF); break; }
         /* fewer near their points than the rate was designed for, but not
          * so few: a drop of one step comes first (T21.10, 0.8.0). Not at
          * the lowest rate, where a drop is a retrain */
-        if (p->on_mild_n >= ON_MILD && !p->cd_quiet && p->up_rate - 4000 >= 24000) { rate_drop(p); break; }
+        if (p->on_mild_n >= ON_MILD && !p->cd_quiet && p->up_rate - 4000 >= 24000) { rate_drop(p, SUP92_C_MILD); break; }
         /* is the line still good enough for the rate? */
         if ((p->t & 8191) == 0) {
             uint32_t nb = p->dec.bad_frames - p->bad_seen;
             p->bad_seen = p->dec.bad_frames;
             p->q_bad = nb >= 4 ? p->q_bad + 1 : 0;
-            if (p->q_bad >= 2) rate_drop(p);
+            if (p->q_bad >= 2) rate_drop(p, SUP92_C_FRAMES);
+            /* (0.9.0, #31) room again for the rate of before our drops? */
+            else if (p->cfg.rate_up) sup92d_second(p);
         }
         break;
 
