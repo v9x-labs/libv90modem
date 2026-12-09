@@ -406,6 +406,60 @@ report nothing changes, sample for sample.
   is the answering engine's and does not move (106568 on x86-64, 106256
   on armv5 and armv7).
 
+### Added, calling: V.90's and V.92's downstream slip watch (#61)
+
+`V90M_OPT_V90_SLIP_REPAIR` (new, 0x0200 in `v90m_cfg.options`; off by
+default; calling, V.90 and V.92): the PCM downstream's receiver repairs a
+bearer slip in place. The downstream's symbol is the network's sample, so
+a sample dropped or repeated by a jitter buffer between drifting clocks
+moved every later symbol into another data frame interval; the equaliser,
+slicing on the wrong interval's constellation, ran away within some
+20 ms. No V.90 call started at +-60 or +-100 ppm, and at +20 ppm the call
+was lost. With it, a run of decisions far off their points that another
+numbering puts back on them is read as a slip: the symbols numbered again
+and the run decided again, undone if the decisions after it disagree,
+with a decision record `v90a_slip` (`V90M_ACT_REPAIR`, cause
+`rx_frames`); a slip in Jd is put right at Jd' from the DIL's frame
+boundary. docs/api.md, "The slip watch"; docs/limits.md.
+
+- Bearer A/B (`tools/ab-run.sh -m V.90`, all 14 profiles, 10 seeds,
+  origin/main f06c27e against `build/bearer-trial -o 512`): 29 to 77 of
+  140 pass, none the other way (McNemar p = 7.1e-15). Per mille right:
+  `drift+60` 0 to 992, `drift-60` 0 to 572, `drift+20` 254 to 865, `dup`
+  500 to 941, `ht802v2-sntp` and `ht802v2-step` 873 to 982, `ht802v2`
+  873 to 956, `late` 477 to 553; clean, `loss`, `ht802v2-wrap` and
+  `audiocodes` the same bits trial for trial; `drift+100` and
+  `drift-100` still no data mode, the upstream's V.34 receiver failing at
+  its own slips. Two `ht802v2` seeds go 873 to 858 and 843, the watch
+  not the cause: its one act is the clock step's repair (kept), and the
+  packet lost 10 s later collapses the unretrained call through the fill
+  watch, as the base's does for a lone lost packet at other moments
+  (`ht802v2-wrap -f 22`, `-f 25`, `-f 26`: 878 on five seed and time
+  pairs, the option on alike).
+- API: rule `v90a_slip` (appended); `build/bearer-trial -o 512` turns it
+  on.
+- `test_v90_slip` (new): each drift on the downstream alone (every slip
+  repaired, 996 to 999 per mille, no retrain; off, no data at 60 and 100
+  ppm), `drift+60` both ways, and clean, loss and `ht802v2-wrap` calls,
+  and V.34, the same bits with it as without. `test_sup_shadow`: the new
+  rule's name.
+- 900 s (`make bearer-soak`, the option on at both ends in a scratch
+  build): V.90 the same or longer on every profile (`ht802v2-sntp` 97.1
+  to 99.9 %, `audiocodes` lost after 310 s instead of 225, `dup` 90 s
+  instead of 50, `late` 65 instead of 51).
+- Off, nothing changes: the replay proof against main identical, as are
+  bench-hashes, `make bearer-soak`, the 140 option-off bearer trials and
+  every golden but test_sup_shadow's count of checks.
+- Cost (ARMv5, cost-check's counts side by side with f06c27e's, data
+  mode; the watch out of line behind one test at the equaliser's tail):
+  off, v90a +0.027 % (36893123 to 36903180) and +0.026 % at 100 ppm,
+  v90c +0.015 % and +0.014 %, v92c +0.043 % and +0.040 %, v92a the
+  same; on, v90a +1.95 % and +1.73 %, v90c +1.90 % and +1.75 %, v92c
+  +1.53 % and +1.43 %. test/golden/costs.txt is not re-recorded: the
+  base's own counts stand up to +0.94 % over it (v90a).
+- Memory: the caller's state 10 KB more (`orig_t` 83432 to 93728 bytes
+  at f06c27e, x86-64); `v90m_mem_size()` unchanged.
+
 ### Added, answering: V.92's rate-up (#31)
 
 `V90M_OPT_V92_RATE_UP` (new, 0x0020 in `v90m_cfg.options`; off by

@@ -543,12 +543,22 @@ each way with no error, no lock lost, no retrain.
   from the start no start-up; V.90 no start-up either way.
 - **V.90 / V.92 on a drifting bearer** (sim/impair `drift+100`, `drift-100`,
   `drift+60`, `drift-60`, `drift+20`: a drop/repeat buffer, both
-  directions, from the start of the call): at +-60 ppm and +-100 ppm no
-  start-up at all, in 10 seeds of 10 (`tools/ab-run.sh -m V.90`, 0.9.0's
-  stage 3 and stage 4 alike, #27); at +20 ppm, near the one live path
-  measured, data mode comes, then two retrains and the call is lost in
-  every seed (25.4 % of 60 s of data right). Why is not yet looked into;
-  the supervisor's rules (#27) did not change it.
+  directions, from the start of the call; 10 seeds, `tools/ab-run.sh -m
+  V.90`): without `V90M_OPT_V90_SLIP_REPAIR`, at +-60 ppm and +-100 ppm
+  no start-up at all, and at +20 ppm, near the one live path measured,
+  data mode comes, then two retrains and the call is lost (25.4 % of 60 s
+  of data right). The cause (#61): the PCM downstream's symbol is the
+  network's sample, so each slip moves every later symbol into another
+  data frame interval, and the caller's equaliser, slicing on the wrong
+  interval's constellation, runs away in some 20 ms. With the option the
+  caller renumbers its symbols at each slip (docs/api.md, "The slip
+  watch"): with the downstream alone slipping, every drift holds 60 s of
+  data at 996 to 999 per mille, no retrain. Both ways, `drift+60` gives
+  992 per mille, `drift+20` 86.5 % (20 renegotiations), `drift-60` 57.2 %
+  and +-100 ppm still no data mode: what is left is the upstream, whose
+  V.34 receiver (the answerer's) renegotiates or retrains at the slips it
+  sees itself and, at 100 ppm, stalls Phase 4. That receiver has no slip
+  watch yet.
 - **An AudioCodes-style gateway** (lateness spikes re-timed over 35 ms, the
   echo moving with them): V.32bis and V.22bis hold (V.22bis retrains); V.34
   58.7 % right over 900 s; V.90 lost after 208 s.
@@ -559,7 +569,8 @@ voice activity detection, no adaptive playout. Since 0.8.0 the V.90
 calling receiver holds through comfort noise as through silence (E2); what
 is left is the sample slip (line E9 and E10, not done; E11, the V.90 /
 V.92 calling downstream, realigns in place on the host's report since
-0.9.0) and the shift realigned in place elsewhere.
+0.9.0, and with `V90M_OPT_V90_SLIP_REPAIR` on no report at all, #61) and
+the shift realigned in place elsewhere.
 
 ## Data across a rate renegotiation or cleardown (no error control)
 

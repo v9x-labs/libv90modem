@@ -110,6 +110,8 @@ typedef struct {
     int sr_mask;                    /* the V.34 upstream's symbol rates INFO1a may choose
                                        (P2N_SR_*): 0 = 3000, 3200 and 3429 (0.9.0); 3000 and 3200
                                        alone are the calls of before 0.9.0 */
+    int slip_watch;                 /* 1: the downstream receiver's slip watch (v90arx_slip_watch;
+                                       0.9.0, #61: V90M_OPT_V90_SLIP_REPAIR) */
     v90a_getbit_fn getbit;          /* data to send */
     v90a_putbit_fn putbit;          /* data received */
     void *user;
@@ -117,6 +119,8 @@ typedef struct {
 
 #define V90A_Z_CP   (12 * 16)       /* d >= 12 sigma: 2 Q(6) = 2e-9 for Gaussian noise */
 #define V90A_Z_CPT  (20 * 16)       /* Phase 4's constellations: more margin still */
+#define V90A_SWR    V90ARX_SLIP_HIST        /* (v90a_t swr_*: as far back as a repair goes) */
+#define V90A_SWR_ON 0x8000u
 
 typedef enum {
     V90A_P2,                        /* Phase 2 */
@@ -288,6 +292,11 @@ typedef struct {
     uint8_t    slip_due;            /* 1 while it waits */
     uint8_t    ec_moved;            /* a slip moved the canceller's delay (ec_want holds where to) */
     int32_t    ec_want;             /* the delay as slips moved it, unclamped (v90a.c, ec_clamp) */
+    /* (0.9.0, #61) the slip watch's (cfg.slip_watch): each decision's DIL count by its
+     * number (m & (V90A_SWR - 1)): y and V90A_SWR_ON | slot << 8 | sign << 7 | Ucode, or 0
+     * when it counted none; a repair takes out what its decisions counted */
+    int32_t    swr_y[V90A_SWR];
+    uint16_t   swr_k[V90A_SWR];
     supnote_t  note;                /* the decision taken last (the supervisor's records; kept
                                        through a retrain's v90a_init) */
 } v90a_t;

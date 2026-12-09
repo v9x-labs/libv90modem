@@ -567,6 +567,27 @@ typedef enum {
  * (V90M_RULE_V92_*). Changes nothing on a call without a drop of ours.
  * Off by default (docs/api.md "The V.92 rate-up") */
 #define V90M_OPT_V92_RATE_UP    0x0020u
+/* (0.9.0, #61) An option, in v90m_cfg.options only (in .modulations 0x0200
+ * is V90M_MOD_K56): V.90's and V.92's downstream slip watch, calling (not
+ * x2's or K56flex's; answering: ignored). A packet bearer whose clock runs
+ * apart from ours drops or repeats a sample now and then (a jitter
+ * buffer's slip: every 1.25 s at 100 ppm, 6.25 s at 20 ppm). The PCM
+ * downstream's symbol is the network's sample: every symbol after the
+ * slip goes into the next or the last data frame interval, is sliced on
+ * the wrong interval's constellation, and the equaliser runs away within
+ * some 20 ms; a slip in data mode retrains (and often fails), one in
+ * Phase 3 or 4 fails the start-up. With it, once its receiver is decision
+ * directed (Phase 3's training on), the caller reads a run of decisions
+ * far off their points that another interval's numbering puts back on
+ * them as a slip: it numbers the symbols again, decides the run again
+ * under the new numbers, and goes on (undone when the decisions after it
+ * say otherwise); a slip in Jd, where every interval looks alike, is put
+ * right at Jd' by the DIL's frame boundary. Each is a decision with rule
+ * V90M_RULE_V90A_SLIP, action V90M_ACT_REPAIR, cause V90M_CAUSE_RX_FRAMES.
+ * It mends the downstream only: the upstream's slips are the answerer's
+ * receiver's to bear (docs/limits.md). 10 KB more of the call's memory,
+ * within v90m_mem_size(). Off by default (docs/api.md "The slip watch") */
+#define V90M_OPT_V90_SLIP_REPAIR 0x0200u
 
 /* the modulation of a connection (v90m_state.modulation) */
 typedef enum {
@@ -1049,7 +1070,9 @@ typedef enum {
                                frames back), x2 retrains, K56flex ends. From
                                0.9.0 (#58; decision records only) also V.32bis's
                                slip watch's repair (V90M_RULE_V32_SLIP: a sample
-                               dropped or repeated on the way). (Its name
+                               dropped or repeated on the way), and V.90's and
+                               V.92's downstream's (#61, V90M_RULE_V90A_SLIP).
+                               (Its name
                                "rx_frames" has nothing to do with V.42's frame
                                counter v90m_ec_status.rx_frames.) */
     V90M_CAUSE_B1,          /* (appended, 0.9.0; decision records only) a renegotiation's
@@ -1503,7 +1526,10 @@ typedef enum {
      * gave no more) */
     V90M_RULE_V92_OFF,          /* decisions off their points: a step down (at the lowest, a retrain) */
     V90M_RULE_V92_MILD,         /* fewer near their points than the rate was designed for: a step down */
-    V90M_RULE_V92_FRAMES        /* the decoder's frames wrong two seconds running: a step down */
+    V90M_RULE_V92_FRAMES,       /* the decoder's frames wrong two seconds running: a step down */
+    /* (appended, 0.9.0, #61) V.90's and V.92's downstream slip watch (V90M_OPT_V90_SLIP_REPAIR) */
+    V90M_RULE_V90A_SLIP         /* a sample dropped or repeated on the way: the downstream's
+                                   symbols numbered again (repair) */
 } v90m_rule;
 
 /* what the decision did (v90m_decision.action), cheapest first */

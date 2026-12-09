@@ -37,6 +37,7 @@ void v90a__start_p3_v92(v90a_t *a)
     rc.alaw = a->alaw; rc.uinfo = a->cfg.uinfo;
     rc.known_lv = v90a__dil_known; rc.known_ctx = a;
     v90arx_init(&a->rx, &rc);
+    if (a->cfg.slip_watch) v90arx_slip_watch(&a->rx, 1);
     v90arx_deaf(&a->rx, 1);             /* until Ja: our own Ru has Sd's period */
     v90arx_clock(&a->rx, a->p2.clk_ppm_q8);     /* the symbol clock from the start (6.2/V.92) */
     a->rx_on = 1;
@@ -87,6 +88,7 @@ void v90a__jd92_bit(v90a_t *a, const v90arx_dec_t *d)
         if (bit) { a->jdp_zeros = 0; a->dil_m0 = -1; v90arx_hold(&a->rx, 0); }
         else if (++a->jdp_zeros == 12) {
             int s;
+            v90a__jdp_check(a);
             a->t_jdp = a->now;
             for (s = 0; s < 6; s++) a->sig_jd[s] = (uint32_t)v90arx_mse_slot(&a->rx, s);
             v90dil_acc_init(&a->acc);
