@@ -968,7 +968,7 @@ their own) shows the gap.
 | `rx_bps`, `tx_bps` | the rates in force as it was taken |
 | `rx_bps_to` | the receive rate (or ceiling) asked for; 0 the same, or none; `hst_cap`: our transmit ceiling |
 | `snr_db10`, `avg_db10` | our receiver's signal to error now, and its mean (what the rate drop reads), 0.1 dB |
-| `margin_db10` | the mean over where the rate in force is given up: below 0 the rate is failing |
+| `margin_db10` | the mean over where the rate in force is given up: below 0 the rate is failing. The V.92 answerer's PCM upstream (0.9.0, #71): the noise the rate was designed for over the noise data mode measures (the last half second), each taken as RMS 16 at least: below 0 the line is worse than designed for, and its watches drop some 5 dB under |
 | `fit_bps` | the rate the mean supports, with 3 dB in hand |
 | `step_db10` | the mean a second before less now (6 dB or more: `V90M_EVID_STEP`) |
 | `best_db10` | the call's best mean, from 20 s into each data mode |
@@ -981,11 +981,12 @@ their own) shows the gap.
 
 A figure the modulation in force does not measure reads `V90M_NA`
 (-32768): the V.90 / V.92 caller has its watch's margin and the SNR only,
+the V.92 answerer's PCM upstream its margin as above,
 V.32bis no fit or level, V.FC (0.9.0, #52) the SNR, mean and margin and
 the evidence `DEAD`, `LOST` and `HOLE` (no fit: 14400 is its one rate;
 `vfc/README.md`, "The link supervisor"), the others (V.22bis, HST) none.
 Records come from V.34 (either role), the answering V.90 / V.92 modem's
-V.34 upstream, the V.90 / V.92 caller's downstream, V.32bis, x2's server,
+V.34 upstream, the V.92 answerer's PCM upstream, the V.90 / V.92 caller's downstream, V.32bis, x2's server,
 V.22bis (calling), HST and V.FC (either role). A decision taken before the connection's modulation is known (a
 first start-up's) is not recorded.
 
@@ -1011,7 +1012,7 @@ The rules (`V90M_RULE_*`, appended to only; `v90m_rule_name`):
 | `echo_tx_slip`, `echo_reneg` | ... | the move was on the path to the far end (its frames out of step with ours), or the data not good again after the move: the same rates |
 | `v32_slip` | V.32bis's and V.32terbo's slip watch (`V90M_OPT_V32_SLIP_REPAIR`) | a sample dropped or repeated on the way: the receiver moved back in step (repair; cause `rx_frames`) |
 | `noisy_training` | the training watch (`V90M_OPT_RETRAIN_CLEAN`), V.34 and the V.90 / V.92 answerer's V.34 upstream | a start-up that trained in noise, the noise gone and the rate still short of the call's best: a retrain (cause `rate_up`) |
-| `v92_off`, `v92_mild`, `v92_frames` | the V.92 answerer's PCM upstream, with its rate-up (`V90M_OPT_V92_RATE_UP`) | its drops: decisions off their points, fewer near them than the rate was designed for, the decoder's frames wrong two seconds running; a step down (`v92_off` at the lowest rate: a retrain; cause `rx_errors`). Its raise after them is `up_step` (a higher rate, its ceiling the rate before the drops), and `up_refused` when the raise's design gave no more |
+| `v92_off`, `v92_mild`, `v92_frames` | the V.92 answerer's PCM upstream (0.8.0's watches; the supervisor's rules in `modem/sup92d.c` from #71, recorded with or without the rate-up) | its drops: decisions off their points (5 of the last 16 windows of 64 ms), fewer near them than the rate was designed for (8 of 16 under 13/16; not at the lowest rate), the decoder's frames wrong 4 times a second two seconds running; a step of 4000 down (at the lowest rate, 24000, a retrain, after which the caller keeps V.34 upstream; cause `rx_errors`). Its signal gone is `lost` (the end). With `V90M_OPT_V92_RATE_UP` its raise after them is `up_step` (a higher rate, its ceiling the rate before the drops), and `up_refused` when the raise's design gave no more |
 | `v90a_slip` | V.90's and V.92's downstream slip watch (`V90M_OPT_V90_SLIP_REPAIR`), calling | a sample dropped or repeated on the way: the downstream's symbols numbered again (repair; cause `rx_frames`) |
 | `hst_cap` | HST's forward ceiling (`V90M_OPT_HST_ADAPT`) | holding forward: lifted to 14400 (rate_up, cause `rate_up`) or put back at 9600 (rate_down, cause `tx_again`); nothing changes until the far end asks a rate |
 | `hst_quieter` | HST's level (`V90M_OPT_HST_ADAPT`) | holding forward: our level a step (3 dB) quieter (repair, cause `tx_again`), carried by our short training at the rate in force |
@@ -1051,8 +1052,9 @@ measurements do: not HST, and not where the modulation has no action it
 could pick (K56flex, V.22bis). Nor, from stage 3 (#26), V.34, from stage
 4 (#27), V.90 and V.92 (the answerer's V.34 upstream, the caller's PCM
 downstream), from stage 5 (#28), V.32bis and V.32terbo, and from stage 6
-(#51), HST: their rules are the supervisor's own there (`modem/sup34.c`,
-`modem/sup90d.c`, `modem/sup90a.c`, `modem/sup32.c`, `modem/suphst.c`),
+(#51), HST, and from #71, the V.92 answerer's PCM upstream: their rules
+are the supervisor's own there (`modem/sup34.c`, `modem/sup90d.c`,
+`modem/sup90a.c`, `modem/sup32.c`, `modem/suphst.c`, `modem/sup92d.c`),
 their records `shadow` 0, and nothing is shadowed.
 V.FC (stage 7, #52), either role, is shadowed, with one action, giving up:
 14400 is its one rate, below which V.FC falls back by hanging up, and no
@@ -1485,11 +1487,11 @@ costs a renegotiation, about 2 s without data (a drop's took 2.0 s).
 Through the API over the packet bearer's clean line (`test_slips`, the
 V.92 rate-up): a burst of 0.8 s at RMS 100 takes 37333 to 26666, back to
 37333 12.5 s after it (one `up_step`); at RMS 150 to 24000, then 36000.
-Without the option both stay down and there is no record.
+Without the option both stay down, with the drop's record alone (#71).
 
 The drops are recorded too (`v92_off`, `v92_mild`, `v92_frames`,
 `V90M_ACT_RATE_DOWN` or at the lowest rate `V90M_ACT_RETRAIN`, cause
-`rx_errors`); without the option there are none, as before. The raise's
+`rx_errors`), with or without the option since #71 (before it, only with). The raise's
 renegotiation is counted in `v90m_get_restarts` as ours, as V.90's
 up-steps are. `v90m_mem_size()` unchanged (narrowed ints).
 

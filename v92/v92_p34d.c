@@ -47,10 +47,9 @@
 #define UP_UNITY       16384    /* up_scale of a caller at the level designed for */
 
 #define ON_WIN         512      /* the decisions' watch: symbols a window (64 ms), a power of 2 */
-#define ON_HIST        16       /* windows it remembers (1 s) */
-#define ON_BAD         5        /* ... off the points, of those, for "no caller" */
-#define ON_MILD        8        /* ... under 13/16 near the points, of those, for a one step drop
-                                   (T21.10, 0.8.0) */
+#define ON_HIST        16       /* windows it remembers (1 s); how many of them off the points
+                                   or under 13/16 near them ask for a drop is the
+                                   supervisor's rule (modem/sup92.h SUP92_ON_BAD, _MILD) */
 #define DN_FOLD        3        /* the data mode noise: a window's mean an eighth into the mean (0.5 s) */
 #define DN_E_MAX       2047u    /* a decision's error counts up to this: ON_WIN of its square fit 32 bits */
 /* v92d_t.on_win: the count in bits 0:9, the windows in 10:25, a window begun in 26, the
@@ -733,7 +732,8 @@ static int32_t base_step(const v92d_t *p, int32_t e, int32_t tent, v92_row_t r, 
  * designed for (T21.10, 0.8.0): 14 or 15 of 16 on the simulator's lines at
  * the rates they train to, 11 to 13 once their noise has risen 5 dB (a bit
  * in 700 to 11000 wrong), 7 to 13 at 10 dB (2 to 41 % wrong); its count
- * of the last ON_HIST is on_mild_n (tick_data: ON_MILD). */
+ * of the last ON_HIST is on_mild_n (the supervisor's SUP92_ON_MILD,
+ * modem/sup92.h). */
 static void on_watch(v92d_t *p, int32_t e, int32_t tent, v92_row_t r, int eta)
 {
     int lc = r.lc;
@@ -929,18 +929,11 @@ static void reneg_begin(v92d_t *p, int ours)
     enter(p, V92D_RENEG);
 }
 
-/* the upstream does not hold its rate: one step down, or a retrain from
- * the lowest. c: the watch that asked (SUP92_C_*: the rate-up's memory
- * and its record, cfg.rate_up) */
-static void rate_drop(v92d_t *p, int c)
-{
-    if (p->cfg.rate_up) sup92d_drop(p, c, p->up_rate - 4000 < 24000);
-    p->rate_drops++;
-    if (p->up_rate - 4000 < 24000) { retrain(p, WHY_RX_ERRORS); p->up_floor = 1; }
-    else reneg_begin(p, RENEG_DROP);
-}
-
-/* (0.9.0, #31) for the supervisor's rate-up (modem/sup92.h) */
+/* what the supervisor's rules (modem/sup92d.c) have the engine do, and
+ * the measure they take */
+void v92d__rate_down(v92d_t *p) { reneg_begin(p, RENEG_DROP); }
+void v92d__retrain(v92d_t *p, int ours) { retrain(p, ours); }
+void v92d__fail(v92d_t *p, int err) { fail(p, err); }
 uint32_t v92d__dn_noise(const v92d_t *p) { return dn_noise(p); }
 void v92d__raise(v92d_t *p) { reneg_begin(p, RENEG_UP); }
 
@@ -1219,33 +1212,18 @@ static void tick_data(v92d_t *p, int16_t rxs, int16_t x, v90tx_sig_t sig)
         r = v92_p6_tick(&p->p6, x, RU_FLOOR);
         if (line_idle(p, rxs)) r = 0;           /* our own echo on a dead line */
         if (r & V92_P6_ON) { ru_heard(p); reneg_begin(p, 0); break; }
-        if (carrier_lost(p, rxs, x)) { fail(p, V92D_ERR_CARRIER); break; }
-        /* decisions off the points (on_watch): a lower rate, whose
-         * renegotiation also asks whether the caller is still there. Not
-         * while the line is quiet: a dead line leaves the canceller's own
-         * estimate of our echo, off the points too, and the carrier watch
-         * ends that call as it is */
-        if (on_bad(p) >= ON_BAD && !p->cd_quiet) { rate_drop(p, SUP92_C_OFF); break; }
-        /* fewer near their points than the rate was designed for, but not
-         * so few: a drop of one step comes first (T21.10, 0.8.0). Not at
-         * the lowest rate, where a drop is a retrain */
-        if (p->on_mild_n >= ON_MILD && !p->cd_quiet && p->up_rate - 4000 >= 24000) { rate_drop(p, SUP92_C_MILD); break; }
-        /* is the line still good enough for the rate? */
-        if ((p->t & 8191) == 0) {
-            uint32_t nb = p->dec.bad_frames - p->bad_seen;
-            p->bad_seen = p->dec.bad_frames;
-            p->q_bad = nb >= 4 ? p->q_bad + 1 : 0;
-            if (p->q_bad >= 2) rate_drop(p, SUP92_C_FRAMES);
-            /* (0.9.0, #31) room again for the rate of before our drops? */
-            else if (p->cfg.rate_up) sup92d_second(p);
-        }
+        if (carrier_lost(p, rxs, x)) { sup92d_lost(p); break; }
+        /* the watches of the decisions (on_watch) and of the decoder's
+         * frames, and the rate-up: the supervisor's rules (modem/sup92d.c) */
+        if (sup92d_data(p, on_bad(p))) break;
+        if ((p->t & 8191) == 0) sup92d_second(p);
         break;
 
     case V92D_RENEG:
         /* until Ru-bar the caller sends data or Ru: a signal that dies away
          * can look like the start of Ru to the detector (in our cleardown
          * T_CLEAR_MS ends it in time, the caller there or not) */
-        if (!p->revs && !p->clearing && carrier_lost(p, rxs, x)) { fail(p, V92D_ERR_CARRIER); break; }
+        if (!p->revs && !p->clearing && carrier_lost(p, rxs, x)) { sup92d_lost(p); break; }
         r = v92_p6_tick(&p->p6, x, RU_FLOOR);
         if (line_idle(p, rxs)) r = 0;           /* our own Rd, Rd-bar on a dead line */
         if (r && p->rx_ready) ru_heard(p);     /* Ru: no more data (what came before it, whole) */

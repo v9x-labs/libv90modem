@@ -595,10 +595,11 @@ int main(void)
     {
         burst_t o;
         /* without it, as in 0.8.0: a burst of 0.8 s, 5 dB, and the step
-         * dropped is lost for the rest of the call; nothing noted */
+         * dropped is lost for the rest of the call; the drop noted (#71: the
+         * supervisor's rule, with or without the rate-up) */
         noise_burst(60, 5, 800, 0, 30, 0, &o);
         CHECK_EQ_I(o.drops, 1); CHECK_EQ_I(o.renegs, 1); CHECK(o.up1 < o.up0); CHECK(o.back_s < 0);
-        CHECK_EQ_I(o.nseq, 0);
+        CHECK_EQ_I(o.nseq, 1); CHECK_EQ_I(o.nrule, SUPR_V92_MILD);
         /* with it: back to the rate before within 20 s, with one
          * renegotiation of ours more; the drop and the raise noted; the data
          * since right */

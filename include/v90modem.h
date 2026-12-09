@@ -564,8 +564,8 @@ typedef enum {
  * Per drop cause, the wait doubles (to 16 min) after a raise a drop
  * follows within 30 s, or one that comes back a step (4000) or more
  * short (tried again) or is turned down, and halves after one that holds
- * 30 s. The drops are recorded too
- * (V90M_RULE_V92_*). Changes nothing on a call without a drop of ours.
+ * 30 s. The drops are decisions (V90M_RULE_V92_*) with or without it.
+ * Changes nothing on a call without a drop of ours.
  * Off by default (docs/api.md "The V.92 rate-up") */
 #define V90M_OPT_V92_RATE_UP    0x0020u
 /* (0.9.0, #61) An option, in v90m_cfg.options only (in .modulations 0x0200
@@ -1571,10 +1571,10 @@ typedef enum {
     /* (appended, 0.9.0, #30) the training watch (V90M_OPT_RETRAIN_CLEAN) */
     V90M_RULE_NOISY_TRAINING,   /* a start-up trained in noise, the noise since gone and the
                                    rate still under the call's best: retrain */
-    /* (appended, 0.9.0, #31) the V.92 answerer's PCM upstream drops, as
-     * records with its rate-up (V90M_OPT_V92_RATE_UP), which raises the
-     * rate again with V90M_RULE_UP_STEP (V90M_RULE_UP_REFUSED: its design
-     * gave no more) */
+    /* (appended, 0.9.0, #31) the V.92 answerer's PCM upstream drops, with or
+     * without its rate-up since #71 (V90M_OPT_V92_RATE_UP raises the rate
+     * again with V90M_RULE_UP_STEP; V90M_RULE_UP_REFUSED: its design gave no
+     * more). Its signal gone is V90M_RULE_LOST */
     V90M_RULE_V92_OFF,          /* decisions off their points: a step down (at the lowest, a retrain) */
     V90M_RULE_V92_MILD,         /* fewer near their points than the rate was designed for: a step down */
     V90M_RULE_V92_FRAMES,       /* the decoder's frames wrong two seconds running: a step down */
@@ -1638,7 +1638,10 @@ typedef struct {
      * V90M_NA where the modulation in force does not measure it */
     int         snr_db10;       /* our receiver's signal to error now */
     int         avg_db10;       /* ... its mean (the one rate_down reads) */
-    int         margin_db10;    /* the mean over where the rate in force is given up; < 0 failing */
+    int         margin_db10;    /* the mean over where the rate in force is given up; < 0 failing.
+                                   (0.9.0, #71) The V.92 answerer's PCM upstream: the noise its
+                                   rate was designed for over the noise data mode measures; < 0
+                                   worse than designed for (its watches drop some 5 dB under) */
     int         fit_bps;        /* the rate the mean supports, 3 dB in hand; V90M_NA none */
     int         step_db10;      /* the mean a second before less now */
     int         best_db10;      /* the call's best mean, from 20 s into each data mode */

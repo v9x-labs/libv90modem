@@ -411,6 +411,34 @@ report nothing changes, sample for sample.
   is the answering engine's and does not move (106568 on x86-64, 106256
   on armv5 and armv7).
 
+### Changed, answering: V.92's PCM upstream under the supervisor (#71)
+
+The answering V.92 modem's rules for its PCM upstream move out of its
+engine (`v92/v92_p34d.c`) into the supervisor (`modem/sup92d.c`, where
+#31's rate-up already was), unchanged: what they decide, and when, is as
+before.
+- 0.8.0's three watches (T21.10, F5): the decisions off their points, too
+  few near them for the rate, the decoder's frames wrong two seconds
+  running. Each takes the upstream a step of 4000 bit/s down, or from
+  24000 retrains (the caller then keeps V.34 upstream). The signal gone
+  ends the call. The engine measures and carries them out; its own
+  renegotiation that no Ru answered is still the engine's, as V.90's is.
+- Each is a decision record now with or without `V90M_OPT_V92_RATE_UP`
+  (shadow 0): `v92_off`, `v92_mild`, `v92_frames`, and `lost` for the
+  signal gone, which was not recorded before.
+- The measurements carry a margin for it: the noise the rate in force was
+  designed for over what data mode measures (the last half second), so
+  below 0 the line is worse than designed for; its watches drop some 5 dB
+  under. `evid` `COLLAPSE` when the decisions are off their points enough
+  for a drop, `LOST` while the carrier watch hears no caller. The rungs
+  are rate down, retrain and give up, and rate up with the option.
+- The supervisor no longer shadows the V.92 answerer's PCM upstream.
+- Tests: `test_sup_shadow`'s API leg gains a V.92 call whose noise rises
+  20 dB (one record, `v92_off`, a step down, its margin; no shadow);
+  `test_slips` and `test_answer_v92` check the drop's record without the
+  option too.
+- `v90m_mem_size()` unchanged.
+
 ### Added, calling: V.90's and V.92's downstream slip watch (#61)
 
 `V90M_OPT_V90_SLIP_REPAIR` (new, 0x0200 in `v90m_cfg.options`; off by

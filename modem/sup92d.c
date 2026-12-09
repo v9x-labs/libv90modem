@@ -1,7 +1,12 @@
-/* The link supervisor's rules for the V.92 digital modem's PCM upstream:
- * the rate raised again after a drop of ours (0.9.0, #31). See sup92.h. */
+/* The link supervisor's rules for the V.92 digital modem's PCM upstream
+ * (0.9.0, the V.92 supervisor stage; the rate-up, #31). See sup92.h. */
 #include "sup92.h"
 
+typedef char sup92_check[SUPR_V92_MILD == SUPR_V92_OFF + SUP92_C_MILD
+                         && SUPR_V92_FRAMES == SUPR_V92_OFF + SUP92_C_FRAMES
+                         && (SUP92_GRACE_S << 7) >= SUP92_GRACE_MAX_S && SUP92_GRACE_MAX_S < 0x8000 ? 1 : -1];
+
+/* ---- the rate-up's clock and memory (cfg.rate_up) ---- */
 static uint16_t sec_now(const v92d_t *p) { return (uint16_t)(p->now >> 13); }
 static unsigned age(const v92d_t *p, uint16_t at) { return (uint16_t)(sec_now(p) - at); }
 static unsigned grace_s(const v92d_t *p, int c)
@@ -14,14 +19,9 @@ static void longer(v92d_t *p, int c)
 {
     if (grace_s(p, c) < SUP92_GRACE_MAX_S) p->up_dbl[c]++;
 }
-typedef char sup92_check[(SUP92_GRACE_S << 7) >= SUP92_GRACE_MAX_S && SUP92_GRACE_MAX_S < 0x8000
-                         && SUP92_C_FRAMES == 2 && SUPR_V92_MILD == SUPR_V92_OFF + SUP92_C_MILD
-                         && SUPR_V92_FRAMES == SUPR_V92_OFF + SUP92_C_FRAMES ? 1 : -1];
-
-void sup92d_drop(v92d_t *p, int c, int retrain)
+/* a drop for cause c: what the rate-up remembers of it */
+static void up_dropped(v92d_t *p, int c)
 {
-    supnote(&p->note, SUPR_V92_OFF + c, retrain ? SUPA_RETRAIN : SUPA_RATE_DOWN, CEV_OF(WHY_RX_ERRORS),
-            retrain ? 0 : p->up_rate - 4000);
     /* a raise this soon before: it did not hold, and this cause waits longer */
     if ((p->up_fl & SUP92_F_JUDGE) && age(p, p->up_raise_at) < SUP92_JUDGE_S) longer(p, c);
     p->up_fl = 0;
@@ -30,7 +30,27 @@ void sup92d_drop(v92d_t *p, int c, int retrain)
     p->up_at = sec_now(p);
 }
 
-void sup92d_second(v92d_t *p)
+/* the upstream does not hold its rate: one step down, or a retrain from
+ * the lowest */
+void sup92d_watch(v92d_t *p, int c)
+{
+    int lowest = p->up_rate - SUP92_STEP < SUP92_RATE_MIN;
+    supnote(&p->note, SUPR_V92_OFF + c, lowest ? SUPA_RETRAIN : SUPA_RATE_DOWN, CEV_OF(WHY_RX_ERRORS),
+            lowest ? 0 : p->up_rate - SUP92_STEP);
+    if (p->cfg.rate_up) up_dropped(p, c);
+    p->rate_drops++;
+    if (lowest) { v92d__retrain(p, WHY_RX_ERRORS); p->up_floor = 1; }
+    else v92d__rate_down(p);
+}
+
+void sup92d_lost(v92d_t *p)
+{
+    supnote(&p->note, SUPR_LOST, SUPA_GIVE_UP, CEV_OF(WHY_RX_LOST), 0);
+    v92d__fail(p, V92D_ERR_CARRIER);
+}
+
+/* (#31) room again for the rate of before our drops? */
+static void up_check(v92d_t *p)
 {
     uint32_t dn, ref;
     /* a raise that has held its time: its cause waits less again */
@@ -43,13 +63,24 @@ void sup92d_second(v92d_t *p)
     if (p->up_rate >= p->up_from) { p->up_from = 0; return; }
     /* the room, held since up_at (our last move, or the last check without it) */
     dn = v92d__dn_noise(p);
-    ref = p->noise > SUP92_ROOM_FLOOR ? p->noise : SUP92_ROOM_FLOOR;
+    ref = p->noise > SUP92_NOISE_FLOOR ? p->noise : SUP92_NOISE_FLOOR;
     if (!dn || (uint64_t)dn * SUP92_ROOM_DEN > (uint64_t)ref * SUP92_ROOM_NUM) { p->up_at = sec_now(p); return; }
     if (age(p, p->up_at) < grace_s(p, p->up_cause)) return;
     p->up_was = (uint16_t)p->up_rate;
     p->up_fl = SUP92_F_RAISING;
     supnote(&p->note, SUPR_UP_STEP, SUPA_RATE_UP, CEV_RATE_UP, p->up_from);
     v92d__raise(p);
+}
+
+/* is the line still good enough for the rate, and (#31) good again for
+ * a higher one? */
+void sup92d_second(v92d_t *p)
+{
+    uint32_t nb = p->dec.bad_frames - p->bad_seen;
+    p->bad_seen = p->dec.bad_frames;
+    p->q_bad = (int16_t)(nb >= SUP92_BAD_FRAMES ? p->q_bad + 1 : 0);
+    if (p->q_bad >= SUP92_BAD_SECONDS) sup92d_watch(p, SUP92_C_FRAMES);
+    else if (p->cfg.rate_up) up_check(p);
 }
 
 void sup92d_data_again(v92d_t *p)
@@ -73,6 +104,6 @@ void sup92d_data_again(v92d_t *p)
      * data, which 1333 bit/s more takes minutes to pay back, and over a
      * packet bearer one that meets a jitter spike can stall for longer
      * (bearer A/B, audiocodes) */
-    if (p->up_rate + 4000 <= p->up_from) longer(p, p->up_cause);
+    if (p->up_rate + SUP92_STEP <= p->up_from) longer(p, p->up_cause);
     else p->up_from = 0;
 }
