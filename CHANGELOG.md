@@ -8,6 +8,29 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
+## Unreleased (0.8.10)
+
+V.FC answering a WebTV box (a Rockwell chipset): a field call ended
+`VFCA_ERR_NO_E`. Its training 1's absolute segment is 1024 symbols (a
+Courier's 1023) and its ones end 255 symbols sooner, at our receiver's
+symbol 7936. Our receiver trained on known "ones" through its zeros, the
+line estimate fell to -1 dB, our R offered 14400 only and no E was found.
+Simulation and own answerer only (a test caller in its layout); the
+WebTV's own answer to the change is untried.
+- The answerer's receiver trains on known symbols through the absolute
+  segment only (symbol 1278), then on 4-point decisions, and hears the
+  caller's switch in its bits (16 zeros after 1000 ones). Our sequence 2,
+  the line estimate and our R are timed from the switch heard (+ 56
+  symbols, as before for a Courier); the E's deadline is the switch +
+  3700 symbols (was a Courier's + 2700). A Courier's calls are unchanged:
+  the same switch (8191), line, R, E and rate.
+- `VFCA_ERR_NO_SWITCH` (9, appended to the `DG_VFC` family): no switch
+  heard by our receiver's symbol 8691. `v90m_err_name` names it.
+- On `VFCA_ERR_NO_E` and `VFCA_ERR_NO_SWITCH`, the engine's record
+  (`vfc_ans_t`) keeps the diagnosis: the switch heard (`rx_sw`, new), the
+  far R heard (`r_far`), the known-symbol misses, the line estimate and
+  the last 64 bits decoded. Not in `v90m_vfc`.
+
 ## 0.8.9 (2026-12-09)
 
 Everything built for 0.9.0 so far, released to go on the ISP before 0.9.0: real traffic, the supervisor's time constants checked against it, and an audit come first (#88). The V.FC fixes from #89 are in.

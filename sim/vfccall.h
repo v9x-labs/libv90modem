@@ -69,6 +69,15 @@ typedef struct {
     int64_t    e_acc; int e_n;
     v34_getbit_fn get;
     void      *user;
+    /* its training's layout (vfccall_webtv; a Courier's at init): training
+     * 1's S, its ones -> zeros switch (its symbol, from S's first), its
+     * zeros at least this many, and both trainings' absolute segments one
+     * symbol longer (abs_done: the extra one sent in this training) */
+    uint16_t   t1_s;
+    int32_t    t1_sw;
+    int32_t    zeros_min;
+    uint8_t    abs_extra, abs_done;
+    uint8_t    s2_heard;        /* our sequence 2's S heard (its zeros then cut) */
 } vfccall_t;
 
 
@@ -76,6 +85,14 @@ typedef struct {
 void    vfccall_init(vfccall_t *c, v34_getbit_fn get, v34_putbit_fn put, void *user);
 /* after vfccall_init: its rate (vfc_rates; 14400 at init) */
 void    vfccall_rate(vfccall_t *c, const vfc_rate_t *rate);
+/* after vfccall_init: the training layout of a Rockwell-chipset caller (a
+ * WebTV box, heard in a field call, 2026-12-09) in place of a Courier's:
+ * training 1's S 256 symbols, its absolute segment 1024 symbols (the
+ * Courier's 1023) and the same in sequence 2, its ones -> zeros switch at
+ * the answerer's receiver's symbol 7936 (0: its first 2-point symbol; the
+ * Courier's 8191), and at least 506 zeros before its sequence 2 even when
+ * ours arrives sooner. Its sequence 2's content stays the Courier's */
+void    vfccall_webtv(vfccall_t *c);
 int16_t vfccall_tick(vfccall_t *c, int16_t rx);
 /* 1 once it decodes our data (its sequence 2 sent, ours received) */
 static inline int vfccall_data(const vfccall_t *c) { return c->stage == 4 && c->rx_stage == 4; }

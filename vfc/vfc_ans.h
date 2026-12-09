@@ -12,9 +12,14 @@
  *   VFCA_T1    our training 1 (GPA), ones then zeros, cut 20.7 ms after the
  *              caller's S is heard (spec 5)
  *   VFCA_WAIT  silent while the caller trains; our receiver trains on its
- *              training 1 (GPC, known symbol by symbol)
+ *              training 1 (GPC): known symbol by symbol through its absolute
+ *              segment, then on 4-point decisions, the descrambled bits
+ *              watched for its ones -> zeros switch (16 zeros after 1000
+ *              ones): a Courier's comes at our receiver's symbol 8191, a
+ *              WebTV's (a Rockwell chipset: its absolute segment 1024
+ *              symbols, the Courier's 1023) at 7936
  *   VFCA_SEQ2  our sequence 2, R and E (spec 6), from the caller's ones ->
- *              zeros switch + 24.0 ms (as vfc_p10); the receiver follows the caller's
+ *              zeros switch heard + 24.0 ms (as vfc_p10); the receiver follows the caller's
  *              sequence 2 on 4-point decisions and finds its R and E. Our R
  *              offers the rates the line carries (vfc_rates_for: the
  *              start-up's estimate, vfc_line_db10), at least 36 times and
@@ -49,7 +54,9 @@ enum { VFCA_OK = 0, VFCA_ERR_800,       /* the 800 Hz did not end within VFCA_80
        VFCA_ERR_NO_E,                   /* the caller's E not found in its sequence 2 */
        VFCA_ERR_BAD_E,                  /* its E names a rate not in our R or its own */
        VFCA_ERR_LOST,                   /* data mode: its carrier gone for 1 s */
-       VFCA_ERR_CLEARDOWN };            /* data mode: it cleared down (vfc_rx_data) */
+       VFCA_ERR_CLEARDOWN,              /* data mode: it cleared down (vfc_rx_data) */
+       VFCA_ERR_NO_SWITCH };            /* (0.8.10, appended) its training 1's ones -> zeros
+                                           switch not heard (vfc_ans_t.rx_sw) */
 
 #define VFCA_800_MAX_MS 2000
 
@@ -126,13 +133,23 @@ typedef struct {
     /* the receiver */
     v34_params_t shell;
     vfc_rx_t rx;
-    vfc_trn_t known;                /* the caller's training 1, symbol by symbol */
+    /* On VFCA_ERR_NO_E and VFCA_ERR_NO_SWITCH, these are the diagnosis, as
+     * they stood at the failure (nothing runs after it): rx_sw (its
+     * switch heard; -1 none), r_far (its R heard; 0 none), known_bad, and
+     * win (the last 64 bits decoded); with line_db10 above (-1: our
+     * sequence 2 never began) */
+    vfc_trn_t known;                /* the caller's training 1 through its absolute segment */
     vfc_tdem_t tdem;
-    uint64_t win;                   /* its sequence 2's bits, the newest in bit 0 */
+    uint64_t win;                   /* its bits from its training 1's differential segment on,
+                                       the newest in bit 63 */
     uint32_t nbits;                 /* ... how many */
+    int32_t  rx_sw;                 /* its training 1's first zero symbol (the receiver's); -1
+                                       not heard yet */
+    uint16_t sw_ones;               /* ... one bits before it (counted to 1000) */
+    uint8_t  sw_zeros;              /* ... zero bits in a row after them */
     uint16_t r_far, e_far;          /* its R and E (0 none yet) */
     int32_t  rx_data_at;            /* the receiver's first data symbol; -1 not yet */
-    uint32_t known_bad;             /* known symbols whose 4-point decision differed (lock) */
+    uint32_t known_bad;             /* known symbols from 600 on whose 4-point decision differed (lock) */
     v34_getbit_fn get;
     v34_putbit_fn put;
     void    *user;

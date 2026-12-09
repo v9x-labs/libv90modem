@@ -46,8 +46,11 @@ static int compare(const uint8_t *got, uint32_t n_got, uint32_t seed, uint32_t n
 
 /* echo_db: our hybrid's echo; c_echo_db the caller's (sim/vfccall has no canceller) */
 /* rate: the test caller's (0: 14400); max: our ceiling (vfc_ans_line; 0
- * none) */
-typedef struct { const char *name; double echo_db, c_echo_db, noise, foff, ppm; int mulaw, delay, off3429, rate, max; } call_case;
+ * none); peer: the test caller as it is (a Courier's layout), in a WebTV's
+ * (vfccall_webtv), with no E in its sequence 2 (we end VFCA_ERR_NO_E), or
+ * with no switch in its training 1 (VFCA_ERR_NO_SWITCH) */
+enum { PEER_COURIER, PEER_WEBTV, PEER_NO_E, PEER_NO_SWITCH };
+typedef struct { const char *name; double echo_db, c_echo_db, noise, foff, ppm; int mulaw, delay, off3429, rate, max, peer; } call_case;
 
 static void print_bits(uint32_t b) { int i; for (i = 0; i < 25; i++) putchar('0' + (int)((b >> i) & 1u)); }
 
@@ -70,6 +73,9 @@ static void test_call(const call_case *cc)
     cio.g.s = 0xCA11u; cio.g.n = 0; cio.s.b = got_c; cio.s.n = 0; cio.s.max = NBITS;
     vfccall_init(&c, io_get, io_put, &cio);
     vfccall_rate(&c, want);
+    if (cc->peer == PEER_WEBTV) vfccall_webtv(&c);
+    if (cc->peer == PEER_NO_E) c.s2.e_reps = 0;
+    if (cc->peer == PEER_NO_SWITCH) c.t1_sw = INT32_MAX;
     /* 3429 off: C0's frame bits 28 and 36 flip (spec 4.2); and a C2 as the
      * Courier sent it in vfc-p10 (frame bits 19 and 35 flipped) */
     if (cc->off3429) { c.c_cf[0] ^= 1u << (28 - 15) | 1u << (36 - 15); c.c_cf[2] ^= 1u << (19 - 15) | 1u << (35 - 15); }
@@ -99,6 +105,31 @@ static void test_call(const call_case *cc)
     printf("  answerer: state %d err %d, caller's R %04X E %04X, ours %04X (the line %.1f dB), data at %.2f s, %.1f dB; %u shell errors, %u trellis violations\n",
            v.state, v.err, (unsigned)v.r_far, (unsigned)v.e_far, (unsigned)v.r_ours, v.line_db10 / 10.0, data_n / (double)FS,
            vfc_ans_snr_db10(&v) / 10.0, (unsigned)v.rx.shell_bad, (unsigned)v.rx.viol);
+    if (cc->peer == PEER_NO_SWITCH) {
+        /* ones on and on: no switch by a Courier's + 500 symbols, nothing
+         * of ours after our training 1 */
+        printf("  no switch: failed at our receiver's symbol %d, known-symbol misses %u\n", (int)(v.rx.q.nsym - 1), (unsigned)v.known_bad);
+        CHECK_EQ_I(v.state, VFCA_FAILED); CHECK_EQ_I(v.err, VFCA_ERR_NO_SWITCH);
+        CHECK_EQ_I(v.rx_sw, -1); CHECK_EQ_I(v.rx.q.nsym - 1, 8191 + 501);
+        CHECK_EQ_I(v.line_db10, -1); CHECK_EQ_I(v.r_far, 0); CHECK(data_n < 0);
+        return;
+    }
+    /* its switch as our receiver heard it: its first zero symbol */
+    CHECK_EQ_I(v.rx_sw, cc->peer == PEER_WEBTV ? 7936 : 8191);
+    if (cc->peer == PEER_WEBTV) printf("  its switch heard at our receiver's symbol %d\n", (int)v.rx_sw);
+    if (cc->peer == PEER_NO_E) {
+        /* the diagnosis (vfc_ans_t): its R heard, the training's misses,
+         * the line, the last 64 bits; the end at its switch + 3700 */
+        printf("  no E: its switch at %d, the end at %d; its R %04X, known-symbol misses %u, the line %.1f dB, the last 64 bits %016llX\n",
+               (int)v.rx_sw, (int)(v.rx.q.nsym - 1), (unsigned)v.r_far, (unsigned)v.known_bad, v.line_db10 / 10.0,
+               (unsigned long long)v.win);
+        CHECK_EQ_I(v.state, VFCA_FAILED); CHECK_EQ_I(v.err, VFCA_ERR_NO_E);
+        CHECK_EQ_I(v.rx.q.nsym - 1, 8191 + 3701);
+        CHECK_EQ_I(v.r_far, vfc_r_of(vfc_rates_for(1000, (int)want->bps)));
+        CHECK_EQ_I(v.e_far, 0); CHECK(v.line_db10 >= 200); CHECK(v.known_bad < 10);
+        CHECK(v.nbits >= 64); CHECK(data_n < 0);
+        return;
+    }
     if (cc->max && cc->max < (int)want->bps) {
         /* its E over our R: we fail, nothing in data mode */
         CHECK_EQ_I(v.state, VFCA_FAILED); CHECK_EQ_I(v.err, VFCA_ERR_BAD_E);
@@ -145,13 +176,13 @@ static void test_call(const call_case *cc)
 int main(void)
 {
     static const call_case calls[] = {
-        { "clean",   300, 300, -70, 0.0,   0, 0,  40, 0, 0, 0 },
-        { "a line",   25,  25, -50, 2.0, -20, 1, 120, 0, 0, 0 },
+        { "clean",   300, 300, -70, 0.0,   0, 0,  40, 0, 0, 0, 0 },
+        { "a line",   25,  25, -50, 2.0, -20, 1, 120, 0, 0, 0, 0 },
         /* an echo only 12 dB down: our canceller (vfc_ans_t.ec); and
          * other C frames to echo */
-        { "echo",     12,  25, -50, 0.0,   0, 1, 120, 1, 0, 0 },
+        { "echo",     12,  25, -50, 0.0,   0, 1, 120, 1, 0, 0, 0 },
         /* a caller at 28800 (&N) and our ceiling 21600 */
-        { "over our ceiling", 25, 300, -65, 0.0, 0, 0, 120, 0, 28800, 21600 },
+        { "over our ceiling", 25, 300, -65, 0.0, 0, 0, 120, 0, 28800, 21600, 0 },
     };
     unsigned i;
     for (i = 0; i < sizeof calls / sizeof calls[0]; i++) test_call(&calls[i]);
@@ -159,9 +190,26 @@ int main(void)
      * our echo 20 dB down (none of the caller's: it has no canceller, and
      * 25 dB of its own echo is under what 19200 needs) */
     for (i = 1; i < VFC_NRATES; i++) {
-        call_case cc = { "at its rate", 20, 300, -65, 1.5, 15, 0, 160, 0, 0, 0 };
+        call_case cc = { "at its rate", 20, 300, -65, 1.5, 15, 0, 160, 0, 0, 0, 0 };
         cc.rate = vfc_rates[i].bps;
         test_call(&cc);
+    }
+    {
+        /* a caller in a WebTV's layout (vfccall_webtv: absolute segment
+         * 1024, its switch at our receiver's symbol 7936, 506 zeros or
+         * more): a field call ended VFCA_ERR_NO_E, our receiver trained on
+         * "ones" that were its zeros from 7936 and the line estimate
+         * collapsed to -1 dB. At 28800 over the rates' line, and at 14400
+         * over "a line" (mu-law, offsets, both echoes) */
+        static const call_case peers[] = {
+            { "WebTV layout", 20, 300, -65, 1.5, 15, 0, 160, 0, 28800, 0, PEER_WEBTV },
+            { "WebTV layout, a line", 25, 25, -50, 2.0, -20, 1, 120, 0, 0, 0, PEER_WEBTV },
+            /* the answerer's own ends without them: no E (and the
+             * diagnosis), no switch */
+            { "no E", 25, 25, -50, 2.0, -20, 1, 120, 0, 0, 0, PEER_NO_E },
+            { "no switch", 25, 25, -50, 2.0, -20, 1, 120, 0, 0, 0, PEER_NO_SWITCH },
+        };
+        for (i = 0; i < sizeof peers / sizeof peers[0]; i++) test_call(&peers[i]);
     }
     T_REPORT("vfc test_ans");
 }

@@ -94,6 +94,7 @@ and `test/api/test_vfc_api.c`.
 | decoder, noisy points | sigma 0.40 and 0.45 units: 161 and 359 hard decisions wrong | 0 bits wrong |
 | receiver over a line | 20000 data symbols after 1500 known: clean, 21 and 17 dB SNR, +4 Hz / +20 ppm and -6 Hz / -30 ppm with mu-law | 0 bits wrong |
 | the answerer, whole calls | test_ans: vfc_ans against sim/vfccall over sim/v32line: clean; echo 25 dB, -50 dBm0 noise, +2 Hz, -20 ppm, mu-law; our echo 12 dB down (the canceller) | 60000 bits each way, 0 wrong; R 88C5 / E 004A both ways |
+| the answerer, a WebTV's layout | test_ans: sim/vfccall in it (absolute 1024, switch at 7936, 506 zeros), 28800 over the rates' line and 14400 over the line above; a caller with no E and one with no switch | switch heard at 7936; 60000 bits each way, 0 wrong; `VFCA_ERR_NO_E` at the switch + 3701, `VFCA_ERR_NO_SWITCH` at 8692 |
 | the ID, the start-up, frames A0-A6 | test_s800: the ID's level and its "ROCK" frames and tail decoded back; marker, probe and channel levels and spans, the 183-bit message, the seven frames in order, A0 placed (n_idle even) | -21.25 dBm0; every bit; 1914 checks |
 | the same against the spec's reference waveforms | test_replay with `VFC_REF`: vfc_ref_id.raw, vfc_ref_ans800.raw (n_idle 264, regenerated with the channel at 3423) | 64.5 and 78.7 dB signal to error |
 | the same against what the bench sent live in vfc_p10 (CONNECT 14400/VFC) | test_replay: the capture's sent mu-law, sample by sample; the ID with the 2100 Hz tone fitted out of both in 10 ms blocks; the start-up placed by its marker, n_idle searched (242) | ID 26.2 dB at gain 1.001 from the tone's first sample; start-up 37.8 dB at gain 0.999: the mu-law limit |
@@ -570,9 +571,20 @@ training 1 starts A0 + 5628 samples), `VFCA_T1` (our training
 1: ones, then zeros from symbol 8628, cut 20.7 ms after the caller's S is
 heard), `VFCA_WAIT`, `VFCA_SEQ2` (from the caller's switch + 24.0 ms, where vfc_p10 sent it) and
 `VFCA_DATA`. The receiver is synchronised on the caller's S / S-bar,
-trained on its training 1 (known symbol by symbol), follows its sequence 2
-on 4-point decisions and latches R and E (four equal copies of a valid E),
-and starts data mode on the symbol after E.
+trained on its training 1 (known symbol by symbol through the absolute
+segment, then on 4-point decisions), hears its ones -> zeros switch in
+the decoded bits (16 zeros after 1000 ones; no switch by symbol 8691:
+`VFCA_ERR_NO_SWITCH`), follows its sequence 2
+on 4-point decisions and latches R and E (four equal copies of a valid E;
+none by the switch + 3700 symbols: `VFCA_ERR_NO_E`),
+and starts data mode on the symbol after E. Callers differ here: a
+WebTV box (a Rockwell chipset, a field call of 2026-12-09) sends an
+absolute segment of 1024 symbols (a Courier's 1023) and switches at our
+receiver's symbol 7936 (a Courier's 8191). Trained on a Courier's known
+symbols over that, the receiver collapsed (-1 dB) and the call ended
+`VFCA_ERR_NO_E`; timed from the switch heard, both layouts connect
+(test_ans, sim/vfccall's `vfccall_webtv`). The WebTV's own answer to the
+change is untried.
 
 **The 800-baud parts** (`vfc_s800.h`, spec 2-4, the rules verified live
 in vfc_p10: CONNECT 14400/VFC). Ours equal what p10 sent to the mu-law
