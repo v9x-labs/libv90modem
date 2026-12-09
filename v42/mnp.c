@@ -11,6 +11,7 @@
 #define LD_CONST1   2
 #define LD_RETRY    4
 #define LD_USER   255
+#define MNP_TEST_RING_HOLD_MS 1000   /* BENCH TEST BUILD ONLY (#66 ring test A) */
 
 /* a timer in ms: 1 when it runs out on this tick */
 static int timer_run(int *t, int ms)
@@ -723,6 +724,12 @@ int mnp_tx_frame(mnp_t *m, uint8_t *f)
         if (!m->brk_wait && (m->la_due || (m->rx_unacked > 0 && (!ready || hst_slow(m) || m->rx_unacked >= half))
                              || (m->adv_credit == 0 && credit_now(m) > 0)))
             return send_la(m, f);
+        if (ready && m->xid && m->vh == 1 && hst_slow(m)) {
+            /* bench test A (#66): our first LT held MNP_TEST_RING_HOLD_MS
+             * from the moment it would have gone; LAs go meanwhile */
+            if (m->ring_hold < 0) m->ring_hold = MNP_TEST_RING_HOLD_MS;
+            if (m->ring_hold > 0) return 0;
+        }
         if (ready) return send_lt(m, f);
     }
     return 0;
@@ -840,6 +847,7 @@ void mnp_tick(mnp_t *m, unsigned ms)
             m->t401 = m->t401_ms;
         }
     }
+    if (m->ring_hold > 0) m->ring_hold = m->ring_hold > t ? m->ring_hold - t : 0;   /* test A */
     if (timer_run(&m->t402, t) && m->rx_unacked > 0) m->la_due = 1;   /* A.7.3.3 g */
     if (timer_run(&m->t404, t)) m->la_due = 1;                        /* A.7.3.3 d */
     if (timer_run(&m->ln_t, t) && m->ln_code >= 0) {                  /* A.7.4.7, A.7.4.8 */
@@ -904,6 +912,7 @@ void mnp_start_xid(mnp_t *m, const mnp_cfg_t *c, const mnp_xid_t *x, const hst_l
     m->rate_lna = 0;
     m->la_due = 1;
     m->stopped = 1;
+    m->ring_hold = -1;                   /* bench test A (#66) */
 }
 
 void mnp_hst_offer(mnp_t *m, const hst_link_t *L)

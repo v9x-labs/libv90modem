@@ -290,6 +290,10 @@ typedef struct {
     unsigned long rx_rej;        /* HST: a Courier's `03 N(R) N(k)` taken (usr_short) */
     unsigned long t401_expiries, rx_bad, rx_unknown, violations;
     int rx_unknown_id;
+    /* BENCH TEST BUILD ONLY (#66 ring test A, never merged): calling
+     * through the XID on the slow channel, our first LT goes
+     * MNP_TEST_RING_HOLD_MS after it would have; -1 armed, ms left, 0 done */
+    int ring_hold;
 } mnp_t;
 
 typedef char mnp_size_check[sizeof(mnp_t) <= 4096 ? 1 : -1];
