@@ -42,6 +42,7 @@
 #define U_FRMR  0x87
 #define U_XID   0xAF
 #define U_PF    0x10
+#define LAPM_TEST_XID_P 1   /* BENCH TEST BUILD ONLY (#66 ring test C) */
 
 #define OWN_BUSY_USER 1
 #define OWN_BUSY_HOLD 2
@@ -1075,6 +1076,10 @@ int v42lapm_tx_frame(v42lapm_t *l, uint8_t *f, int *fcs32)
             if (l->cfg.v44_tx || l->cfg.v44_rx) { memmove(f + n, f + n + 1, (size_t)(k - 1)); k--; }
             n += k;
         }
+        /* bench test C (#66): calling with our HST set, our XID command
+         * with P set (0xBF; 8.10.2 allows either; the response F is not
+         * checked, U_PF masked) */
+        if (LAPM_TEST_XID_P && l->originator && l->hst_ours.have) f[1] = U_XID | U_PF;
         return n;
     }
     if (l->state == V42LAPM_ESTABLISHING && (l->pend & P_SABME)) {

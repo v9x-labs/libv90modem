@@ -37,7 +37,7 @@ bad() { echo "  FAIL: $*"; fail=1; }
 xz -dc "$D/courier-hst-ans.raw.xz" > ans.raw || exit 1
 "$R" ans.raw > r.txt || bad "hst-call-replay exit $?"
 want() { grep -q -- "$1" r.txt || bad "no '$1'"; }
-want '^ *[0-9]* tx  *[0-9]* ok : 03 af 82 80'
+want '^ *[0-9]* tx  *[0-9]* ok : 03 bf 82 80'   # bench test C: our XID with P set
 want '^ *[0-9]* rx  *[0-9]* ok : 03 af 82 80'
 want '^ *[0-9]* tx   4 ok : 01 0f$'
 want '^ *[0-9]* rates tx 450 rx 9600$'
