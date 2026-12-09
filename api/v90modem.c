@@ -140,7 +140,7 @@ struct v90m {
 #define V90M_MOD_ORIG (V90M_MOD_ALL & ~V90M_MOD_HST)
 /* options valid in .options only (0.9.0: bits 16 and up being all taken, so one below them that no modulation uses) */
 #define V90M_OPTS_FIELD (V90M_OPT_NO_V8 | V90M_OPT_HST_FWD_FULL | V90M_OPT_HST_FULL_LEVEL | V90M_OPT_DECISION_EVENTS \
-                         | V90M_OPT_ECHO_SEARCH | V90M_OPT_V32_SLIP_REPAIR | V90M_OPT_RETRAIN_CLEAN \
+                         | V90M_OPT_ECHO_SEARCH | V90M_OPT_NO_ECHO_SEARCH | V90M_OPT_V32_SLIP_REPAIR | V90M_OPT_RETRAIN_CLEAN \
                          | V90M_OPT_V92_RATE_UP | V90M_OPT_V90_SLIP_REPAIR | V90M_OPT_HST_ADAPT \
                          | V90M_OPT_CLICK_RENEG \
                          | V90M_OPT_UP_SLIP_REPAIR)
@@ -247,14 +247,15 @@ typedef char v90m_check_opts_high[(V90M_OPTS & 0xFFFFu) == 0 && (V90M_MOD_ALL & 
 /* the options in .options alone (0.9.0): below bit 16. The supervisor's
  * (0x2000) is no modulation's either (in .modulations it is V90M_EINVAL),
  * and clashes with no other option; nor do the echo search's (0x0400,
- * V90M_MOD_HST in .modulations), the V.32 slip watch's (0x1000,
- * V90M_MOD_V32TERBO), the training watch's (0x0040, V90M_MOD_BELL103),
- * the V.90 slip watch's (0x0200, V90M_MOD_K56), HST's forward
- * ceiling's (0x0080, V90M_MOD_BELL212A) and the upstream slip watch's
- * (0x0100, V90M_MOD_X2) */
+ * V90M_MOD_HST in .modulations) and its off switch (0x0002, #69,
+ * V90M_MOD_V22), the V.32 slip watch's (0x1000, V90M_MOD_V32TERBO), the
+ * training watch's (0x0040, V90M_MOD_BELL103), the V.90 slip watch's
+ * (0x0200, V90M_MOD_K56), HST's forward ceiling's (0x0080,
+ * V90M_MOD_BELL212A) and the upstream slip watch's (0x0100, V90M_MOD_X2) */
 typedef char v90m_check_opts_field[(V90M_OPTS_FIELD & ~0xFFFFu) == 0 && (V90M_OPT_DECISION_EVENTS & V90M_MOD_ALL) == 0
                                    && (V90M_OPT_DECISION_EVENTS & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_DECISION_EVENTS))) == 0
                                    && (V90M_OPT_ECHO_SEARCH & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_ECHO_SEARCH))) == 0
+                                   && (V90M_OPT_NO_ECHO_SEARCH & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_NO_ECHO_SEARCH))) == 0
                                    && (V90M_OPT_V32_SLIP_REPAIR & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_V32_SLIP_REPAIR))) == 0
                                    && (V90M_OPT_RETRAIN_CLEAN & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_RETRAIN_CLEAN))) == 0
                                    && (V90M_OPT_V92_RATE_UP & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_V92_RATE_UP))) == 0
@@ -326,7 +327,7 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
         if (cfg->modulations & V90M_OPT_K56_58_60) oc.opts |= K56C_OPT_58_60;
         if (cfg->modulations & V90M_OPT_V34_NO_3429) oc.opts |= ORIG_OPT_V34_NO_3429;
         if (cfg->modulations & V90M_MOD_V32TERBO) oc.opts |= ORIG_OPT_V32TERBO;
-        if (cfg->options & V90M_OPT_ECHO_SEARCH) oc.opts |= ORIG_OPT_ECHO_SEARCH;
+        if (!(cfg->options & V90M_OPT_NO_ECHO_SEARCH)) oc.opts |= ORIG_OPT_ECHO_SEARCH;   /* (#69: on unless NO; ECHO_SEARCH redundant) */
         if (cfg->options & V90M_OPT_V32_SLIP_REPAIR) oc.opts |= ORIG_OPT_V32_SLIP;
         if (cfg->options & V90M_OPT_RETRAIN_CLEAN) oc.opts |= ORIG_OPT_RETRAIN_CLEAN;
         if (cfg->modulations & V90M_MOD_VFC) oc.opts |= ORIG_OPT_VFC;
@@ -358,7 +359,7 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
         if (cfg->options & V90M_OPT_HST_FWD_FULL) ac.v8_opts |= ANS_OPT_HST_FWD_FULL;
         if (cfg->options & V90M_OPT_HST_FULL_LEVEL) ac.v8_opts |= ANS_OPT_HST_FULL_LEVEL;
         if (cfg->options & V90M_OPT_HST_ADAPT) ac.v8_opts |= ANS_OPT_HST_ADAPT;
-        if (cfg->options & V90M_OPT_ECHO_SEARCH) ac.v8_opts |= ANS_V8_OPT_V34_ECHO_SEARCH;
+        if (!(cfg->options & V90M_OPT_NO_ECHO_SEARCH)) ac.v8_opts |= ANS_V8_OPT_V34_ECHO_SEARCH;   /* (as calling) */
         if (cfg->options & V90M_OPT_V32_SLIP_REPAIR) ac.v8_opts |= ANS_V8_OPT_V32_SLIP;
         if (cfg->options & V90M_OPT_RETRAIN_CLEAN) ac.v8_opts |= ANS_V8_OPT_RETRAIN_CLEAN;
         if (cfg->options & V90M_OPT_V92_RATE_UP) ac.v8_opts |= ANS_V8_OPT_V92_RATE_UP;
@@ -756,6 +757,31 @@ static void dec_check_shadow(v90m_t *m)
     dec_push(m, &m->sup.note, 1);
 }
 
+/* (#69) the echo search's state when the connection is V.34 with it (NULL
+ * otherwise: the union then holds another engine's) */
+static v34srch_t *srch_of(v90m_t *m)
+{
+    if (ORIGINATING(m)) return m->u.o.modulation == ORIG_MOD_V34 ? m->u.o.e.v34.dx.cfg.srch : NULL;
+    return m->u.a.modulation == ANS_MOD_V34 ? m->u.a.v34.dx.cfg.srch : NULL;
+}
+
+/* (#69) a start-up that reached data mode with the echo search (its
+ * armed 1, sup34_search_data): one record, rule echo_armed, action none,
+ * so that a call's log shows the search runs on a line where it finds
+ * nothing. From here, not the engine's note: the connection's modulation
+ * is set at the sample data mode begins, and dec_check takes the note it
+ * then first sees as read */
+static void armed_check(v90m_t *m)
+{
+    v34srch_t *s = srch_of(m);
+    supnote_t nt;
+    if (!s || s->armed != 1) return;
+    s->armed = 2;
+    memset(&nt, 0, sizeof nt);
+    nt.rule = SUPR_ECHO_ARMED; nt.action = SUPA_NONE; nt.cause = CEV_NONE;
+    dec_push(m, &nt, 0);
+}
+
 static int block_end(v90m_t *m, size_t i, size_t n, uint8_t *tx8, int16_t *tx16)
 {
     if (!m->dead) {
@@ -766,6 +792,7 @@ static int block_end(v90m_t *m, size_t i, size_t n, uint8_t *tx8, int16_t *tx16)
             ticked = 1;
         }
         dec_check(m);       /* (its events may destroy the modem: m->dead below) */
+        if (!m->dead) armed_check(m);
         if (ticked && !m->dead) dec_check_shadow(m);    /* (after the pump's: it took its own mid-block) */
     }
     m->busy = 0;
@@ -1681,7 +1708,8 @@ typedef char dec_check_rules[(int)V90M_RULE_RESYNC == SUPR_RESYNC && (int)V90M_R
                               && (int)V90M_RULE_HST_CAP == SUPR_HST_CAP && (int)V90M_RULE_HST_LOUDER == SUPR_HST_LOUDER
                               && (int)V90M_RULE_VFC_LOST == SUPR_VFC_LOST && (int)V90M_RULE_V90D_SLIP == SUPR_V90D_SLIP
                               && (int)V90M_RULE_V92D_SLIP == SUPR_V92D_SLIP && (int)V90M_RULE_V34_SLIP == SUPR_V34_SLIP
-                              && SUPR_V34_SLIP + 1 == SUPR_COUNT ? 1 : -1];
+                              && (int)V90M_RULE_ECHO_ARMED == SUPR_ECHO_ARMED
+                              && SUPR_ECHO_ARMED + 1 == SUPR_COUNT ? 1 : -1];
 
 const char *v90m_rule_name(v90m_rule rule)
 {
@@ -1697,7 +1725,7 @@ const char *v90m_rule_name(v90m_rule rule)
         "sup_dead", "sup_lost", "sup_slip", "sup_hole", "sup_step", "sup_long", "sup_unknown", "sup_noise", "sup_room",
         "echo_wait", "echo_b1_wait", "echo_moved", "echo_b1_resume", "echo_tx_slip", "echo_reneg",
         "v32_slip", "noisy_training", "v92_off", "v92_mild", "v92_frames", "v90a_slip", "hst_cap", "hst_quieter",
-        "hst_louder", "vfc_lost", "v90d_slip", "v92d_slip", "v34_slip" };
+        "hst_louder", "vfc_lost", "v90d_slip", "v92d_slip", "v34_slip", "echo_armed" };
     typedef char rows[sizeof names / sizeof names[0] == SUPR_COUNT ? 1 : -1];
     (void)sizeof(rows);
     return (unsigned)rule < sizeof names / sizeof names[0] ? names[rule] : "?";

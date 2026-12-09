@@ -39,6 +39,8 @@ static void db32(void)
 }
 
 #define RUNGS_V34 (SUP_RUNG_RENEG_SAME | SUP_RUNG_RATE_DOWN | SUP_RUNG_RETRAIN | SUP_RUNG_RATE_UP | SUP_RUNG_GIVE_UP)
+/* (#69) V.34 from V.8 with the echo search, on by default: its coast and repair too */
+#define RUNGS_V34_SRCH (RUNGS_V34 | SUP_RUNG_COAST | SUP_RUNG_REPAIR)
 
 static void show(const char *who, const sup_meas_t *m)
 {
@@ -170,7 +172,7 @@ static void v34_events(void)
 int main(void)
 {
     db32();
-    call("v34", V90M_MOD_V34, V90M_CONN_V34, RUNGS_V34, 1, RUNGS_V34, 1);
+    call("v34", V90M_MOD_V34, V90M_CONN_V34, RUNGS_V34_SRCH, 1, RUNGS_V34_SRCH, 1);
     call("v90", V90M_MOD_V90 | V90M_MOD_V34, V90M_CONN_V90, RUNGS_V34, 1, RUNGS_V34, 0);
     call("v32bis", V90M_MOD_V32BIS | V90M_MOD_V22, V90M_CONN_V32BIS, RUNGS_V34, 0, RUNGS_V34, 0);
     v34_events();

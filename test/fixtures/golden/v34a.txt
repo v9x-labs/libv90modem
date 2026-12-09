@@ -20,6 +20,7 @@ answer tone at 5.547 s in the recording; the modem starts 0.200 s before it
               our cfg: symbol rate 3200, tx carrier 4/7, rx carrier 4/7, tx pre-emphasis 1
  15.441 s    V.34 state 7 (error 0), rates tx 31200 rx 28800
           V.34 B1 good: 92 errors in 1152 bits, mse 62
+ 15.604 s    decision 1: echo_armed, none (none); rx 28800 -> 0, tx 31200; SNR - mean - margin - fit -1 step - best - level -, below best 0 s, hole -1 ms ago; evidence 000
  15.604 s    V.42 state 0, retrains 0, p34 state 0
  15.604 s    modem connected 1 moving 1 retraining 0
  15.604 s    V.34 state 8 (error 0), rates tx 31200 rx 28800

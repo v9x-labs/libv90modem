@@ -13,7 +13,9 @@
  *             noise fill: each seed is another trial of the same fault
  *   -s SECS   data mode to run, 60 by default
  *   -f FIRST  the first events this many seconds into the call (15)
- *   -o N      v90m_cfg.options for both ends, decimal (1024: V90M_OPT_ECHO_SEARCH;
+ *   -o N      v90m_cfg.options for both ends, decimal (2: V90M_OPT_NO_ECHO_SEARCH,
+ *             the echo search off, on by default since #69; 1024:
+ *             V90M_OPT_ECHO_SEARCH, which turned it on before #69, now nothing;
  *             4096: V90M_OPT_V32_SLIP_REPAIR; 64: V90M_OPT_RETRAIN_CLEAN;
  *             32: V90M_OPT_V92_RATE_UP; 512: V90M_OPT_V90_SLIP_REPAIR;
  *             8: V90M_OPT_CLICK_RENEG)

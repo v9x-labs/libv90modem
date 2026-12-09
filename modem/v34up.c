@@ -124,7 +124,7 @@ static inline int data_sym(v34up_t *u, int watch_dead, int watch_slow, int coast
      * only with the error watch on (watch_slow), whose count is that gate:
      * x2d keeps it off, and its upstream stayed garbled after a late
      * packet, no retrain (0.8.0 re-review of 0cee445) */
-    if (coast) qamrx_update(r, dr, di, QRX_DENSE | QRX_GLIDE | QRX_COAST, 13);    /* (GLIDE: its hold kept) */
+    if (coast) { qamrx_update(r, dr, di, QRX_DENSE | QRX_GLIDE, 13); qamrx_coast(r); }     /* (GLIDE: its hold kept) */
     else qamrx_update(r, dr, di, QRX_EQ | QRX_CARRIER | QRX_TIMING | QRX_DENSE | QRX_GLIDE
                       | (u->rx_ready && watch_slow && u->q_bad < V34UP_SURE_QBAD ? QRX_SURE : 0), 13);
     if (v34up_b1_in(u)) {
@@ -346,11 +346,13 @@ static void sl_trial_sym(v34slip_t *s, const v34up_t *u, int k)
         if (u->par.cfg.nonlinear) in = v34_nl_encode(&u->par, v34_slice(&u->par, v34_nl_decode(&u->par, in)));
         else in = v34_slice(&u->par, in);
         v34up_scale_out(u, in, &dr, &di);
-        qamrx_update(t, dr, di, flush ? QRX_DENSE | QRX_GLIDE | QRX_COAST
+        qamrx_update(t, dr, di, flush ? QRX_DENSE | QRX_GLIDE
                                       : QRX_EQ | QRX_CARRIER | QRX_TIMING | QRX_DENSE | QRX_GLIDE, 13);
+        if (flush) qamrx_coast(t);
     } else {
         dr = t->zr < 0 ? -QRX_REF : QRX_REF; di = t->zi < 0 ? -QRX_REF : QRX_REF;
-        qamrx_update(t, dr, di, flush ? QRX_COAST : (int)s->flags, 12);
+        qamrx_update(t, dr, di, flush ? 0 : (int)s->flags, 12);
+        if (flush) qamrx_coast(t);
     }
     sl_count(s, t, k + 1);
     if (s->state == V34UP_SL_TRIAL) sl_judge(s, u);

@@ -14,7 +14,7 @@ slips: repeated late packets heard by the answerer, and its rate
       last: answerer reneg rx_errors, caller reneg far
   V.34 burst, slips 5 s: dropped yes, back 33.4 s after falling; restores for the frames 2 (more than a step 0); checked 3102791, wrong 0; answerer reneg 31/0 retrain 0/0, caller reneg 0/32 retrain 0/0; below 31200: 35.6 s (longest 35.6 s), at the end 31200; delivered while stopped 679
       last: answerer reneg rx_errors, caller reneg far
-  V.34 irregular seed 5: dropped no, back 45.3 s after falling; restores for the frames 0 (more than a step 0); checked 7084946, wrong 0; answerer reneg 35/0 retrain 1/0, caller reneg 0/36 retrain 0/1; below 31200: 45.3 s (longest 45.3 s), at the end 31200; delivered while stopped 6770
+  V.34 irregular seed 5: dropped no, back 45.3 s after falling; restores for the frames 0 (more than a step 0); checked 7006075, wrong 0; answerer reneg 36/0 retrain 1/0, caller reneg 0/37 retrain 0/1; below 31200: 45.3 s (longest 45.3 s), at the end 31200; delivered while stopped 6551
       last: answerer reneg rx_errors, caller reneg far
   V.34 noise 1500 ms every 7000 ms: checked 3191820, wrong 0; answerer reneg 9/0 retrain 0/0, caller reneg 0/14 retrain 0/0; below 31200: 190.7 s (longest 68.1 s), at the end 16800; delivered while stopped 7918
       last: answerer reneg rx_errors, caller reneg far

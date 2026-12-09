@@ -10,6 +10,7 @@
 static ecfind_t f;
 static int32_t E[N], Y[N];
 static double noise_rms = 4300;  /* the far end's signal, the search's noise */
+static int late;                 /* (0.9.0, #32) the history only this much before the search */
 
 static int half(int32_t v) { v >>= 1; return v > 16383 ? 16383 : v < -16383 ? -16383 : v; }
 
@@ -23,7 +24,7 @@ static int search_h(rng_t *r, int at, double g, int hint, int *d, int *n)
     for (k = 0; k < N && v == ECF_OPEN; k++) {
         double y = noise_rms * rng_gauss(r);
         if (k >= at && k - at < N) y += g * E[k - at];
-        if (k == 2000) ecfind_start(&f);
+        if (k == 2000) { ecfind_start(&f); if (late) f.from = f.pos - (uint32_t)late; }
         ecfind_put(&f, E[k], (int32_t)floor(y + 0.5));
         if (f.on && f.n > 0 && f.n % 1024 == 0 && f.pos + 1 == f.upto) v = ecfind_verdict(&f, hint, d);
     }
@@ -56,6 +57,70 @@ int main(void)
         if (s != f.c[lag]) wrong++;
     }
     CHECK_EQ_I(wrong, 0);
+
+    /* (0.9.0, #32) the history ecfind_keep puts where nothing is searched
+     * (halved only), which ecfind_start makes what ecfind_put would have
+     * put: from each start on, the same as ecfind_put's on every sample.
+     * Three searches, begun at different places of the rings, two stopped
+     * (sup34.c's search_stop) and the history kept again between; values
+     * whose halves are past an int16 and within one */
+    {
+        static ecfind_t g;
+        long diff = 0, on = 0;
+        rng_seed(&r, 3);
+        memset(&f, 0, sizeof f); memset(&g, 0, sizeof g);
+        for (k = 0; k < N; k++) {
+            int32_t e = (int32_t)((k & 1 ? 70000 : 9000) * rng_gauss(&r)), y = (int32_t)((k & 2 ? 120000 : 9000) * rng_gauss(&r));
+            if (k == 1500 || k == 7777 || k == 15001) { ecfind_start(&f); ecfind_start(&g); }
+            if (k == 5000 || k == 12000) f.on = g.on = 0;
+            ecfind_put(&f, e, y);
+            if (g.on) ecfind_put(&g, e, y);
+            else ecfind_keep(&g, e, y);
+            if (!g.on) continue;
+            on++;
+            if (memcmp(f.e, g.e, sizeof f.e) || memcmp(f.y, g.y, sizeof f.y) || memcmp(f.c, g.c, sizeof f.c) || f.ee != g.ee
+                || f.n != g.n || f.pos != g.pos || f.upto != g.upto || f.lag != g.lag) diff++;
+        }
+        printf("  the history kept where nothing is searched (ecfind_keep), %ld samples searched: %ld differ from ecfind_put's\n", on, diff);
+        CHECK_EQ_I(diff, 0); CHECK(on > 10000);
+    }
+
+    /* (0.9.0, #32) a history that begins late (from: V.34's search keeps none
+     * in good data, sup34.h): a lag whose block of the estimate would begin
+     * before from is left out of that block, every other block summed as
+     * ever; then every move below found as with all of it, from the 400
+     * samples (160 symbols) V.34's error watch leaves before a search */
+    {
+        long wrong2 = 0, left = 0;
+        unsigned u;
+        rng_seed(&r, 4);
+        memset(&f, 0, sizeof f);
+        for (k = 0; k < N; k++) {
+            E[k] = (int32_t)(20000 * rng_gauss(&r)); Y[k] = (int32_t)(20000 * rng_gauss(&r));
+            if (k == 2345) { ecfind_start(&f); f.from = 2345 - 400; }
+            ecfind_put(&f, E[k], Y[k]);
+            if (f.on && f.n >= 2048 && f.lag == ECF_LAGS) break;      /* a block just done */
+        }
+        for (lag = 0; lag < ECF_LAGS; lag++) {
+            int64_t s = 0;
+            for (u = f.upto - ECF_BLK - (unsigned)f.n; u < f.upto - ECF_BLK; u += ECF_BLK) {
+                if ((int)(u - (unsigned)lag) < 2345 - 400) { left++; continue; }
+                for (j = u; j < u + ECF_BLK; j++) s += (int64_t)half(Y[j - ECF_SPAN]) * half(E[j - (unsigned)lag]);
+            }
+            if (s != f.c[lag]) wrong2++;
+        }
+        printf("  a history from 400 samples before the search: %ld lag blocks left out, %ld lags' sums wrong\n", left, wrong2);
+        CHECK_EQ_I(wrong2, 0); CHECK(left > 0);
+        moved = 0; late = 400;
+        rng_seed(&r, 2);
+        for (k = 0; k < sizeof at / sizeof at[0]; k++) {
+            v = search(&r, at[k], 1.0, &d, &n);
+            if (v == ECF_MOVED && d == at[k]) moved++;
+            printf("  echo %+d samples, the history from 400 samples before: %s %+d after %d samples\n", at[k], v == ECF_MOVED ? "moved" : v == ECF_STAYED ? "stayed" : "open", d, n);
+        }
+        CHECK_EQ_I(moved, (int)(sizeof at / sizeof at[0]));
+        late = 0; moved = 0;
+    }
 
     /* moved: found, to the sample */
     rng_seed(&r, 2);

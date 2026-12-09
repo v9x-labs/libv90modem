@@ -331,7 +331,6 @@ void qamrx_update(qamrx_t *r, int32_t dr, int32_t di, int flags, int mu_shift)
         r->theta += (uint32_t)(phi * 1043);
     }
     r->theta += r->dcar + (uint32_t)r->freq;
-    if (flags & QRX_COAST) r->tnext += r->t_integ;
 
     /* The equaliser can absorb any timing phase, so the timing loop alone does
      * not pin the taps in place. Every 1024 symbols nudge the sampling instant
@@ -356,7 +355,7 @@ void qamrx_update(qamrx_t *r, int32_t dr, int32_t di, int flags, int mu_shift)
 uint32_t qamrx_clock(const qamrx_t *r, uint32_t samples)
 {
     /* each T/3 output adds step to tnext, each sample takes ONE24 off, and
-     * timing's moves (the loop, the centroid's nudge or glide, QRX_COAST)
+     * timing's moves (the loop, the centroid's nudge or glide, qamrx_coast)
      * the rest; at a symbol the outputs are 3 a symbol (qamrx_tick) */
     return (uint32_t)r->tnext + (samples << 24) - 3u * (uint32_t)r->step * (uint32_t)r->nsym;
 }

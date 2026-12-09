@@ -33,6 +33,7 @@ static void on_ev(void *u, v90m_event ev) { (void)u; if (ev_on && ev == V90M_EV_
 #define MAXR 32
 static v90m_decision rec[MAXR];  /* the modem's (the shadow ones only counted: nsrec) */
 static int nrec, nsrec;
+static int narm;                 /* (#69) echo_armed records: V.34's search, on by default, says it runs */
 
 static void show(const v90m_decision *d)
 {
@@ -47,7 +48,8 @@ static void drain(v90m_t *m)
     v90m_decision d;
     while (v90m_get_decision(m, &d, sizeof d) > 0) {
         show(&d);
-        if (d.shadow) nsrec++;
+        if (!d.shadow && d.rule == V90M_RULE_ECHO_ARMED) { CHECK_EQ_I(d.seq, 1); CHECK_EQ_I(d.action, V90M_ACT_NONE); narm++; }
+        else if (d.shadow) nsrec++;
         else if (nrec < MAXR) rec[nrec++] = d;
     }
 }
@@ -73,7 +75,7 @@ static void step_call(const char *name, unsigned mods, v90m_conn conn, int opt)
     long k;
     int i, ok = 1, isv32 = conn == V90M_CONN_V32BIS;
     printf("%s\n", name);
-    nrec = nsrec = 0; events = 0;
+    nrec = nsrec = narm = 0; events = 0;
     bearer_cfg_clear(&bc);
     bc.noise_a = bc.noise_b = 20;
     if (cp_init(&p, mods, mods, conn, &bc)) { CHECK(0); return; }
@@ -84,6 +86,7 @@ static void step_call(const char *name, unsigned mods, v90m_conn conn, int opt)
     k = p.t_data + 8000L * 25;
     while (p.k < k && cp_step(&p)) drain(p.a.m);
     CHECK_EQ_I(nrec + nsrec, 0);                        /* a clean line: nothing decided, nor in shadow */
+    CHECK_EQ_I(narm, conn == V90M_CONN_V34);            /* (#69) but V.34's echo search armed, at data mode */
     p.line.c.noise_a *= isv32 ? 30 : 10;                /* +20 dB (V.32bis: +30, its own noise is low) */
     k = p.k + 8000L * 15;
     while (p.k < k && cp_step(&p)) drain(p.a.m);
@@ -92,11 +95,11 @@ static void step_call(const char *name, unsigned mods, v90m_conn conn, int opt)
     while (p.k < k && cp_step(&p)) drain(p.a.m);
     /* (one event a record, the shadow ones too: test_sup_shadow checks
      * those; the modem's counted here) */
-    printf("  %d records, %ld events (V90M_OPT_DECISION_EVENTS %s)\n", nrec, opt ? events - nsrec : events, opt ? "on" : "off");
-    CHECK(nrec >= 2); CHECK_EQ_I(events, opt ? (long)(nrec + nsrec) : 0L);
+    printf("  %d records and %d echo_armed, %ld events (V90M_OPT_DECISION_EVENTS %s)\n", nrec, narm, opt ? events - nsrec : events, opt ? "on" : "off");
+    CHECK(nrec >= 2); CHECK_EQ_I(events, opt ? (long)(nrec + nsrec + narm) : 0L);
     CHECK_EQ_I(nsrec, 0);
     for (i = 0; i < nrec; i++) {
-        ok &= rec[i].seq == (uint32_t)i + 1 && rec[i].size == sizeof rec[i] && rec[i].shadow == 0;
+        ok &= rec[i].seq == (uint32_t)(i + 1 + narm) && rec[i].size == sizeof rec[i] && rec[i].shadow == 0;
         ok &= i == 0 || rec[i].ms >= rec[i - 1].ms;
         ok &= rec[i].modulation == conn && rec[i].rx_bps > 0 && rec[i].tx_bps > 0;
         ok &= rec[i].snr_db10 != V90M_NA && rec[i].margin_db10 != V90M_NA;
@@ -165,6 +168,9 @@ static void edges(void)
     while (p.t_data < 0 && p.k < 8000L * 40) if (!cp_step(&p)) break;
     CHECK(p.t_data >= 0);
     nt = &v90m__answer(p.a.m)->v34.dx.note;
+    /* (#69) the echo search, on by default, armed at data mode: record 1 */
+    CHECK_EQ_I(v90m_get_decision(p.a.m, &d, sizeof d), (int)sizeof d);
+    CHECK_EQ_I(d.rule, V90M_RULE_ECHO_ARMED); CHECK_EQ_I((int)d.seq, 1);
     for (i = 0; i < 5; i++) {
         memset(&lc, 0, sizeof lc);
         lc.size = sizeof lc; lc.i_sent = 100u + (unsigned)i; lc.peer_busy = i == 4;
@@ -176,12 +182,12 @@ static void edges(void)
     for (i = 0; i < 4; i++) {
         memset(&d, 0xA5, sizeof d);
         CHECK_EQ_I(v90m_get_decision(p.a.m, &d, sizeof d), (int)sizeof d);
-        ok &= d.seq == (uint32_t)i + 2 && d.rule == V90M_RULE_UP_REFUSED && d.action == V90M_ACT_NONE;
+        ok &= d.seq == (uint32_t)i + 3 && d.rule == V90M_RULE_UP_REFUSED && d.action == V90M_ACT_NONE;
         ok &= d.link.size == sizeof d.link && d.link.i_sent == 101u + (unsigned)i && d.link.peer_busy == (i == 3);
     }
     CHECK(ok);
     CHECK_EQ_I(v90m_get_decision(p.a.m, &d, sizeof d), V90M_ESTATE);
-    printf("  five unread: the four newest kept (seq 2 to 5), each with the link counts reported before it: %s\n", ok ? "yes" : "no");
+    printf("  five unread: the four newest kept (seq 3 to 6), each with the link counts reported before it: %s\n", ok ? "yes" : "no");
     /* a program built against a smaller v90m_decision: its prefix */
     supnote(nt, SUPR_UP_REFUSED, SUPA_NONE, CEV_RATE_UP, 0);
     cp_step(&p);
@@ -190,7 +196,7 @@ static void edges(void)
         size_t cut = offsetof(v90m_decision, link), j;
         memset(&u, 0xA5, sizeof u);
         CHECK_EQ_I(v90m_get_decision(p.a.m, &u.d, cut), (int)sizeof u.d);
-        CHECK_EQ_I(u.d.size, cut); CHECK_EQ_I((int)u.d.seq, 6);
+        CHECK_EQ_I(u.d.size, cut); CHECK_EQ_I((int)u.d.seq, 7);
         ok = 1;
         for (j = cut; j < sizeof u.b; j++) ok &= u.b[j] == 0xA5;
         CHECK(ok);

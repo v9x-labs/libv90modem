@@ -5,8 +5,9 @@
  * each decision a note (supnote.h) that the API records as the supervisor's
  * (shadow 0). The engine carries them out (v34dxi.h): a renegotiation at the
  * same ceilings or lower or higher ones, a retrain, the end of the call.
- * With V90M_OPT_ECHO_SEARCH, two rungs under those: the echo search's
- * coast and repair (below, "the echo search"). See sup34.h. */
+ * With the echo search (on unless V90M_OPT_NO_ECHO_SEARCH), two rungs under
+ * those: the echo search's coast and repair (below, "the echo search").
+ * See sup34.h. */
 #include <string.h>
 #ifdef P34D_TRACE
 #include <stdio.h>
@@ -393,8 +394,8 @@ static void alarm_rule(v34dx_t *p, int32_t inrow)
     else resync_rule(p, inrow);
 }
 
-/* ---- the echo search (V90M_OPT_ECHO_SEARCH; Will Sowerbutts's voip-fixes
- * 690d636, 3ebd21f and 9e5b9f6, ported onto the rules above) ----
+/* ---- the echo search (on unless V90M_OPT_NO_ECHO_SEARCH; Will Sowerbutts's
+ * voip-fixes 690d636, 3ebd21f and 9e5b9f6, ported onto the rules above) ----
  *
  * In data mode the echo cancellers do not adapt. A packet network's jitter
  * buffer that grows or shrinks moves our echo, which is then no longer
@@ -424,9 +425,10 @@ static void alarm_rule(v34dx_t *p, int32_t inrow)
  * supervisor's ladder above is the one of record. Nor is his longer time
  * limit for a renegotiation the search watches (T_FIND_MS): line E's stays.
  * Opt-in: without a v34srch_t (v34dx_cfg.srch NULL) none of this runs, and
- * the engine costs a test a sample. */
+ * the engine costs a test a sample. With it, what runs on every sample and
+ * symbol while it is not searching is sup34.h's inline (#32). */
 
-#define FIND_FROM      160      /* symbols over the limit in a row: the search begins */
+#define FIND_FROM      SUP34_FIND_FROM
 #define FIND_EVERY     1024     /* samples correlated between its verdicts */
 #define FIND_MAX       16384    /* ... and at most, before it gives up */
 #define FIND_TOTAL     48000    /* 6 s: all of it, renegotiations included */
@@ -434,13 +436,13 @@ static void alarm_rule(v34dx_t *p, int32_t inrow)
 #define FIND_TRIES     2        /* its renegotiations */
 #define FIND_RESEND    2        /* times S is sent again in one */
 #define FIND_RN_MS     500      /* the far end answers our S within this and a round trip */
-#define GAP_MIN        40       /* received samples at 0 in a row: a slot the host filled */
 #define GAP_FOR        MS(4000) /* what the search takes from it, so long after */
-#define KEEP_EVERY     1024     /* symbols; timing's rate is taken over KEEP_MIN .. 8 of them */
+#define KEEP_EVERY     SUP34_KEEP_EVERY /* timing's rate is taken over KEEP_MIN .. 8 copies */
 #define KEEP_MIN       4
 #define PH_PTS         V34SRCH_PH_PTS
 #define PH_SKIP        80       /* symbols after a put-back before its points are taken */
-#define PH_OFF         (PH_SKIP + 1)
+#define PH_OFF         SUP34_PH_OFF
+typedef char sup34_ph_off[PH_OFF == PH_SKIP + 1 ? 1 : -1];
 #define PH_STEPS       256      /* of a quarter turn */
 #define PH_PER         4        /* steps tried a symbol */
 #define PH_FINE        64       /* points */
@@ -474,11 +476,32 @@ static int echo_matters(const ec_t *c, int32_t noise)
     return ((n >> 20) * (c->energy / EC_NTAP) >> 22) * 4 >= noise;
 }
 
-static void find_begin(v34srch_t *s, int far, int refill)
+/* the history again from here, where quiet left none (sup34.h) */
+static void hist_begin(v34srch_t *s)
 {
+    s->calm = 0;
+    if (s->quiet) { s->quiet = 0; s->hist_from = s->find.pos; }
+}
+
+static void find_begin(v34dx_t *p, int far, int refill)
+{
+    v34srch_t *s = p->cfg.srch;
+    uint32_t kept;
+    hist_begin(s);
     ecfind_start(&s->find);
     if (refill || far != s->find_far) s->find.upto += ECF_HIST;     /* its history is of another place */
     s->find_far = far;
+    /* (0.9.0, #32) where its history begins at hist_from, less than its
+     * first block reads: what was received, ECF_NEED_Y back from upto, it
+     * waits for (whole blocks); the estimate, ECF_NEED back, a lag whose
+     * block of it is not there yet is left out of that block (ecfind's
+     * from). On the search's usual start, ours of the error watch, SUP34_FIND_FROM
+     * symbols of history are there: the first only of the farthest lags */
+    kept = s->find.pos - s->hist_from;
+    if (kept >= ECF_NEED) return;
+    if ((int32_t)(s->hist_from + ECF_NEED_Y - s->find.upto) > 0)
+        s->find.upto += (s->hist_from + ECF_NEED_Y - s->find.upto + ECF_BLK - 1) / ECF_BLK * ECF_BLK;
+    s->find.from = s->hist_from;
 }
 
 /* the echo from beyond a packet network can move, the near hybrid's cannot:
@@ -490,17 +513,15 @@ static void find_start(v34dx_t *p)
     search_stop(s);
     s->find_t0 = p->now;
     s->find_trouble = 1;
-    find_begin(s, p->far_on && echo_matters(&p->fec, error_power(p, p->up.rx.mse)), 0);
+    find_begin(p, p->far_on && echo_matters(&p->fec, error_power(p, p->up.rx.mse)), 0);
 }
 
 /* the receiver as it is, every KEEP_EVERY symbols of good data (right
- * after a symbol: qamrx_clock) */
-static void keep(v34dx_t *p)
+ * after a symbol: qamrx_clock), from sup34__keep (sup34.h) */
+void sup34__search_keep(v34dx_t *p)
 {
     v34srch_t *s = p->cfg.srch;
     const qamrx_t *r = &p->up.rx;
-    s->favg = s->favg ? s->favg + r->freq - s->favg / 4096 : (int64_t)r->freq * 4096;
-    if (++s->keep_n < KEEP_EVERY) return;
     s->keep_n = 0; s->keep_i = (s->keep_i + 1) & 7;
     if (s->keeps < 8) s->keeps++;
     s->keep_at[s->keep_i].clock = qamrx_clock(r, p->now); s->keep_at[s->keep_i].nsym = r->nsym;
@@ -548,7 +569,7 @@ static void find_reneg(v34dx_t *p, int rule)
     v34srch_t *s = p->cfg.srch;
     supnote(&p->note, rule, SUPA_RENEG_SAME, rule == SUPR_ECHO_TX_SLIP ? CEV_FRAMES : CEV_OF(WHY_RX_ERRORS), 0);
     s->find_tries++; s->find_settle = 0; s->find_rn = 1; s->find_resent = 0;
-    find_begin(s, s->find_far, 0);
+    find_begin(p, s->find_far, 0);
     v34dx__neg_reset(p);
     start_reneg_tx(p);
 }
@@ -698,7 +719,7 @@ static int find_move(v34dx_t *p, int d, int rule)
     else { p->ecd.delay += d; p->far_back -= d; }
     s->finds++; s->find_moved++; s->find_settle = 1; s->find_good = 0; s->find_by = d;
     s->moved = 1; s->moved_t = p->now;
-    find_begin(s, s->find_far, 1);
+    find_begin(p, s->find_far, 1);
     s->resume = 1;
     return 0;
 }
@@ -749,7 +770,7 @@ static void find_tick(v34dx_t *p)
     if (late || (v != ECF_STAYED && n >= FIND_MAX)) { find_gives_up(p); return; }
     if (v != ECF_STAYED || s->ph_n != -PH_OFF || s->resume) return;
     if (s->find_moved) {
-        if (p->in_reneg && !b1) find_begin(s, s->find_far, 0);           /* watch on, through it */
+        if (p->in_reneg && !b1) find_begin(p, s->find_far, 0);           /* watch on, through it */
         else if (!b1 && p->up.q_bad == 0) ;                              /* (good so far) */
         else if ((s->find_settle || b1) && s->find_tries < FIND_TRIES) find_reneg(p, SUPR_ECHO_RENEG);
         else find_gives_up(p);
@@ -757,13 +778,13 @@ static void find_tick(v34dx_t *p)
     }
     if (p->in_reneg && !b1) {                       /* so far; from here on */
         s->find_stayed = !other;                   /* (the other is not looked at here) */
-        find_begin(s, s->find_far, 0);
+        find_begin(p, s->find_far, 0);
         return;
     }
     if (other) {
         s->find_2nd = 1;
         s->find_stayed = 0;
-        find_begin(s, !s->find_far, 0);
+        find_begin(p, !s->find_far, 0);
         return;
     }
     if (b1 || wait) find_gives_up(p);
@@ -820,7 +841,7 @@ static int search_b1(v34dx_t *p)
     if (s->b1_bad) return 1;    /* (said on every symbol) */
     if (!s->find_moved && s->find_stayed) { search_stop(s); return 0; }
     s->b1_bad = 1;
-    find_begin(s, s->find_far, 0);
+    find_begin(p, s->find_far, 0);
     if (s->find_moved) { supnote(&p->note, SUPR_ECHO_B1_RESUME, SUPA_REPAIR, CEV_B1, 0); s->resume = 1; }
     else supnote(&p->note, SUPR_ECHO_B1_WAIT, SUPA_COAST, CEV_B1, 0);
     return 1;
@@ -834,30 +855,46 @@ void sup34_search_init(v34dx_t *p)
     p->cfg.srch->ph_n = -PH_OFF;
 }
 
-void sup34_search_sample(v34dx_t *p, int16_t rxs, int16_t x1, int16_t x)
+/* sup34_search_sample (sup34.h) while it searches: the sample in its
+ * history, the samples at 0, and its verdicts */
+int sup34__search_put(v34dx_t *p, int16_t rxs, int16_t x1, int16_t x)
 {
     v34srch_t *s = p->cfg.srch;
-    int32_t e;
-    if (p->state < DX_P4_TRN) return;
     /* the echo the canceller searched for took out: the far one's or the near one's */
-    e = s->find_far ? x1 - x : rxs - x1;
+    int32_t e = s->find_far ? x1 - x : rxs - x1;
     ecfind_put(&s->find, e, x + e);
-    /* no line gives samples at exactly 0 for long: a slot filled */
-    if (rxs == 0) s->gap_run++;
-    else {
-        if (s->gap_run >= GAP_MIN) { s->gap_len = s->gap_run; s->gap_t = p->now; }
-        s->gap_run = 0;
-    }
-    if (s->find.on) find_tick(p);
-    if (s->find_rn && p->state != DX_FAILED && p->state != DX_RETRAIN) find_rn_tick(p);
+    sup34__gap(p, rxs);
+    return sup34__search_busy(p);
 }
 
-int sup34_search_symbol(v34dx_t *p, int was_ready, int ev)
+/* sup34__gap (sup34.h): a run of samples at 0 goes on, or ends */
+void sup34__gap_edge(v34dx_t *p, int16_t rxs)
+{
+    v34srch_t *s = p->cfg.srch;
+    if (rxs == 0) { s->gap_run++; return; }
+    if (s->gap_run >= SUP34_GAP_MIN) { s->gap_len = s->gap_run; s->gap_t = p->now; }
+    s->gap_run = 0;
+}
+
+/* ... and (sup34.h) after its history and the samples at 0, while it
+ * searches or in a renegotiation of its own (find_rn): 1, the engine failed
+ * or retrains */
+int sup34__search_busy(v34dx_t *p)
+{
+    v34srch_t *s = p->cfg.srch;
+    if (s->find.on) find_tick(p);
+    if (s->find_rn && p->state != DX_FAILED && p->state != DX_RETRAIN) find_rn_tick(p);
+    return p->state == DX_FAILED || p->state == DX_RETRAIN;
+}
+
+/* sup34_search_symbol (sup34.h) where there is something to begin, put
+ * back or check */
+int sup34__search_symbol(v34dx_t *p, int was_ready, int ev)
 {
     v34srch_t *s = p->cfg.srch;
     if (s->resume) resume(p);
     if (p->up.rx_ready && !p->in_reneg && p->up.q_bad == FIND_FROM) find_start(p);
-    if (p->up.rx_ready && !p->in_reneg && p->up.q_bad == 0 && !s->find.on && !s->coast) keep(p);
+    sup34__steady(p, 0);
     resume_point(p);
     if (!was_ready && p->up.rx_ready && ev == V34UP_B1_BAD) ev = V34UP_NONE;     /* (resumed) */
     if (!p->in_reneg) sane_tick(p);
@@ -869,12 +906,17 @@ void sup34_search_begin(v34dx_t *p)
     v34srch_t *s = p->cfg.srch;
     s->b1_bad = 0; s->coast = 0; s->resume = 0;
     s->ph_n = -PH_OFF; s->sane_on = 0;
+    hist_begin(s);                      /* (quiet only in data mode) */
 }
 
 void sup34_search_data(v34dx_t *p)
 {
     v34srch_t *s = p->cfg.srch;
     search_stop(s);
+    /* (#69) the first data mode of this start-up: the API records that the
+     * search runs (echo_armed: api/v90modem.c's armed_check), for a call's
+     * log on a line where it never finds anything */
+    if (!s->armed) s->armed = 1;
     /* (likely: its history then goes back) */
     s->find_far = p->far_on && echo_matters(&p->fec, error_power(p, p->up.mse_limit));
 }
@@ -934,7 +976,15 @@ void sup34_rules(v34dx_t *p, int ev, int32_t inrow)
     /* nothing wrong: is the line good again for more? (0.8.0) Not while
      * the search runs, nor (up-steps) while it checks the data after it */
     case V34UP_NONE:
-        if (s && s->find.on) break;
+        /* (#69) the host's slip report outranks a search that has moved
+         * nothing: the slip's run that the report names is the resync's,
+         * sooner than the search's verdicts and the alarm they hold (a
+         * reported slip cost as much as an unreported one with the search
+         * on: test_line_events' slips) */
+        if (s && s->find.on) {
+            if ((p->up_spare & DX_SLIP_ON) && !s->find_moved && !s->find_wait && rs_slip(p)) { search_stop(s); rs_tick(p); }
+            break;
+        }
         rs_tick(p);
         if (p->state == DX_DATA && !p->in_reneg && !(s && s->sane_on)) up_watch(p);
         /* (0.9.0, #30) the training watch, where nothing above began a renegotiation */

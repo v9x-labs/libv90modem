@@ -65,10 +65,10 @@
     -240: 12463 of 442172 bits wrong (the slip's: 937), restarts 1, stops 1, up; beyond the slip (no in-place re-alignment: E9, E10)
           unreported: 28908 wrong, restarts 1, stops 1, up
     +480: 12307 of 438834 bits wrong (the slip's: 1873), restarts 1, stops 1, up; beyond the slip (no in-place re-alignment: E9, E10)
-          unreported: 28982 wrong, restarts 1, stops 1, up
+          unreported: 33273 wrong, restarts 1, stops 1, up
     -480: 12460 of 442176 bits wrong (the slip's: 1873), restarts 1, stops 1, up; beyond the slip (no in-place re-alignment: E9, E10)
-          unreported: 29136 wrong, restarts 1, stops 1, up
-      false reports: restarts 0; bits wrong reported 123867, unreported 290034
+          unreported: 28837 wrong, restarts 1, stops 1, up
+      false reports: restarts 0; bits wrong reported 123867, unreported 294026
   V.34 at 3200, answerer hearing (28800 bit/s received):
       +1: 11453 of 408091 bits wrong (the slip's: 4), restarts 1, stops 1, up; beyond the slip (no in-place re-alignment: E9, E10)
           unreported: 28731 wrong, restarts 1, stops 1, up
@@ -109,10 +109,10 @@
     -240: 11382 of 408281 bits wrong (the slip's: 865), restarts 1, stops 1, up; beyond the slip (no in-place re-alignment: E9, E10)
           unreported: 26830 wrong, restarts 1, stops 1, up
     +480: 11382 of 405124 bits wrong (the slip's: 1729), restarts 1, stops 1, up; beyond the slip (no in-place re-alignment: E9, E10)
-          unreported: 26782 wrong, restarts 1, stops 1, up
+          unreported: 30883 wrong, restarts 1, stops 1, up
     -480: 11381 of 408282 bits wrong (the slip's: 1729), restarts 1, stops 1, up; beyond the slip (no in-place re-alignment: E9, E10)
-          unreported: 26908 wrong, restarts 1, stops 1, up
-      false reports: restarts 0; bits wrong reported 114302, unreported 330305
+          unreported: 26843 wrong, restarts 1, stops 1, up
+      false reports: restarts 0; bits wrong reported 114302, unreported 334341
   V.34 at 3200, caller hearing (28800 bit/s received):
       +1: 11533 of 407939 bits wrong (the slip's: 4), restarts 1, stops 1, up; beyond the slip (no in-place re-alignment: E9, E10)
           unreported: 28815 wrong, restarts 1, stops 1, up
@@ -218,7 +218,7 @@
     +480: 0 of 796800 bits wrong (the slip's: 3200), restarts 0, stops 0, up; within the slip
     -480: 210 of 799790 bits wrong (the slip's: 3200), restarts 0, stops 0, up; within the slip
       false reports: restarts 0; bits wrong reported 5974, unreported 63823
-  the rows that act on reports: bits wrong reported 859983, unreported 1982845
+  the rows that act on reports: bits wrong reported 859983, unreported 1990873
 4. report spam: a slip report and a hint every 100 ms for 60 s, the answerer hearing (and the caller)
   V.34 clean line: 600 reports taken, restarts 0 (unreported 0), up, 31200 bit/s at the end (unreported 31200)
   V.34 +-40 every 6 s: 560 reports taken, restarts 10 (unreported 10), up, 31200 bit/s at the end (unreported 31200)

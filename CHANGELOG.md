@@ -477,6 +477,161 @@ mapping and points checked against the Courier's own data at that rate).
   41.9 M at 14400 before. ARMv5 code +6.4 KB (`libv90modem.a` text,
   +1.0 %).
 
+### Changed, either role: V.34's echo search on by default (#69)
+
+The echo search (#26) now runs unless `V90M_OPT_NO_ECHO_SEARCH` (0x0002,
+new, in `.options` only; in `.modulations` 0x0002 is `V90M_MOD_V22`) is
+set. `V90M_OPT_ECHO_SEARCH` (0x0400), which turned it on, is still taken
+and changes nothing; with both set the search is off. A program that set
+0x0400 (v90d's `echo_search=on`) gets what it got. Live bench calls with
+it on (es69, 4 calls, V.34 both ways and V.90): no BLER, retrain or
+resend, no search loop. It runs in V.34 chosen by V.8, either role; V.90's
+and V.92's V.34 upstream have no search (#27), and neither option changes
+anything there.
+
+- `echo_armed` (`V90M_RULE_ECHO_ARMED`, appended after `V90M_RULE_V34_SLIP`;
+  `SUPR_ECHO_ARMED`): one record, action none, cause none, for each
+  start-up that reaches data mode with the search, so that a call's log
+  shows it ran on a line where it finds nothing (the bench's gap). Its
+  `ms` is 0 (data mode's own clock) and its measurements not yet taken.
+  The API records it (`armed_check`, at the end of the block): an engine
+  note written as data mode begins is taken as seen, as every first note
+  of a new connection is.
+- The host's slip report (`v90m_line_slip`) now outranks a search that has
+  moved nothing (`sup34_rules`): with the search running, a reported slip
+  cost as much as an unreported one (`test_line_events` failed with the
+  default on). Its reported rows are the same as main's.
+- Golden outputs re-recorded, each for this:
+  - `test_sup`: V.34's rungs 7c to 7f (the search's coast and repair).
+  - `test_sup_shadow`: the `echo_armed` count per call; new V.34 calls
+    with the search off, with 0x0400 (one record), with both (none);
+    171 to 199 checks.
+  - `test_decision`: `echo_armed` is record 1 of the V.34 call, the
+    others one later (the four newest kept: seq 3 to 6); 58 to 65 checks.
+  - `test_v34align`: 60 ms of zero, late, either end: wrong 8.0 to 9.2 %
+    in the 12 s after. The far signal gone 3 s, the answerer hearing it:
+    8.7 to 18.3 % wrong in the 20 s after. Its alarm waits while the
+    search looks for the echo in the noise (`echo_wait`, coast) and the
+    resync comes 1.17 s later (2.12 s into the noise, not 0.95), the
+    retrain's data 1.17 s later too; main with 0x0400 does the same (2.12
+    s). The caller hearing it: 8.0 to 8.1 %. Same restarts, same verdicts;
+    the status SNRs read after the retrain up to 1.2 dB apart.
+  - `test_rideout`: 60 ms of zero, late: 29000 to 33225 and 26800 to
+    30832 bits unchecked (a 0.14 s coast, then the same resync).
+  - `test_slips`: V.34 irregular, seed 5: a renegotiation more at each end
+    (36 and 37), 7006075 bits checked, not 7084946 (1.1 % fewer); the same
+    45.3 s below 31200 and the same end.
+  - `test_line_events`: the unreported +-480 rows (past the search's
+    +-320: it searches, then the rules): answering +480 28982 to 33273
+    wrong, -480 29136 to 28837; calling 26782 to 30883 and 26908 to 26843.
+- Fixture traces re-recorded: `v34a` (its `echo_armed` line);
+  `ht802-move` (a live call behind an HT802 whose echo moved): the search
+  finds +102, repairs at 12.94 s and renegotiates for our transmit's slip
+  at 13.05 s, where main resynced at 13.75 s; 98640 bits, not 91512.
+- The replay manifest re-recorded: every `.bits` and `.rc` the same. The
+  V.34 recordings' traces (`v34a`, `v34b`, `v34c`, `ab_cc_v34`,
+  `ab_cl_v34`, all eight sets) gain `echo_armed` lines, one each start-up
+  (`v34b` 3: two far-end retrains), and the search's own trace lines. The
+  other changed entries (`x2r1` to `x2r4`; `f1` to `f5`, `exp_1`,
+  `fin_48000`, `pd_*`, `pw_*`, `usr3` to `usr5`, `usr_c*` in the V.92
+  sets) were stale in main's manifest: main's tool prints them so.
+- Bearer A/B against main 775d7d7 (`bearer-trial`, V.34, audiocodes,
+  clean, drift+-100, dup, ht802v2, -sntp, -wrap, late and loss, seeds 1 to
+  10, 60 s): the default against main with 0x0400, 100 of 100 trials the
+  same; `-o 2` (off) against main's default, 100 the same; on against
+  off here, 100 the same. V.90, the default against main's: 100 the same.
+- #69's last point, #30's training watch: still needed. `test_slips`'
+  V.34 retrain in a burst without the watch is the same with the search
+  on: data again at 12000, 21600 at the end, 172 s below 31200; with the
+  watch, back to 31200 16.4 s after the burst. The search answers an echo
+  that moved; on the clean line after the burst no alarm comes, so it
+  never searches, and the cancellers trained on the noise stay as they
+  are. `V90M_OPT_RETRAIN_CLEAN` stays.
+- Tools: `v90m-replay -E0` turns it off (`-E` sets 0x0400: nothing now);
+  `bearer-trial -o 2` off; `RP_EXTRA=-E0 tools/replay-proof.sh diff REF`
+  for a run as before #69.
+- Cost: #32's (above), 0.77 % over off on ARMv5. Memory: `v34srch_t`
+  4 octets more (`armed`); `v90m_mem_size()` the same (107320 on x86-64).
+
+### Changed, either role: V.34's echo search costs less (#32)
+
+With the echo search on and nothing to search, V.34 now costs
+0.77 % over it off on ARMv5 (`make cost-v34`, data mode, second 10 to 11:
+32.68 million instructions a second of line, against 32.43 off), where it
+cost 3.00 % (33.40 million, main at 775d7d7). #69 turns the search on
+by default, so this is everyone's cost. A change of behaviour, small and
+only with the search on:
+
+- In good data (320 good symbols in a row on the fast path, 0.1 s at 3200
+  baud) the search keeps no history to correlate (`v34srch_t.quiet`,
+  `SUP34_QUIET_AFTER` in `modem/sup34.h`); the first symbol that is not
+  good, and every search, renegotiation and put-back, begins it again
+  (`hist_from`). A search begun with less than the 704 samples of the
+  estimate its first block reads makes do (`sup34.c`'s `find_begin`): a
+  lag whose block of the estimate would begin before the history is left
+  out of that block (`ecfind_t.from`, `ecfind_put`), every other block
+  summed as before; and one begun on the far end's S heard while quiet
+  waits for the 384 samples of what was received its first block reads
+  (48 ms). On the usual start, a search after V.34's error watch has
+  counted 160 bad symbols, 397 to 423 samples are kept and only the
+  farthest lags lose their first one to three blocks.
+- `test_echo_search`: every case recovers as before. 43 of 46 lines the
+  same (retrains, renegotiations, moves, rates, stopped and bad times);
+  `jump +44` with a far echo of 0.20 bad 0.3 s to 0.2 s; "no echo at the
+  far end, noise" 3 renegotiations ending at 19200 bit/s to 2 at 28800;
+  "an echo 800 samples later" (past the search's span: a retrain either
+  way) back at 26400 to 28800 after its retrain. Golden re-recorded for
+  these three lines only.
+- `test_ecfind` (new checks): with the history from 400 samples before
+  the search, every lag's sum is the exact sum of its blocks left in (484
+  lag blocks left out), and all nine moves are found to the sample after
+  as many samples as with the whole history.
+- The bearer A/B #64 and #59 used (`bearer-trial`, V.34, loss, late,
+  dup, ht802v2, audiocodes, drift+100 and drift-100, seeds 1 to 10, 60 s,
+  search on and off) is line for line the same as main's, as are 900 s
+  soaks of clean, loss, late, dup, drift±100, ht802v2 (-sntp, -wrap) and
+  audiocodes, and seven slip phases of drift±100 over 900 s: no call lost,
+  no time added. The replay proof with `-E` on both sides: 2528 of 2544
+  outputs the same; the 16 that differ are `v34a` and `v34b` in all eight
+  sets, only their search's own trace lines (lags and z found while it
+  searched noise); every decision, rate, retrain and bit the same.
+  `ht802-move` with `-E` (Will Sowerbutts's recording): the same two
+  decisions (`echo_moved, repair`, `echo_tx_slip, reneg_same`), 0.13 s
+  sooner, and the same 98640 bits.
+
+Underneath, unchanged in what it decides:
+
+- What runs on every sample and symbol while it does not search is
+  inline in `modem/sup34.h`, its fields at the front of `v34srch_t`; the
+  gap counter's rare edge out of line (`sup34__gap_edge`). The history is
+  stored halved and clamped only (`ecfind_keep`), its tail mirror and the
+  clamp of a half past int16 done once when a search starts
+  (`ecfind_start`); `test_ecfind`: three starts and two stops, 0 of 12722
+  searched samples differ from `ecfind_put`'s.
+- Off, every receiver drops the test of `QRX_COAST` (gone: `qamrx_coast()`
+  after a `qamrx_update` without timing) on every symbol: V.34 32.43
+  million, as main (+0.01 %); V.90 31.45 to 31.44.
+- Against 0.7.4, issue #32's base (V.34 33.44 million, V.90 31.22; Will
+  Sowerbutts's voip-fixes +1.53 % and +0.25 % on them): V.34 off 3.0 %
+  under it, on 2.3 % under; V.90 0.70 % over (main 0.74 %), with or
+  without the option (V.90 has no search: it does nothing there).
+  `v34_rx_inversions` was not ported (8e83d8c), and `keep()`, the gap
+  counter and the frequency average run only with the search on.
+  `v90m_mem_size()` is the same.
+- A search measured (`rec_v34 -s -m 160`: our echo moves 160 samples at
+  10 s; the search runs 0.65 s, moves the canceller, one renegotiation):
+  that second costs 43.47 million, 33 % over nothing to search; its
+  correlation some 80 %, its worst 10 ms block 104 % (the phase search
+  after the put-back). Will's figure was +67 % for up to 2 s; ours gives
+  up after 6 s at most (`FIND_TOTAL`).
+- `make cost-v34` counts both (new lines), and `tools/cost-check.sh`
+  keeps them as `v34.srch` and `v34.find` in `test/golden/costs.txt`, so
+  the search-on cost is held to 1 % like the rest; `make bench-v34`
+  records the moved-echo call and checks the host's and qemu's replays
+  with `bench_v34 -s` (new) send what the recorder did. `rec_v34` takes
+  `-s` (the search on) and `-m BY` (our echo moved at 10 s); without them
+  its recording is the same as before.
+
 ### Added, either role: V.34's slip watch (#68)
 
 `V90M_OPT_UP_SLIP_REPAIR` (V.90's, below) now covers V.34 itself, either

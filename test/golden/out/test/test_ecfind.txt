@@ -1,3 +1,14 @@
+  the history kept where nothing is searched (ecfind_keep), 12722 samples searched: 0 differ from ecfind_put's
+  a history from 400 samples before the search: 484 lag blocks left out, 0 lags' sums wrong
+  echo +160 samples, the history from 400 samples before: moved +160 after 7168 samples
+  echo -160 samples, the history from 400 samples before: moved -160 after 4096 samples
+  echo +80 samples, the history from 400 samples before: moved +80 after 10240 samples
+  echo +75 samples, the history from 400 samples before: moved +75 after 15360 samples
+  echo -89 samples, the history from 400 samples before: moved -89 after 7168 samples
+  echo +3 samples, the history from 400 samples before: moved +3 after 6144 samples
+  echo -3 samples, the history from 400 samples before: moved -3 after 6144 samples
+  echo +320 samples, the history from 400 samples before: moved +320 after 9216 samples
+  echo -320 samples, the history from 400 samples before: moved -320 after 4096 samples
   echo +160 samples: moved +160 after 7168 samples
   echo -160 samples: moved -160 after 4096 samples
   echo +80 samples: moved +80 after 10240 samples
@@ -10,4 +21,4 @@
   echo +160 under a far end of 6000 rms, 10 tries: found 6, with the hint (3ebd21f) 10; hinted where it stayed: moved 0
   echo +160 under a far end of 8000 rms, 10 tries: found 1, with the hint (3ebd21f) 7; hinted where it stayed: moved 0
   echo +160 under a far end of 10000 rms, 10 tries: found 0, with the hint (3ebd21f) 6; hinted where it stayed: moved 0
-ecfind: 15 checks, 0 failures
+ecfind: 20 checks, 0 failures

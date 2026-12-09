@@ -29,9 +29,6 @@
 #define QRX_SURE    64          /* with QRX_CARRIER: a point whose error passes sure_e2 does not
                                    steer the carrier: after a small phase hit the outer points
                                    fall in the wrong cells and would turn it further */
-#define QRX_COAST   128         /* not QRX_TIMING: the symbol clock goes on at the rate it has
-                                   (t_integ each symbol): a receiver put back (qamrx_put_back)
-                                   that adapts nothing until its carrier's phase is found */
 
 typedef struct {
     /* configuration */
@@ -122,6 +119,12 @@ typedef struct {
 uint32_t qamrx_clock(const qamrx_t *r, uint32_t samples);
 void qamrx_keep(const qamrx_t *r, int64_t favg, uint32_t clock, qamrx_keep_t *k);
 void qamrx_put_back(qamrx_t *r, const qamrx_keep_t *k, int64_t rate, uint32_t clock);
+/* After a symbol's qamrx_update without QRX_TIMING: the symbol clock goes on
+ * at the rate it has (t_integ). For a receiver put back that adapts nothing
+ * until its carrier's phase is found (v34up_data_coast). (Until 0.9.0's #32
+ * a flag of qamrx_update's, QRX_COAST, whose test every receiver paid on
+ * every symbol) */
+static inline void qamrx_coast(qamrx_t *r) { r->tnext += r->t_integ; }
 /* For data mode: x, or 0 when it is an impulse: more than 18 dB above the
  * input's RMS (64 times its power, bpw), and above QRX_BLANK_MAX however loud
  * the line, up to a line whose RMS is more than QRX_BLANK_MAX / 4.5 (-7.8

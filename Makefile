@@ -894,24 +894,46 @@ cost-k56: bench-k56 bench-v90 $(CNT_DEP)
 
 # ---- V.34 answering: record a simulated call, replay it on host and ARM ----
 V34_REC ?= $(BUILD)/v34_call.rec
+# ... and one with the echo search on (the engine's srch: rec_v34 -s), where at 10 s
+# our echo moves 160 samples (rec_v34 -s -m 160: a VoIP adapter's jitter
+# buffer that grew); the search runs some 0.65 s of the second after
+V34M_REC := $(BUILD)/v34_move.rec
 # cost-v34 counts ARM instructions per second of data mode for V.34 and, the
 # same way, for V.90 (whose data mode was timed on the real box), so the two
-# can be compared. Slow (minutes): qemu logs every instruction.
+# can be compared; and V.34's with the echo search on (#32): the same second
+# with nothing to search (0.8 % over it off), and the second of the
+# moved echo, most of it searching. Slow (minutes): qemu logs every
+# instruction.
 .PHONY: cost-v34
 cost-v34: bench-v34 bench-v90 $(CNT_DEP)
 	@head -c $$((2 * 8000 * 10)) $(V34_REC) > $(BUILD)/v34_a.rec; head -c $$((2 * 8000 * 11)) $(V34_REC) > $(BUILD)/v34_b.rec; \
+	 head -c $$((2 * 8000 * 10)) $(V34M_REC) > $(BUILD)/v34m_a.rec; head -c $$((2 * 8000 * 11)) $(V34M_REC) > $(BUILD)/v34m_b.rec; \
 	 head -c $$((8000 * 10)) $(V90_REC) > $(BUILD)/v90_a.rec; head -c $$((8000 * 11)) $(V90_REC) > $(BUILD)/v90_b.rec; \
-	 a=$$($(ARMCOUNT) $(abspath $(BUILD))/bench_v34.arm $(BUILD)/v34_a.rec); \
-	 b=$$($(ARMCOUNT) $(abspath $(BUILD))/bench_v34.arm $(BUILD)/v34_b.rec); \
-	 c=$$($(ARMCOUNT) $(abspath $(BUILD))/bench_v90.arm $(BUILD)/v90_a.rec); \
-	 d=$$($(ARMCOUNT) $(abspath $(BUILD))/bench_v90.arm $(BUILD)/v90_b.rec); \
+	 for r in v34_a v34_b; do \
+	   ( $(ARMCOUNT) $(abspath $(BUILD))/bench_v34.arm $(BUILD)/$$r.rec > $(BUILD)/$$r.cnt ) & \
+	   ( $(ARMCOUNT) $(abspath $(BUILD))/bench_v34.arm -s $(BUILD)/$$r.rec > $(BUILD)/$$r.s.cnt ) & \
+	 done; \
+	 for r in v34m_a v34m_b; do ( $(ARMCOUNT) $(abspath $(BUILD))/bench_v34.arm -s $(BUILD)/$$r.rec > $(BUILD)/$$r.s.cnt ) & done; \
+	 for r in v90_a v90_b; do ( $(ARMCOUNT) $(abspath $(BUILD))/bench_v90.arm $(BUILD)/$$r.rec > $(BUILD)/$$r.cnt ) & done; \
+	 wait; \
+	 a=$$(cat $(BUILD)/v34_a.cnt); b=$$(cat $(BUILD)/v34_b.cnt); c=$$(cat $(BUILD)/v90_a.cnt); d=$$(cat $(BUILD)/v90_b.cnt); \
+	 e=$$(cat $(BUILD)/v34_a.s.cnt); f=$$(cat $(BUILD)/v34_b.s.cnt); g=$$(cat $(BUILD)/v34m_a.s.cnt); h=$$(cat $(BUILD)/v34m_b.s.cnt); \
 	 echo "V.34 data mode: $$((b - a)) ARM instructions per second of line (second 10 to 11 of the call)"; \
 	 echo "V.90 data mode: $$((d - c)) ARM instructions per second of line (second 10 to 11 of the call)"; \
-	 echo "ratio V.34 / V.90: $$(( (b - a) * 100 / (d - c) )) %"
+	 echo "ratio V.34 / V.90: $$(( (b - a) * 100 / (d - c) )) %"; \
+	 echo "V.34 data mode, the echo search on: $$((f - e)) ARM instructions per second of line (second 10 to 11), $$(awk "BEGIN { printf \"%+.2f\", ($$((f - e)) - $$((b - a))) * 100 / $$((b - a)) }") % over it off"; \
+	 echo "V.34 data mode, the echo search on, our echo moved 160 samples at 10 s: $$((h - g)) ARM instructions per second of line (second 10 to 11), $$(awk "BEGIN { printf \"%+.1f\", ($$((h - g)) - $$((f - e))) * 100 / $$((f - e)) }") % over nothing to search"
 bench-v34: $(BUILD)/rec_v34 $(BUILD)/bench_v34 $(BUILD)/bench_v34.arm
 	$(abspath $(BUILD))/rec_v34 16 $(V34_REC)
 	$(abspath $(BUILD))/bench_v34 $(V34_REC)
 	$(QEMU) $(abspath $(BUILD))/bench_v34.arm $(V34_REC) | head -1
+	@$(abspath $(BUILD))/rec_v34 -s -m 160 16 $(V34M_REC) > $(BUILD)/v34_move.log || { cat $(BUILD)/v34_move.log; exit 1; }; \
+	 sed -n '/^echo search/p' $(BUILD)/v34_move.log; \
+	 r=$$(sed -n 's/^transmit hash //p' $(BUILD)/v34_move.log); \
+	 h=$$($(abspath $(BUILD))/bench_v34 -s $(V34M_REC) | sed -n 's/^tx hash //p'); \
+	 t=$$($(QEMU) $(abspath $(BUILD))/bench_v34.arm -s $(V34M_REC) | sed -n 's/^tx hash //p'); \
+	 [ -n "$$h" ] && [ "$$h" = "$$t" ] && [ "$$h" = "$$r" ] || { echo "bench_v34 -s: recorder $$r, host $$h, target $$t"; exit 1; }; \
+	 echo "bench_v34 -s (the echo moved at 10 s): recorder, host and target sent the same, tx hash $$h"
 $(BUILD)/rec_v34: tools/rec_v34.c rig/v34glue.h $(SIM_SRC) $(MODEM_SRC) $(HDRS)
 	@mkdir -p $(BUILD)
 	$(CC) $(T_CFLAGS) -o $@ tools/rec_v34.c $(SIM_SRC) $(MODEM_SRC) $(LDLIBS)

@@ -218,7 +218,7 @@ typedef enum {
  * offered (V90M_MOD_V32TERBO, issue #42), with V8_MOD_V32: the V.32bis
  * engine is given 16800 and 19200 under the ceiling (ans_start_v32) */
 #define ANS_V8_OPT_V32TERBO 0x08u
-/* ... and (0.9.0, #26) V.34's echo search (V90M_OPT_ECHO_SEARCH; u.v34w.srch,
+/* ... and (0.9.0, #26) V.34's echo search (unless V90M_OPT_NO_ECHO_SEARCH; u.v34w.srch,
  * modem/sup34.c), when V.8 chose V.34 */
 #define ANS_V8_OPT_V34_ECHO_SEARCH 0x10u
 /* ... and (0.9.0, #58) V.32bis's and V.32terbo's slip watch (V90M_OPT_V32_SLIP_REPAIR;
@@ -366,7 +366,7 @@ typedef struct {
      * others; V.22 and V.21, which may follow it, keep their own storage).
      * u.qc: short Phase 1 of V.92's Quick Connect, during ANS_QC only
      * (after V.8, before Phase 2: none of the others is in use then).
-     * u.v34w.srch (0.9.0, #26): V.34's echo search (V90M_OPT_ECHO_SEARCH),
+     * u.v34w.srch (0.9.0, #26): V.34's echo search (unless V90M_OPT_NO_ECHO_SEARCH),
      * from ANS_V34's Phase 3 on when V.8 chose V.34 (ans_start_v34): x2
      * and K56flex leave V.34 at its Phase 2, never to come back, and the
      * others are not V.34. Not when V.90's Phase 2 chose V.34

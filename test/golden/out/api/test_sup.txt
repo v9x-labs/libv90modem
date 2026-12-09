@@ -1,7 +1,7 @@
 probe_db10_32 against probe_db10: 200000 of 200000 pairs the same
 v34
-  answerer: phase 1 rungs 7c evid 000 ms 5000 snr 370 avg 366 margin 51 fit 264 step 0 best -32768 level -1 below 0 run 0 hole 65535/65535 rates 28800/31200
-  caller: phase 1 rungs 7c evid 000 ms 5030 snr 370 avg 366 margin 71 fit 264 step 0 best -32768 level 3 below 0 run 0 hole 65535/65535 rates 31200/28800
+  answerer: phase 1 rungs 7f evid 000 ms 5000 snr 370 avg 366 margin 51 fit 264 step 0 best -32768 level -1 below 0 run 0 hole 65535/65535 rates 28800/31200
+  caller: phase 1 rungs 7f evid 000 ms 5030 snr 370 avg 366 margin 71 fit 264 step 0 best -32768 level 3 below 0 run 0 hole 65535/65535 rates 31200/28800
 v90
   answerer: phase 1 rungs 7c evid 000 ms 5010 snr 366 avg 366 margin 51 fit 264 step 0 best -32768 level 1 below 0 run 0 hole 65535/65535 rates 36000/31200
   caller: phase 1 rungs 7c evid 000 ms 5000 snr 420 avg -32768 margin 55 fit -32768 step 0 best -32768 level -32768 below 0 run 0 hole 65535/65535 rates 31200/36000

@@ -12,7 +12,8 @@
  *     more bits right than off;
  *   - clean, loss, dup and ht802v2-wrap: on, no repair at all and the same
  *     bits as off (the watch reads no slip where there is none);
- *   - with the echo search (V90M_OPT_ECHO_SEARCH) at both ends too, drift+60
+ *   - with the echo search at both ends too (the default since #69; the
+ *     cases above have it off, V90M_OPT_NO_ECHO_SEARCH), drift+60
  *     both ways: the same as without it (the search finds no echo moved,
  *     and stands aside).
  * Printed per case: per mille delivered right, bits checked and wrong,
@@ -26,6 +27,9 @@
 #include "bearerrun.h"
 
 #define WITH V90M_OPT_UP_SLIP_REPAIR
+/* (#69) the echo search off, as before #69 made it the default: the "+es"
+ * case below has it */
+#define ES_OFF V90M_OPT_NO_ECHO_SEARCH
 
 /* which way the drift goes: the other is clean */
 enum { TO_ANS, TO_CALL, BOTH };
@@ -135,20 +139,20 @@ int main(void)
     printf("v34_upslip: V.34's slip watch (V90M_OPT_UP_SLIP_REPAIR) off and on, both ends\n");
     for (j = 0; j < 5; j++)
         for (w = TO_ANS; w <= BOTH; w++) {
-            run(drift[j], w, 0, &off);
-            run(drift[j], w, WITH, &on);
+            run(drift[j], w, ES_OFF, &off);
+            run(drift[j], w, WITH | ES_OFF, &on);
             show(drift[j], way_name[w], "off", &off); show(drift[j], way_name[w], "on", &on);
             held(w, &off, &on);
         }
     for (j = 0; j < 4; j++) {
-        run(none[j], BOTH, 0, &off);
-        run(none[j], BOTH, WITH, &on);
+        run(none[j], BOTH, ES_OFF, &off);
+        run(none[j], BOTH, WITH | ES_OFF, &on);
         show(none[j], "both", "on", &on);
         CHECK(on.r.data);
         same(&off, &on);
     }
-    run("drift+60", BOTH, WITH, &on);
-    run("drift+60", BOTH, WITH | V90M_OPT_ECHO_SEARCH, &both);
+    run("drift+60", BOTH, WITH | ES_OFF, &on);
+    run("drift+60", BOTH, WITH, &both);             /* (the echo search on: the default since #69) */
     show("drift+60", "both", "+es", &both);
     CHECK_EQ_I(both.bad_rec, 0);
     CHECK_EQ_I(both.slips[0], on.slips[0]); CHECK_EQ_I(both.slips[1], on.slips[1]);

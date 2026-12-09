@@ -41,9 +41,10 @@
 #                                     scanner reaches a recording
 #
 # RP_EXTRA: flags added to every replay of this tree's tool (not REF's, in
-# diff; record refuses it): RP_EXTRA=-E tools/replay-proof.sh diff main, the
-# echo search (0.9.0, #26) on every recording against main without it;
-# RP_EXTRA=-T, V.32's slip watch (0.9.0, #58) likewise.
+# diff; record refuses it): RP_EXTRA=-E0 tools/replay-proof.sh diff REF, the
+# echo search (0.9.0, #26; on by default since #69) off on every recording,
+# against a REF from before #69 (where it was off); RP_EXTRA=-T, V.32's slip
+# watch (0.9.0, #58), on every recording against REF without it.
 #
 # RECS (default /home/georgica/sync-build/live-050) holds the recordings; they
 # are private and never in the repository: test/golden/recordings.sha256 is
