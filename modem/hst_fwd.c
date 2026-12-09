@@ -1079,8 +1079,14 @@ static void symbol(hst_frx_t *r)
          * line the error is near -19 dB, and the hold never comes). Taken
          * from before the window (the error over 16 symbols 8 back does
          * not overlap it): r->mse itself, taken then, was biased low on a
-         * poor line, and data mode was declared at 6 dB */
-        if (r->offw == 0) r->mse0 = r->msh[r->nsym & 7];
+         * poor line, and data mode was declared at 6 dB. From a kept
+         * equaliser, only while TRN is heard (the 8 points back are TRN's):
+         * the error starts at the first point's, which there can be near
+         * -35 dB on AB, and climbs over 16 symbols to the training's own;
+         * taken on AB the gate shut on TRN, data mode came 70 ms before
+         * the data and the lock went (a Courier, bench call hstcall7-4,
+         * test_hst_fwd courier_keq). A fresh equaliser's start is high */
+        if (r->offw == 0 && (!r->eq.valid || r->trn >= 0)) r->mse0 = r->msh[r->nsym & 7];
         r->msh[r->nsym & 7] = r->mse;
         r->sh = ((r->sh << 2) | (uint32_t)st) & 0xFFFFu;
         if (r->nsym >= 8 && ((r->sh ^ (r->sh >> 4)) & 0x0FFFu) == 0 && (r->sh & 3u) != ((r->sh >> 2) & 3u)) r->alt = 0;

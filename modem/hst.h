@@ -634,7 +634,8 @@ typedef struct {
     int32_t    fast;                  /* still on the fast steps */
     uint32_t   offw;                  /* off the 4 points: the last 8 symbols, bit 0 the newest */
     int32_t    mse;                   /* |e|^2 / |d|^2 (65536 = 0 dB), smoothed over 16 symbols */
-    int32_t    mse0;                  /* mse before the last 8 points, while none is off */
+    int32_t    mse0;                  /* mse before the last 8 points, while none is off (from a kept
+                                       * equaliser, only while TRN is heard) */
     int32_t    msh[8];                /* mse over the last 8 symbols */
     int32_t    hzr[8], hzi[8];        /* the last 8 points, for the decoder at the switch */
     uint32_t   sh;                    /* the last 8 decisions (A..D), 2 bits each, the newest lowest */
