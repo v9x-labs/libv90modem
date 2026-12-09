@@ -83,7 +83,7 @@ void vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn p
 {
     unsigned i;
     v->state = VFCA_ANS; v->err = VFCA_OK;
-    v->heard800 = v->s_heard = v->synced = 0; v->clr = 0;
+    v->heard800 = v->s_heard = v->synced = 0; v->clr = 0; v->clr_sym = 0;
     memset(&v->note, 0, sizeof v->note);
     v->t = 0; v->t_end = -1;
     v->gain = clip_gain(gain_q12);
@@ -136,6 +136,19 @@ static void tx_begin(vfc_ans_t *v, unsigned n_s)
     vfc_mod_init(&v->mod, v->gain);
     vfc_trn_init(&v->trn, V34_GPA, n_s);
     v->sym = 0;
+}
+
+/* once the host has cleared down (vfc.h VFC_CD_*): the rest of its data,
+ * our cleardown, then silence */
+static void cd_push(vfc_ans_t *v)
+{
+    if (v->clr_sym < VFC_CD_DATA)
+        vfc_mod_push_pt(&v->mod, vfc_enc_symbol(&v->enc), (v->trn.q + 2u) & 3u);
+    else if (v->clr_sym < VFC_CD_DATA + VFC_CD_LEN)
+        vfc_mod_push_q(&v->mod, vfc_cd_q(&v->trn, v->clr_sym - VFC_CD_DATA, 1));
+    else
+        vfc_mod_push(&v->mod, 0, 0);
+    if (v->clr_sym < VFC_CD_END) v->clr_sym++;
 }
 
 /* the receiver's symbol k (spec 7.7) */
@@ -360,7 +373,11 @@ static int16_t tick_state(vfc_ans_t *v, int16_t rx)
         y = vfc_mod_out(&v->mod);
         break;
     case VFCA_DATA:
-        while (vfc_mod_want(&v->mod)) { vfc_mod_push_pt(&v->mod, vfc_enc_symbol(&v->enc), (v->trn.q + 2u) & 3u); v->sym++; }
+        while (vfc_mod_want(&v->mod)) {
+            if (v->clr) cd_push(v);
+            else vfc_mod_push_pt(&v->mod, vfc_enc_symbol(&v->enc), (v->trn.q + 2u) & 3u);
+            v->sym++;
+        }
         y = vfc_mod_out(&v->mod);
         if (v->rx_data_at < 0 && v->sym > TX_E_WAIT) fail(v, VFCA_ERR_NO_E);
         else if (v->rx_data_at >= 0) lost_watch(v, rx);

@@ -41,11 +41,13 @@ yet tried live against a real V.FC modem in either role. From our own spec of th
   at the bench's -12 dBm0, every V.FC signal at it): CONNECT 14400/VFC/LAPM
   2 of 2, with the ID only 4 dB under the tone (`vfc/README.md`,
   "Level"). The Courier's block errors there were our hangup's (below).
-- `v90m_cleardown` in V.FC data mode, either role: V90M_OK, our carrier held
-  700 ms with the host's bits (`VFC_CLEAR_MS`), then `V90M_END_CLEARDOWN_OURS`.
-  Before, nothing to send: the host stopped at once, and a Courier, which
-  holds its carrier about 0.5 s after V.42's DISC and UA, counted 4 to 7
-  BLERs a call on our silent line (`vfc/README.md`, "Hanging up").
+- `v90m_cleardown` in V.FC data mode, either role: V90M_OK, 80 ms more of
+  the host's bits, then the cleardown a Courier sends (a pattern, its
+  reversal, R with no rate for 350 ms: DG898 Function 75), 451 ms in all,
+  then `V90M_END_CLEARDOWN_OURS`. Before, nothing to send: the host
+  stopped at once, and a Courier, which holds its carrier about 0.5 s
+  after V.42's DISC and UA, counted 4 to 7 BLERs a call on our silent line
+  (`vfc/README.md`, "Hanging up").
 - The far modem's cleardown in V.FC data mode, either role:
   `V90M_END_CLEARDOWN_FAR`. A Courier hanging up sends R with no rate
   (DG898 Function 75) for 330 to 385 ms before it drops its carrier; we

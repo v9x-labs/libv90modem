@@ -201,9 +201,23 @@ Courier's own.
 
 ## Hanging up
 
-`v90m_cleardown` in data mode holds our carrier `VFC_CLEAR_MS` (700 ms),
-the host's bits going on, then ends the call (`V90M_END_CLEARDOWN_OURS`).
-Before it, V.FC had nothing to send, so the host stopped the line at once.
+`v90m_cleardown` in data mode sends what a Courier sends when it hangs up
+(below, "The far modem's cleardown"), then ends the call
+(`V90M_END_CLEARDOWN_OURS`): `VFC_CD_DATA` (80 ms) more of the host's
+bits, a Courier's gap from its DISC to its cleardown (62.157 s to 62.238 s
+in `vfc2-courier-calls-1`), so V.42's UA gets out; `VFC_CD_PRE` (57)
+symbols of one pattern (calling: one point; answering: two, 180 degrees
+apart) and `VFC_CD_REV` (8) of it reversed; R with no rate 150 times
+(1200 symbols, 350 ms) through our start-up scrambler; 8 silent symbols.
+451 ms in all, at the data's level as the Courier's (66.7 dB on the
+bench's line, its data and its cleardown alike). Our own receiver hears
+it 72 symbols into the R (`test/api/test_vfc_api`, "our cleardown") and
+ends `V90M_END_CLEARDOWN_FAR`. Not yet tried against a live Courier.
+
+The first fix (#67) held our carrier `VFC_CLEAR_MS` (700 ms) with the
+host's bits; live, it took the Courier's BLERs from 4 to 7 a call to 0
+(four calls). Before that hold, V.FC had nothing to send, so the host
+stopped the line at once.
 
 Why, from the bench (2026-12-09, `vfc2-*`, e7bc917): at the new level the
 Courier still counted BLERs, 4 and 5 calling us, 7 and 7 called by us,

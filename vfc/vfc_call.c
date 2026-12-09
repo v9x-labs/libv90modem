@@ -100,7 +100,7 @@ void vfc_call_init(vfc_call_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn
 {
     unsigned i;
     v->state = VFCC_WATCH; v->err = VFCC_OK;
-    v->id_ok = 0; v->rx_stage = RXS_OFF; v->clr = 0;
+    v->id_ok = 0; v->rx_stage = RXS_OFF; v->clr = 0; v->clr_sym = 0;
     memset(&v->note, 0, sizeof v->note);
     v->gain = clip_gain(gain_q12);
     v->n = 0; v->t = 0;
@@ -588,9 +588,27 @@ static int seq2_push(vfc_call_t *v)
     return 1;
 }
 
+/* once the host has cleared down (vfc.h VFC_CD_*): the rest of its data,
+ * our cleardown, then silence */
+static void cd_push(vfc_call_t *v)
+{
+    if (v->clr_sym < VFC_CD_DATA)
+        vfc_mod_push_pt(&v->mod, vfc_enc_symbol(&v->enc), (v->trn.q + 2u) & 3u);
+    else if (v->clr_sym < VFC_CD_DATA + VFC_CD_LEN)
+        vfc_mod_push_q(&v->mod, vfc_cd_q(&v->trn, v->clr_sym - VFC_CD_DATA, 0));
+    else
+        vfc_mod_push(&v->mod, 0, 0);
+    if (v->clr_sym < VFC_CD_END) v->clr_sym++;
+}
+
+/* data mode's symbols */
 static void data_push(vfc_call_t *v)
 {
-    while (vfc_mod_want(&v->mod)) { vfc_mod_push_pt(&v->mod, vfc_enc_symbol(&v->enc), (v->trn.q + 2u) & 3u); v->sym++; }
+    while (vfc_mod_want(&v->mod)) {
+        if (v->clr) cd_push(v);
+        else vfc_mod_push_pt(&v->mod, vfc_enc_symbol(&v->enc), (v->trn.q + 2u) & 3u);
+        v->sym++;
+    }
 }
 
 /* our training 1's next sample; from its sequence 2's S heard + 25.5 ms,
