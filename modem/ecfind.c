@@ -7,18 +7,24 @@
 
 typedef char ecf_hist_fits[ECF_HIST >= ECF_LAGS + 2 * ECF_BLK && ECF_YHIST >= ECF_SPAN + 2 * ECF_BLK && ECF_SPAN % ECF_BLK == 0 ? 1 : -1];
 
-/* halved: eight products then fit an int32 */
-#define HALF_MAX 16383
-static int16_t half(int32_t v)
+/* what ecfind_keep put (an int16 half) within +-ECF_HALF_MAX, as
+ * ecfind_half has it; what ecfind_put put stays */
+static void within(int16_t *v, int n)
 {
-    v >>= 1;
-    return (int16_t)(v > HALF_MAX ? HALF_MAX : v < -HALF_MAX ? -HALF_MAX : v);
+    int i;
+    for (i = 0; i < n; i++)
+        if (v[i] > ECF_HALF_MAX) v[i] = ECF_HALF_MAX;
+        else if (v[i] < -ECF_HALF_MAX) v[i] = -ECF_HALF_MAX;
 }
 
 void ecfind_start(ecfind_t *f)
 {
     memset(f->c, 0, sizeof f->c);
     f->n = 0; f->ee = 0; f->on = 1;
+    /* the history as ecfind_put would have it */
+    within(f->e, ECF_HIST);
+    within(f->y, ECF_YHIST);
+    memcpy(&f->e[ECF_HIST], f->e, ECF_BLK * sizeof f->e[0]);
     /* the first whole block that begins after now */
     f->upto = (f->pos / ECF_BLK + 1) * ECF_BLK + ECF_BLK;
     f->lag = ECF_LAGS;
@@ -45,9 +51,9 @@ void ecfind_put(ecfind_t *f, int32_t e, int32_t y)
 {
     uint32_t i, j;
     int to;
-    f->e[f->pos & (ECF_HIST - 1)] = half(e);
-    if ((f->pos & (ECF_HIST - 1)) < ECF_BLK) f->e[ECF_HIST + (f->pos & (ECF_HIST - 1))] = half(e);
-    f->y[f->pos & (ECF_YHIST - 1)] = half(y);
+    f->e[f->pos & (ECF_HIST - 1)] = ecfind_half(e);
+    if ((f->pos & (ECF_HIST - 1)) < ECF_BLK) f->e[ECF_HIST + (f->pos & (ECF_HIST - 1))] = ecfind_half(e);
+    f->y[f->pos & (ECF_YHIST - 1)] = ecfind_half(y);
     f->pos++;
     if (!f->on || (int32_t)(f->pos - f->upto) < 0) return;
     i = f->pos - f->upto;

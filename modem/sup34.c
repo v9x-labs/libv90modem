@@ -424,9 +424,10 @@ static void alarm_rule(v34dx_t *p, int32_t inrow)
  * supervisor's ladder above is the one of record. Nor is his longer time
  * limit for a renegotiation the search watches (T_FIND_MS): line E's stays.
  * Opt-in: without a v34srch_t (v34dx_cfg.srch NULL) none of this runs, and
- * the engine costs a test a sample. */
+ * the engine costs a test a sample. With it, what runs on every sample and
+ * symbol while it is not searching is sup34.h's inline (#32). */
 
-#define FIND_FROM      160      /* symbols over the limit in a row: the search begins */
+#define FIND_FROM      SUP34_FIND_FROM
 #define FIND_EVERY     1024     /* samples correlated between its verdicts */
 #define FIND_MAX       16384    /* ... and at most, before it gives up */
 #define FIND_TOTAL     48000    /* 6 s: all of it, renegotiations included */
@@ -434,13 +435,13 @@ static void alarm_rule(v34dx_t *p, int32_t inrow)
 #define FIND_TRIES     2        /* its renegotiations */
 #define FIND_RESEND    2        /* times S is sent again in one */
 #define FIND_RN_MS     500      /* the far end answers our S within this and a round trip */
-#define GAP_MIN        40       /* received samples at 0 in a row: a slot the host filled */
 #define GAP_FOR        MS(4000) /* what the search takes from it, so long after */
-#define KEEP_EVERY     1024     /* symbols; timing's rate is taken over KEEP_MIN .. 8 of them */
+#define KEEP_EVERY     SUP34_KEEP_EVERY /* timing's rate is taken over KEEP_MIN .. 8 copies */
 #define KEEP_MIN       4
 #define PH_PTS         V34SRCH_PH_PTS
 #define PH_SKIP        80       /* symbols after a put-back before its points are taken */
-#define PH_OFF         (PH_SKIP + 1)
+#define PH_OFF         SUP34_PH_OFF
+typedef char sup34_ph_off[PH_OFF == PH_SKIP + 1 ? 1 : -1];
 #define PH_STEPS       256      /* of a quarter turn */
 #define PH_PER         4        /* steps tried a symbol */
 #define PH_FINE        64       /* points */
@@ -494,13 +495,11 @@ static void find_start(v34dx_t *p)
 }
 
 /* the receiver as it is, every KEEP_EVERY symbols of good data (right
- * after a symbol: qamrx_clock) */
-static void keep(v34dx_t *p)
+ * after a symbol: qamrx_clock), from sup34__keep (sup34.h) */
+void sup34__search_keep(v34dx_t *p)
 {
     v34srch_t *s = p->cfg.srch;
     const qamrx_t *r = &p->up.rx;
-    s->favg = s->favg ? s->favg + r->freq - s->favg / 4096 : (int64_t)r->freq * 4096;
-    if (++s->keep_n < KEEP_EVERY) return;
     s->keep_n = 0; s->keep_i = (s->keep_i + 1) & 7;
     if (s->keeps < 8) s->keeps++;
     s->keep_at[s->keep_i].clock = qamrx_clock(r, p->now); s->keep_at[s->keep_i].nsym = r->nsym;
@@ -834,30 +833,37 @@ void sup34_search_init(v34dx_t *p)
     p->cfg.srch->ph_n = -PH_OFF;
 }
 
-void sup34_search_sample(v34dx_t *p, int16_t rxs, int16_t x1, int16_t x)
+/* sup34_search_sample (sup34.h) while it searches: the sample in its
+ * history, the samples at 0, and its verdicts */
+int sup34__search_put(v34dx_t *p, int16_t rxs, int16_t x1, int16_t x)
 {
     v34srch_t *s = p->cfg.srch;
-    int32_t e;
-    if (p->state < DX_P4_TRN) return;
     /* the echo the canceller searched for took out: the far one's or the near one's */
-    e = s->find_far ? x1 - x : rxs - x1;
+    int32_t e = s->find_far ? x1 - x : rxs - x1;
     ecfind_put(&s->find, e, x + e);
-    /* no line gives samples at exactly 0 for long: a slot filled */
-    if (rxs == 0) s->gap_run++;
-    else {
-        if (s->gap_run >= GAP_MIN) { s->gap_len = s->gap_run; s->gap_t = p->now; }
-        s->gap_run = 0;
-    }
-    if (s->find.on) find_tick(p);
-    if (s->find_rn && p->state != DX_FAILED && p->state != DX_RETRAIN) find_rn_tick(p);
+    sup34__gap(s, rxs, p->now);
+    return sup34__search_busy(p);
 }
 
-int sup34_search_symbol(v34dx_t *p, int was_ready, int ev)
+/* ... and (sup34.h) after its history and the samples at 0, while it
+ * searches or in a renegotiation of its own (find_rn): 1, the engine failed
+ * or retrains */
+int sup34__search_busy(v34dx_t *p)
+{
+    v34srch_t *s = p->cfg.srch;
+    if (s->find.on) find_tick(p);
+    if (s->find_rn && p->state != DX_FAILED && p->state != DX_RETRAIN) find_rn_tick(p);
+    return p->state == DX_FAILED || p->state == DX_RETRAIN;
+}
+
+/* sup34_search_symbol (sup34.h) where there is something to begin, put
+ * back or check */
+int sup34__search_symbol(v34dx_t *p, int was_ready, int ev)
 {
     v34srch_t *s = p->cfg.srch;
     if (s->resume) resume(p);
     if (p->up.rx_ready && !p->in_reneg && p->up.q_bad == FIND_FROM) find_start(p);
-    if (p->up.rx_ready && !p->in_reneg && p->up.q_bad == 0 && !s->find.on && !s->coast) keep(p);
+    if (p->up.rx_ready && !p->in_reneg && p->up.q_bad == 0 && !s->find.on && !s->coast) sup34__keep(p);
     resume_point(p);
     if (!was_ready && p->up.rx_ready && ev == V34UP_B1_BAD) ev = V34UP_NONE;     /* (resumed) */
     if (!p->in_reneg) sane_tick(p);

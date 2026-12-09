@@ -131,8 +131,8 @@ static void run(const scen_t *s, res_t *o)
                 dr = (int32_t)(rng_gauss(&grng) * QRX_REF); di = (int32_t)(rng_gauss(&grng) * QRX_REF);
                 mu = 11;
             }
-            if (s->spoil && back_at >= 0 && n <= back_at + COAST_N) flags = QRX_COAST;
-            qamrx_update(&rx, dr, di, flags, mu);
+            if (s->spoil && back_at >= 0 && n <= back_at + COAST_N) { qamrx_update(&rx, dr, di, 0, mu); qamrx_coast(&rx); }
+            else qamrx_update(&rx, dr, di, flags, mu);
             if (s->spoil) {
                 clk = qamrx_clock(&rx, (uint32_t)(i + 1));
                 if (back_at >= 0 && n <= back_at + COAST_N && clk - clk_prev != (uint32_t)rx.t_integ) o->clock_coast++;
@@ -326,7 +326,7 @@ int main(void)
     CHECK_NEAR(o.cen1 / 256.0, o.cen0 / 256.0, 0.5);
     CHECK_NEAR(o.freq_hz, -5.0, 0.5);
 
-    /* kept, spoilt, put back (qamrx_keep / qamrx_put_back, QRX_COAST; Will
+    /* kept, spoilt, put back (qamrx_keep / qamrx_put_back, qamrx_coast; Will
      * Sowerbutts's voip-fixes 690d636): 2000 symbols adapted on random
      * points, as on an echo that moved, take the taps, the carrier and the
      * timing anywhere; put back, the taps as they were, the clock coasting

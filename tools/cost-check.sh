@@ -50,7 +50,9 @@ metrics() {
     case $1 in
     x2)  sed -n 's/^x2 data mode: \([0-9]*\) ARM.*/x2 \1/p; s/^V\.90 data mode: \([0-9]*\) ARM.*/v90 \1/p' ;;
     k56) sed -n 's/^k56 data mode: \([0-9]*\) ARM.*/k56 \1/p' ;;
-    v34) sed -n 's/^V\.34 data mode: \([0-9]*\) ARM.*/v34 \1/p; s/^V\.90 data mode: \([0-9]*\) ARM.*/v90.s10 \1/p' ;;
+    v34) sed -n 's/^V\.34 data mode: \([0-9]*\) ARM.*/v34 \1/p; s/^V\.90 data mode: \([0-9]*\) ARM.*/v90.s10 \1/p
+                 s/^V\.34 data mode, the echo search on: \([0-9]*\) ARM.*/v34.srch \1/p
+                 s/^V\.34 data mode, the echo search on, our echo moved [0-9]* samples.*: \([0-9]*\) ARM.*/v34.find \1/p' ;;
     v90a) sed -n 's/^V\.90 downstream receiver, \([0-9]*\) ppm: data mode \([0-9]*\) ARM.*Sd and TRN1d (0\.7 s) \([0-9]*\)$/v90a.\1ppm \2\
 v90a.\1ppm.train \3/p' ;;
     v90c) sed -n 's/^V\.90 caller, \([0-9]*\) ppm: data mode \([0-9]*\) ARM.*/v90c.\1ppm \2/p' ;;
@@ -74,8 +76,8 @@ bell\1 \3/p' ;;
 # how many counts each target gives
 want() {
     case $1 in
-    k56|v92a) echo 1 ;; x2|v34|v90c|v92c|hst|hst-fwd) echo 2 ;; v42) echo 3 ;;
-    v90a|bell|hst-back) echo 4 ;; x2-v42) echo 6 ;; *) echo 0 ;;
+    k56|v92a) echo 1 ;; x2|v90c|v92c|hst|hst-fwd) echo 2 ;; v42) echo 3 ;;
+    v34|v90a|bell|hst-back) echo 4 ;; x2-v42) echo 6 ;; *) echo 0 ;;
     esac
 }
 

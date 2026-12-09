@@ -1179,9 +1179,18 @@ run), and an x2 client sent from V.34's Phase 2 to x2 (the V.34 engine
 never ran a sample of Phase 3 or data). `make check-asan-echo` runs it and
 `test_echo_search` under ASan; `make check-ubsan` covers both.
 
-Cost: with the search on, V.34 data mode costs some 3 % more (32.42 to
-33.39 million ARMv5 instructions a second of line; about 2.7 % of the
-x86-64 CPU time); off, a test a sample (V.34 within its 1 % budget).
+Cost (ARMv5, `make cost-v34`, data mode, second 10 to 11 of the call;
+issue #32): off, a test a sample (32.41 million instructions a second of
+line). On, with nothing to search, 1.6 % more (32.94 million: the
+history a correlation would need, the gap counter and the receiver kept
+every 1024 symbols; 3.0 % before #32), all of it still 1.5 % under
+0.7.4's V.34 (33.44 million). While it searches, much more: the second in
+which our echo moved 160 samples (`rec_v34 -s -m 160`; the search ran
+0.65 s of it, one renegotiation) costs 43.42 million, 32 % over nothing
+to search; its correlation some 80 %, its worst 10 ms block (the phase
+search after the put-back) 104 %. A search gives up after 6 s
+(`FIND_TOTAL`). cost-check keeps all three (`v34`, `v34.srch`,
+`v34.find`).
 
 V.90 and V.92 have no search yet (0.9.0, #27): the option does nothing
 there. The digital modem's near canceller would be its case only for a

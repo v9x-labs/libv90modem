@@ -571,6 +571,43 @@ docs/api.md, "The slip watch"; docs/limits.md.
   output but test_sup_shadow's count of checks, the new rule's name).
   ARMv5 cost off within 0.001 %. New test: test/api/test_v90_upslip.c.
 
+### Changed, either role: V.34's echo search costs less (#32)
+
+Behaviour unchanged: every bit, rule and note the same (the replay proof
+against main 0 differ, every golden the same but `test_ecfind`'s new
+check). Cost on ARMv5 (`make cost-v34`, data mode, second 10 to 11):
+
+- With `V90M_OPT_ECHO_SEARCH` on and nothing to search, V.34 costs 1.62 %
+  over it off, where it cost 2.98 % (33.40 to 32.94 million
+  instructions a second of line). What runs on every sample and symbol
+  while it does not search is inline in `modem/sup34.h`; the history a
+  correlation would need is stored halved and clamped only
+  (`ecfind_keep`), its tail mirror and the clamp of a half past int16
+  done once when a search starts (`ecfind_start`), and `ecfind_put`'s
+  history comes out the same (`test_ecfind`'s new check: three starts
+  and two stops, 0 of 12722 searched samples differ). Under 1 % would
+  need a history kept only from a symbol's first trouble, a change of
+  what the search finds; not done.
+- Off, V.34 and V.90 save the test of `QRX_COAST` (gone: `qamrx_coast()`
+  after a `qamrx_update` without timing) on every symbol: V.34 32.43 to
+  32.41 million, V.90 31.35 to 31.34.
+- Against 0.7.4, issue #32's base (33.44 million, Will Sowerbutts's
+  voip-fixes +1.53 % on it): V.34 off 3.1 % under it, on 1.5 % under.
+  `v34_rx_inversions` was not ported (8e83d8c), and `keep()`, the gap
+  counter and the frequency average run only with the search on.
+- A search measured (`rec_v34 -s -m 160`: our echo moves 160 samples at
+  10 s; the search runs 0.65 s, moves the canceller, one renegotiation):
+  that second costs 43.42 million, 32 % over nothing to search; its
+  correlation some 80 %, its worst 10 ms block 104 % (the phase search
+  after the put-back). Will's figure was +67 % for up to 2 s; ours gives
+  up after 6 s at most (`FIND_TOTAL`).
+- `make cost-v34` counts both (new lines), and `tools/cost-check.sh`
+  keeps them as `v34.srch` and `v34.find` in `test/golden/costs.txt`;
+  `make bench-v34` records the moved-echo call and checks the host's and
+  qemu's replays with `bench_v34 -s` (new) send what the recorder did.
+  `rec_v34` takes `-s` (the search on) and `-m BY` (our echo moved at 10
+  s); without them its recording is the same as before.
+
 ### Changed, answering: V.92's PCM upstream under the supervisor (#71)
 
 The answering V.92 modem's rules for its PCM upstream move out of its

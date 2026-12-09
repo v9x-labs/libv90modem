@@ -1,3 +1,4 @@
+  the history kept where nothing is searched (ecfind_keep), 12722 samples searched: 0 differ from ecfind_put's
   echo +160 samples: moved +160 after 7168 samples
   echo -160 samples: moved -160 after 4096 samples
   echo +80 samples: moved +80 after 10240 samples
@@ -10,4 +11,4 @@
   echo +160 under a far end of 6000 rms, 10 tries: found 6, with the hint (3ebd21f) 10; hinted where it stayed: moved 0
   echo +160 under a far end of 8000 rms, 10 tries: found 1, with the hint (3ebd21f) 7; hinted where it stayed: moved 0
   echo +160 under a far end of 10000 rms, 10 tries: found 0, with the hint (3ebd21f) 6; hinted where it stayed: moved 0
-ecfind: 15 checks, 0 failures
+ecfind: 17 checks, 0 failures

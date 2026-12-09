@@ -677,10 +677,7 @@ static V90M_INLINE_ALWAYS int16_t tick(v34dx_t *p, int16_t rxs, v34slip_t *sl)
             if (p->sdet.present >= SDET_PRESENT) s_heard(p);
         }
     }
-    if (p->cfg.srch) {
-        sup34_search_sample(p, rxs, x1, x);
-        if (p->state == DX_FAILED || p->state == DX_RETRAIN) return y;
-    }
+    if (p->cfg.srch && sup34_search_sample(p, rxs, x1, x)) return y;
     /* the far modem's retrain tone; not during our cleardown, which goes on
      * to its own end (DX_ERR_HANGUP) */
     if (p->state >= DX_P4_TRN && !p->clearing && tonedet_tick(&p->tone, x)) { retrain(p, 0); return y; }

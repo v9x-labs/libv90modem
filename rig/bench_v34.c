@@ -5,7 +5,10 @@
  * with "tx hash" (what it sent) and "rx hash" (the data bits it received,
  * FNV-1a over one bit at a time) for tools/bench-hashes.sh.
  *
- *   bench_v34 RECORDING
+ *   bench_v34 [-s] RECORDING
+ *
+ * -s: V.34's echo search on (V90M_OPT_ECHO_SEARCH: modem/sup34.c), as
+ * tools/rec_v34 -s had it while it recorded.
  *
  * For exact instruction counts run it under qemu on two truncated copies of
  * the recording (see `make cost-v34`). */
@@ -13,6 +16,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include "v34glue.h"
+#include "../modem/v34srch.h"
 
 static v34prbs src = { 5, 0, 0 }, sink = { 9, 0, 0 };
 static uint32_t rxh = 2166136261u;     /* FNV-1a of the data bits received */
@@ -33,17 +37,19 @@ static const char *const ph_name[NPH] = { "V.8 (ANSam, CM/JM)", "Phase 2 (probin
 int main(int argc, char **argv)
 {
     static v34glue_t a;
+    static v34srch_t srch;
     static int16_t in[BLK];
     v34ans_cfg ac;
     double t_ph[NPH] = { 0 }, worst[NPH] = { 0 };
     long n_ph[NPH] = { 0 }, total = 0;
     uint32_t hash = 2166136261u;
     FILE *f;
-    int k;
+    int k, search = argc > 1 && strcmp(argv[1], "-s") == 0;
 
-    if (argc < 2 || !(f = fopen(argv[1], "rb"))) { fprintf(stderr, "usage: bench_v34 RECORDING\n"); return 2; }
+    if (argc < 2 + search || !(f = fopen(argv[1 + search], "rb"))) { fprintf(stderr, "usage: bench_v34 [-s] RECORDING\n"); return 2; }
     memset(&ac, 0, sizeof ac);
     ac.level = 3000; ac.law = 1; ac.getbit = get; ac.putbit = put;
+    ac.srch = search ? &srch : NULL;
     v34glue_init(&a, &ac);
     while (fread(in, sizeof in[0], BLK, f) == BLK) {
         int ph = a.phase == 0 ? PH_V8 : a.m.state == V34A_PHASE2 || a.m.state == V34A_RETRAIN ? PH_P2
