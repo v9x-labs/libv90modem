@@ -1564,7 +1564,9 @@ typedef enum {
     V90M_RULE_HST_CAP,          /* holding forward: our ceiling lifted to 14400 (rate_up) or put
                                    back at 9600 (rate_down) */
     V90M_RULE_HST_QUIETER,      /* our HST level a step (3 dB) quieter (repair; cause tx_again) */
-    V90M_RULE_HST_LOUDER        /* ... a step louder */
+    V90M_RULE_HST_LOUDER,       /* ... a step louder */
+    /* (appended, 0.9.0, #52) V.FC, either role */
+    V90M_RULE_VFC_LOST          /* the far carrier gone 1 s in data mode: the call ends (give up) */
 } v90m_rule;
 
 /* what the decision did (v90m_decision.action), cheapest first */

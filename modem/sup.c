@@ -343,8 +343,20 @@ void sup_tick(sup_t *s, const sup_meas_t *raw, uint32_t n, unsigned gaps, unsign
     }
 }
 
-void sup_from_vfc(sup_meas_t *m, const vfc_rx_t *r, int data)
+void sup_from_vfc(sup_meas_t *m, const vfc_rx_t *r, int data, int gone_ms)
 {
+    int avg;
     if (!data) return;
     m->snr_db10 = db16(vfc_rx_data_snr_db10(r));
+    if (r->err_m >= 0) {
+        avg = vfc_rx_mean_snr_db10(r);
+        m->avg_db10 = db16(avg);
+        m->margin_db10 = db16(avg - VFC_LIMIT_DB10);
+    }
+    if (m->snr_db10 < VFC_DEAD_DB10) m->evid |= SUP_EV_DEAD;
+    if (gone_ms > 0) {
+        m->evid |= SUP_EV_LOST;
+        m->since_hole_ms = 0;
+        m->hole_ms = ms16(gone_ms);
+    }
 }

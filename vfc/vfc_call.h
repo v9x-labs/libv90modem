@@ -37,6 +37,7 @@
 #include "vfc_s800.h"
 #include "../modem/tonedet.h"
 #include "../modem/ec.h"
+#include "../modem/supnote.h"
 
 enum { VFCC_WATCH, VFCC_800, VFCC_S800, VFCC_QUIET, VFCC_T1, VFCC_SEQ2, VFCC_DATA,
        VFCC_NONE,                       /* the answer tone without the ID: not V.FC */
@@ -68,6 +69,7 @@ typedef struct {
     uint8_t  id_ok;                 /* the ID heard */
     uint8_t  rx_stage;              /* RXS_* (vfc_call.c) */
     uint8_t  clr;                   /* the host's cleardown: our carrier held (modem/orig.c) */
+    supnote_t note;                 /* the engine's last decision (the call ended: SUPR_VFC_LOST) */
     int16_t  gain;                  /* our transmit level, Q12 of the spec's */
     int32_t  n;                     /* samples since vfc_call_init: rx[n] in, tx[n] out */
     int32_t  t;                     /* samples since our 800 Hz began */

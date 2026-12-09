@@ -80,6 +80,8 @@ enum {
     SUPR_HST_CAP,           /* holding forward: the ceiling lifted to 14400 or put back at 9600 */
     SUPR_HST_QUIETER,       /* our level a step quieter (V90M_OPT_HST_ADAPT; suphst.c suphst_lvl) */
     SUPR_HST_LOUDER,        /* ... a step louder */
+    /* (0.9.0, #52) V.FC's engine, either role */
+    SUPR_VFC_LOST,          /* the far carrier gone 1 s in data mode: the call ends (give up) */
     SUPR_COUNT
 };
 

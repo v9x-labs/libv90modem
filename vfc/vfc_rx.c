@@ -68,7 +68,7 @@ void vfc_rx_data_begin(vfc_rx_t *r)
     r->head = 0; r->nin = 0;
     r->v = 0; r->have_v = 0; r->f5 = 0; r->pos = 0;
     r->wh = 0; r->wn = 0; r->viol = 0;
-    r->err_avg = 0; r->sig_avg = 0;
+    r->err_avg = 0; r->sig_avg = 0; r->err_m = -1;
     r->frames = 0; r->shell_bad = 0; r->bits = 0;
     r->mute = 2 + 23;
     vfc_tdem_init(&r->cd, r->far_poly, 0);
@@ -186,7 +186,11 @@ void vfc_rx_put_point(vfc_rx_t *r, int32_t X, int32_t Y)
     }
     for (w = 0; w < 32; w++) if (nm[w] < best_m) { best_m = nm[w]; best = w; }
     for (w = 0; w < 32; w++) r->pm[w] = nm[w] - best_m;    /* every state is reached */
-    r->err_avg += ((int32_t)(best_m > 0x7FFFFF ? 0x7FFFFF : best_m) - r->err_avg) / 64;
+    {
+        int32_t e = (int32_t)(best_m > 0x7FFFFF ? 0x7FFFFF : best_m);
+        r->err_avg += (e - r->err_avg) / 64;
+        r->err_m = r->err_m < 0 ? e * 16 : r->err_m + (e * 16 - r->err_m) / 1024;
+    }
     {
         int32_t xs = X > 16384 ? 16384 : X < -16384 ? -16384 : X, ys = Y > 16384 ? 16384 : Y < -16384 ? -16384 : Y;
         r->sig_avg += ((xs * xs + ys * ys) >> 8) / 64 - r->sig_avg / 64;
@@ -270,4 +274,9 @@ int vfc_rx_snr_db10(const vfc_rx_t *r) { return probe_db10(65536, r->q.mse > 0 ?
 int vfc_rx_data_snr_db10(const vfc_rx_t *r)
 {
     return probe_db10(r->sig_avg > 0 ? r->sig_avg : 1, r->err_avg > 0 ? r->err_avg : 1);
+}
+
+int vfc_rx_mean_snr_db10(const vfc_rx_t *r)
+{
+    return probe_db10((int64_t)(r->sig_avg > 0 ? r->sig_avg : 1) * 16, r->err_m > 0 ? r->err_m : 1);
 }

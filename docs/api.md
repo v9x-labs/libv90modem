@@ -980,10 +980,12 @@ their own) shows the gap.
 
 A figure the modulation in force does not measure reads `V90M_NA`
 (-32768): the V.90 / V.92 caller has its watch's margin and the SNR only,
-V.32bis no fit or level, the others (V.22bis, HST) none. Records come from
-V.34 (either role), the answering V.90 / V.92 modem's V.34 upstream, the
-V.90 / V.92 caller's downstream, V.32bis, x2's server, V.22bis (calling)
-and HST. A decision taken before the connection's modulation is known (a
+V.32bis no fit or level, V.FC (0.9.0, #52) the SNR, mean and margin and
+the evidence `DEAD`, `LOST` and `HOLE` (no fit: 14400 is its one rate;
+`vfc/README.md`, "The link supervisor"), the others (V.22bis, HST) none.
+Records come from V.34 (either role), the answering V.90 / V.92 modem's
+V.34 upstream, the V.90 / V.92 caller's downstream, V.32bis, x2's server,
+V.22bis (calling), HST and V.FC (either role). A decision taken before the connection's modulation is known (a
 first start-up's) is not recorded.
 
 The rules (`V90M_RULE_*`, appended to only; `v90m_rule_name`):
@@ -1013,6 +1015,7 @@ The rules (`V90M_RULE_*`, appended to only; `v90m_rule_name`):
 | `hst_cap` | HST's forward ceiling (`V90M_OPT_HST_ADAPT`) | holding forward: lifted to 14400 (rate_up, cause `rate_up`) or put back at 9600 (rate_down, cause `tx_again`); nothing changes until the far end asks a rate |
 | `hst_quieter` | HST's level (`V90M_OPT_HST_ADAPT`) | holding forward: our level a step (3 dB) quieter (repair, cause `tx_again`), carried by our short training at the rate in force |
 | `hst_louder` | HST's level (`V90M_OPT_HST_ADAPT`) | ... a step louder |
+| `vfc_lost` | V.FC, either role (0.9.0, #52) | the far carrier gone 1 s in data mode: the end (give up, cause `rx_lost`; the call ends `V90M_END_LOST`) |
 | `sup_dead`, `sup_lost`, `sup_slip`, `sup_hole`, `sup_step`, `sup_long`, `sup_unknown`, `sup_noise`, `sup_room` | the supervisor, in shadow (0.9.0, stage 2; `shadow` 1 only) | the cause it named: below |
 
 `int v90m_link_report(v90m_t *m, const v90m_link_counts *c)`: the host's
@@ -1050,6 +1053,11 @@ downstream), from stage 5 (#28), V.32bis and V.32terbo, and from stage 6
 (#51), HST: their rules are the supervisor's own there (`modem/sup34.c`,
 `modem/sup90d.c`, `modem/sup90a.c`, `modem/sup32.c`, `modem/suphst.c`),
 their records `shadow` 0, and nothing is shadowed.
+V.FC (stage 7, #52), either role, is shadowed, with one action, giving up:
+14400 is its one rate, below which V.FC falls back by hanging up, and no
+retrain or rate renegotiation with a rate is in any recording; whatever
+the cause, its record says give up. The engine's own decision is
+`vfc_lost`.
 
 The causes (`rule`), in the order it names them when more than one shows,
 and the action each starts at; trouble is the margin under 0 (or a

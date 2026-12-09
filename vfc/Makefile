@@ -14,7 +14,7 @@ INC     := -I. -I../test -I../sim -I../modem -I../v34
 # mapper (v34_shell.c), and for the receiver the QAM core and the sine table
 LIB_SRC := vfc_tabs.c vfc_s800_tabs.c vfc_code.c vfc_mod.c vfc_trn.c vfc_rx.c vfc_s800.c vfc_ans.c vfc_call.c ../v34/v34_shell.c ../modem/ansam.c \
            ../v34/v34_train.c ../v34/v34_core.c ../v34/v34_constel.c ../modem/qamrx.c ../modem/v34train.c ../modem/sintab.c ../modem/v34_tabs.c ../modem/probe.c ../modem/ec.c ../modem/tonedet.c
-LIB_HDR := vfc.h vfc_priv.h vfc_s800.h vfc_ans.h vfc_call.h ../modem/ec.h ../modem/tonedet.h ../modem/ansam.h ../v34/v34.h ../v34/v34_priv.h ../modem/qamrx.h ../modem/v34train.h ../modem/probe.h
+LIB_HDR := vfc.h vfc_priv.h vfc_s800.h vfc_ans.h vfc_call.h ../modem/ec.h ../modem/supnote.h ../modem/callev.h ../modem/tonedet.h ../modem/ansam.h ../v34/v34.h ../v34/v34_priv.h ../modem/qamrx.h ../modem/v34train.h ../modem/probe.h
 # test side (double allowed): the line (sim/v32line) and what it needs
 SIM_SRC := ../sim/v32line.c ../sim/g711.c ../sim/noise.c ../sim/filt.c ../sim/resamp.c ../sim/channel.c ../sim/vfccall.c
 TST_HDR := test/tv.h ../test/test.h

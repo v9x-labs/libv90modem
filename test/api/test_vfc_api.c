@@ -18,6 +18,9 @@
 #include "test.h"
 #include "../../sim/vfccall.h"
 
+/* the noise of supervised(): our receiver's mean about 16 dB */
+#define VFC_SUP_SIGMA 220.0
+
 static v90m_t *an; static v90m_async_t *an_a, *cl_a;
 static vfccall_t cl;
 static int16_t a_rx;
@@ -431,6 +434,101 @@ static void hangup(void)
     hangup_one(1);
 }
 
+/* the link supervisor (#52, stage 7), either role: the measurements and
+ * the records. A clean line: none. Noise into one end at once, its mean
+ * 1 dB under VFC_LIMIT_DB10, the decoder still in step: one shadow
+ * record, the cause a step (it came within a second), give up (V.FC's one
+ * rung), the margin under 0; none at the other end. The far
+ * carrier gone: the engine's own record, vfc_lost, give up, and the call
+ * ends V90M_END_LOST a second on */
+static uint32_t nz_lcg = 12345u;
+static double gauss(void)
+{
+    double a = 0;
+    int i;
+    for (i = 0; i < 12; i++) { nz_lcg = nz_lcg * 1103515245u + 12345u; a += (nz_lcg >> 8) / 16777216.0; }
+    return a - 6.0;
+}
+/* n samples, noise of rms sigma (or silence: sigma < 0) into the end us */
+static void step2n(long n, const end_t *us, double sigma)
+{
+    while (n-- > 0) {
+        int16_t ct, at;
+        double x;
+        v90m_process_linear(ec.m, &ec_rx, &ct, 1);
+        v90m_process_linear(ea.m, &ea_rx, &at, 1);
+        ea_rx = ct; ec_rx = at;
+        if (sigma != 0) {
+            int16_t *in = us == &ec ? &ec_rx : &ea_rx;
+            x = sigma < 0 ? 0 : *in + sigma * gauss();
+            *in = (int16_t)(x > 32767 ? 32767 : x < -32768 ? -32768 : x);
+        }
+    }
+}
+static int records(v90m_t *m, v90m_decision *d, int max)
+{
+    int k = 0;
+    v90m_decision x;
+    while (v90m_get_decision(m, &x, sizeof x) > 0) {
+        printf("    %s%s, %s (cause %d); SNR %.1f mean %.1f margin %.1f, evidence %03x\n", x.shadow ? "shadow: " : "",
+               v90m_rule_name(x.rule), v90m_action_name(x.action), (int)x.cause, x.snr_db10 / 10.0, x.avg_db10 / 10.0,
+               x.margin_db10 / 10.0, x.evid);
+        if (k < max) d[k] = x;
+        k++;
+    }
+    return k;
+}
+static void sup_one(int caller_hears)
+{
+    end_t *us = caller_hears ? &ec : &ea, *far = caller_hears ? &ea : &ec;
+    v90m_decision d[8];
+    v90m_state st;
+    int n;
+    printf("  the %s's receiver\n", caller_hears ? "caller" : "answerer");
+    ec_rx = ea_rx = 0;
+    open_end(&ec, V90M_ROLE_ORIGINATE, V90M_MOD_V34 | V90M_MOD_VFC);
+    open_end(&ea, V90M_ROLE_ANSWER, V90M_MOD_V34 | V90M_MOD_VFC);
+    if (!ec.m || !ea.m) return;
+    CHECK(to_data() > 0);
+    step2n(8000L * 3, us, 0);
+    CHECK_EQ_I(records(us->m, d, 8), 0);
+    CHECK_EQ_I(records(far->m, d, 8), 0);
+    step2n(8000L * 3, us, VFC_SUP_SIGMA);
+    n = records(us->m, d, 8);
+    CHECK_EQ_I(n, 1);
+    if (n >= 1) {
+        CHECK_EQ_I(d[0].shadow, 1);
+        CHECK_EQ_I(d[0].rule, V90M_RULE_SUP_STEP);
+        CHECK_EQ_I(d[0].action, V90M_ACT_GIVE_UP);
+        CHECK_EQ_I(d[0].modulation, V90M_CONN_VFC);
+        CHECK(d[0].margin_db10 < 0 && d[0].avg_db10 > 110);
+        CHECK_EQ_I(d[0].fit_bps, V90M_NA);
+        CHECK(!(d[0].evid & (V90M_EVID_DEAD | V90M_EVID_LOST)));
+    }
+    CHECK_EQ_I(records(far->m, d, 8), 0);
+    step2n(8000L * 2, us, 0);
+    (void)records(us->m, d, 8);
+    step2n(8000L * 3 / 2, us, -1);
+    v90m_get_state(us->m, &st);
+    CHECK_EQ_I(st.end, V90M_END_LOST);
+    n = records(us->m, d, 8);
+    CHECK(n >= 1 && n <= 8);
+    if (n >= 1 && n <= 8) {
+        CHECK_EQ_I(d[n - 1].shadow, 0);
+        CHECK_EQ_I(d[n - 1].rule, V90M_RULE_VFC_LOST);
+        CHECK_EQ_I(d[n - 1].action, V90M_ACT_GIVE_UP);
+        CHECK_EQ_I(d[n - 1].cause, V90M_CAUSE_RX_LOST);
+        CHECK(d[n - 1].evid & V90M_EVID_LOST);
+    }
+    close_ends();
+}
+static void supervised(void)
+{
+    printf("the link supervisor\n");
+    sup_one(0);
+    sup_one(1);
+}
+
 int main(void)
 {
     test_cfg();
@@ -439,5 +537,6 @@ int main(void)
     caller_others();
     levels();
     hangup();
+    supervised();
     T_REPORT("test_vfc_api");
 }
