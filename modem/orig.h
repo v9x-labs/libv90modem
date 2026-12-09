@@ -180,6 +180,8 @@ typedef enum {
 #define ORIG_OPT_VFC         0x200000u
 /* V.90's and V.92's downstream slip watch (0.9.0, #61; V90M_OPT_V90_SLIP_REPAIR): start_v90 */
 #define ORIG_OPT_V90_SLIP    0x400000u
+/* V.90's and V.92's click renegotiation (0.9.0, #29; V90M_OPT_CLICK_RENEG): start_v90 */
+#define ORIG_OPT_CLICK_RENEG 0x800000u
 /* orig_cfg.v23_opts (a field of its own: the high bits of modes are
  * other options), the numbers of ANS_V23_OPT_*, with V8_MOD_V23 or
  * V8_MOD_V23HD:

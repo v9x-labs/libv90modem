@@ -164,6 +164,7 @@ values. The rule:
 | `V90M_OPT_V92_RATE_UP` | 0x0020 | (added in 0.9.0, #31) in `.options` only (in `.modulations` 0x0020 is `V90M_MOD_V92`), off by default, answering V.92 only: its PCM upstream raised again after a drop of ours, once the line is back to the noise its start-up trained on; see "The V.92 rate-up" |
 | `V90M_OPT_V90_SLIP_REPAIR` | 0x0200 | (added in 0.9.0, #61) in `.options` only (in `.modulations` 0x0200 is `V90M_MOD_K56`), off by default, calling, V.90 and V.92 (their PCM downstream; not x2 or K56flex): the downstream's slip watch, a sample dropped or repeated on a packet bearer repaired in place; answering: ignored; see "The slip watch" |
 | `V90M_OPT_HST_ADAPT` | 0x0080 | (added in 0.9.0, #51) in `.options` only (in `.modulations` 0x0080 is `V90M_MOD_BELL212A`), off by default, answering HST, holding the forward channel: our forward ceiling the supervisor's, lifted from 9600 to 14400 and put back by the share of our frames sent again, in place of the fixed 9600 (`V90M_OPT_HST_FWD_FULL`, when also set, wins: no ceiling), and our level, 3 to 9 dB under the configured one by the same share (`V90M_OPT_HST_FULL_LEVEL`, when also set, wins: the configured level); see "HST's forward ceiling and level" |
+| `V90M_OPT_CLICK_RENEG` | 0x0008 | (added in 0.9.0, #29) in `.options` only (in `.modulations` 0x0008 is `V90M_MOD_V34`), off by default, calling, V.90 and V.92 (not x2 or K56flex): a receiver lost to a click (its decision feedback running away) comes back by a renegotiation at the same rates instead of a retrain; answering: ignored; see "The click renegotiation" |
 | `V90M_OPT_K56_REAL` | 0x800000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56`: K56flex's training with a real server's lengths (Gough Lui's server, measured: TRN1C 16416, Js until the client's S is heard and 0.3 s more, TRN2A 8320, TRN2B at least 4080) instead of SM56's; no S within 11 s of Js: `V90M_END_K56_FAILED`. `v90m_k56.profile` says which ran; calling: ignored |
 | `V90M_OPT_K56_V1_NO_TRN1B` | 0x1000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_OPT_K56_V1`: a client whose MS selected version 1 gets the training without TRN1B, the grid of 24 then counted from TRN1C (our choice). Alone it changes nothing; for a live WebTV test. `v90m_k56.trn1b` says whether TRN1B went out; calling: ignored |
 | `V90M_OPT_K56_ALAW` | 0x4000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56` on an A-law line: K56flex offered there too (V.8bis with the CL's law octet 0xc0, INFO1c 0x009 taken, INFO1a 0x005, the training on A-law codes, data on the A-law tables at 0 dB; a 3 or 6 dB pad ends the call at the client's J24); see [limits.md](limits.md). Without it an A-law line offers no K56flex. Calling (0.8.0): our K56flex client on an A-law line (our MS's law octet A-law, INFO1c 0x009, MICA's data sign); without it an A-law line calls without K56flex |
@@ -1000,7 +1001,7 @@ The rules (`V90M_RULE_*`, appended to only; `v90m_rule_name`):
 | `dead`, `lost` | ... | nothing received: retrain; the signal gone: the end |
 | `host_slip`, `host_slip_bypass`, `host_slip_refused` | ... the host's slip report | the resync it brings sooner; refused (a relapse, the budget) |
 | `up_step`, `far_restore`, `up_refused` | ... | a higher rate; the far end's renegotiation after our drop restores the ceiling; an up-step our measure turned down |
-| `v90a_level`, `v90a_collapse`, `v90a_regrace`, `v90a_spent`, `v90a_noise`, `v90a_up` | the V.90 / V.92 caller's watch | retrain (level moved, collapse, soon again), the retrains spent, a renegotiation down (noise), up again |
+| `v90a_level`, `v90a_collapse`, `v90a_regrace`, `v90a_spent`, `v90a_noise`, `v90a_up` | the V.90 / V.92 caller's watch | retrain (level moved, collapse, soon again), the retrains spent, a renegotiation down (noise), up again; with `V90M_OPT_CLICK_RENEG` a collapse renegotiates at the same rates (`v90a_collapse`, `reneg_same`), and retrains (`v90a_collapse`, `retrain`) if that fails |
 | `v32_drop`, `v32_up`, `v32_retrain`, `v32_give_up` | V.32bis's and V.32terbo's rules (the supervisor's, `modem/sup32.c`, from stage 5; or a host's `v32_set_policy`) | a lower rate, a higher one, a retrain, the end |
 | `x2_b1`, `x2_frames`, `x2_lost`, `x2_deaf` | x2's server | its retrains, or the end |
 | `v22_no_sync`, `v22_no_answer`, `v22_lost` | V.22bis, calling | its retrains |
@@ -1491,6 +1492,108 @@ The drops are recorded too (`v92_off`, `v92_mild`, `v92_frames`,
 `rx_errors`); without the option there are none, as before. The raise's
 renegotiation is counted in `v90m_get_restarts` as ours, as V.90's
 up-steps are. `v90m_mem_size()` unchanged (narrowed ints).
+
+### The click renegotiation
+
+Added in 0.9.0 (#29), `V90M_OPT_CLICK_RENEG` (0x0008 in
+`v90m_cfg.options`; in `.modulations` 0x0008 is `V90M_MOD_V34`); off by
+default. Calling, V.90 and V.92 (not x2 or K56flex); answering, ignored.
+
+On a line whose low-frequency tail sits in the calling receiver's
+decision feedback, one impulse can lose the receiver for good
+(docs/limits.md, T21.9): on the simulator's 2 km loop the feedback taps
+sum to about 4, so the few wrong decisions a click makes feed back errors
+larger than half a level step, which make more. The taps are as good as
+before; only the feedback's memory of past decisions is wrong. 50 units
+on one A/D sample (42 dB under the signal) is enough, and so is one of
+our own A/D samples at full scale (the V.92 PCM upstream's peak in a
+-10 dB hybrid echo). Without the option the receiver's watch retrains
+(12 dB over the design noise for 250 ms, `v90a_collapse`): data again
+some 7.2 s after the click on V.90, 8.2 to 11.6 s on V.92, often at
+another rate.
+
+With it, that collapse, when the line's level has not moved and there
+was no renegotiation for the line in the last 5 s, renegotiates at the
+same rates instead (`v90a_collapse`, `V90M_ACT_RENEG_SAME`, cause
+`V90M_CAUSE_RX_ERRORS`). The digital modem answers with Rd, whose
+symbols are its largest level of each frame interval with the signs
++++--- from the frame's start, or all of them the other way. A lost
+receiver cannot find Rd as a start-up's would (tried: V.90 found it one
+time in five, and on V.92 the server retrained), so it hunts for it.
+Its taps, its estimate and its timing held, it runs two more feedback
+lines, each fed with Rd's levels in one polarity, and compares the
+output under each with that line's level. Once one leaves a squared
+error under 1/64 of the largest point's and a sixteenth of the other's,
+12 symbols in a row, that line becomes the feedback's memory, and the
+receiver is back where it was before the click (some 90 ms into the
+renegotiation). The renegotiation then goes on as the caller's own do,
+except that it keeps the constellations it had: the line is the one
+they were designed for, and a design from the renegotiation's short
+measure came out lower (40000 bit/s from 48000). Data comes back about
+1.2 s after the click on V.90 and 2.7 to 5.5 s after on V.92 (the PCM
+upstream's own part of the renegotiation), at the rate it had.
+
+It falls back to the retrain as before (`v90a_collapse`, `retrain`; the
+retrains spent, `v90a_spent` and the cleardown) when the hunt finds no
+Rd in 500 ms (`T_HUNT_MS`), when the receiver is lost again for 250 ms
+after the hunt and before data, and for a second collapse within 5 s of
+the renegotiation. A collapse with the line's level moved 3 dB retrains
+as it did. Hunts run on purpose through plain V.92 data (four of 500 ms)
+found nothing, and the call went on with no bit wrong.
+
+On the simulator's 2 km loop (+30 ppm, echo -10 dB; 10 seeds, a click of
+-300, 100, 1000 or 20000 units on V.90, -50, 50, 1000 or 20000 on V.92,
+1 s and 5 s into data mode): on V.90 every one of the 77 collapses came
+back by the renegotiation, 1223 to 1243 ms after the click, against 7210
+to 7230 ms by the retrain without it, the rate the same in each (without
+it 3 to 7 calls in 10 came back at another rate). On V.92, 69 of 72 came
+back by it, 2743 to 5451 ms after, against 8183 to 11646 ms; the other
+three retrained: one lost again by our own A/D's clip 1 s after data
+came back (inside the 5 s), and in two (one seed, 5 s in, two
+amplitudes) our own A/D's clip had begun a click renegotiation just
+before, whose hunt had found Rd 9 ms before the click lost the receiver
+again: the retrain 250 ms on, 8.9 s in all. Without the option, 3 of
+the 70 V.92 collapses retrained a second time. `test/test_click_reneg.c`
+checks a click on V.90 and V.92 with it and without, a second click 2.5
+s after the first renegotiation, a hunt that cannot find Rd, the hunts
+through plain data, and the receiver lost again after the hunt.
+
+A slip on a packet bearer loses the receiver too, and to the watch it
+looks the same; but the hunt cannot find Rd in a stream a sample out of
+step, so a slip costs the 500 ms of the hunt before its retrain, and that
+retrain lands 500 ms later among the bearer's next faults. Turn on
+`V90M_OPT_V90_SLIP_REPAIR` with it: the slip watch mends a slip before
+the receiver is lost. On the bearer harness (`tools/ab-run.sh`, all 14
+profiles, 10 seeds), with the slip watch on in both arms (`-o 512`
+against `-o 520`), the option delivers as many bits right or more on
+every profile, V.90 and V.92 (V.92 `late` +59 %, `loss` +7 %,
+`audiocodes` +2.9 %; V.90 `late` +3.5 %, `ht802v2` +1.7 %, `loss` +1.1
+%), and passes V.90 77 to 81 of 140 trials, none the other way; V.92 30
+and 30, `loss` 6 to 10 of 10 and `audiocodes` 4 to 0. The `audiocodes`
+trials pass by the harness's measure, bits right against what the rates
+at the end would carry, which a retrain to a lower rate helps: there the
+base's four passing seeds deliver 4.23 Mbit, the option's every seed
+4.42. Without the slip watch (origin/main 5b7dd92 against `-o 8`) the
+passes are V.90 29 to 30 (`loss` 9 to 10) and V.92 30 and 30 (the same
+`loss` and `audiocodes` moves); but on the profiles that slip and fail
+either way the option delivers fewer bits: `dup` -55 % (V.90) and -61 %
+(V.92), `late` -6 % and -10 %, V.92 `drift+20` -58 % (in `dup`, the
+retrain after the hunt, 2.2 s in, meets the upstream's slip and fails
+(the base's, 2.7 s in, gets through):
+the answerer ends `V90M_END_RETRAIN_FAILED`).
+
+Off, nothing changes: the replay proof against main and every golden
+output are as before. The equaliser's one test at its tail now stands
+for the slip watch and the hunt alike; the hunt's storage (two feedback
+lines, about 1 KB) is the caller's, after every other field of
+its state, and the receiver's own layout is as it was. Cost (ARMv5,
+cost-check's counts side by side with 5b7dd92's, instructions a second
+of data mode): v90a -0.044 % and -0.039 % (0 and 100 ppm), v90c +0.024 %
+and +0.022 %, v92c -0.014 % and -0.013 %, v92a the same. On, data mode
+costs the same: the option is read only when the receiver is lost, and
+the hunt runs for the 90 ms or so it takes. The caller's state is 1064
+bytes larger on ARM (`orig_t` 102352 to 103416; x86-64 102544 to
+103616), within `v90m_mem_size()`, which is unchanged.
 
 
 ## Control calls

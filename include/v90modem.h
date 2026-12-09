@@ -616,6 +616,27 @@ typedef enum {
  * ceiling and level") */
 #define V90M_OPT_HST_ADAPT      0x0080u
 
+/* (0.9.0, #29) An option, in v90m_cfg.options only (in .modulations 0x0008
+ * is V90M_MOD_V34): V.90's and V.92's downstream back from a click by a
+ * short renegotiation, calling (answering: ignored). On a line whose low
+ * frequency tail sits in the receiver's decision feedback, one impulse (50
+ * units on one A/D sample, 42 dB under the signal, on the simulator's 2 km
+ * loop) makes a few wrong decisions that feed back errors larger than half
+ * a level step, which make more: the receiver is lost for good, its taps
+ * unchanged, its feedback memory full of wrong decisions. Without it the
+ * receiver's watch retrains (12 dB over the design for 250 ms): data again
+ * in some 7 s (V.90) to 11 s (V.92). With it, that watch renegotiates
+ * instead, at the same rates (rule V90M_RULE_V90A_COLLAPSE, action
+ * V90M_ACT_RENEG_SAME), and the receiver hunts the digital modem's answer
+ * Rd, whose symbols are known up to their polarity, to fill its feedback
+ * memory with them; data again in some 1.2 s (V.90) and 2.7 to 4.7 s
+ * (V.92), at the rate it had. A hunt that finds no Rd in 500 ms, a
+ * collapse within 5 s of a renegotiation for the line, or one with the
+ * line's level moved 3 dB still retrains. A bearer slip looks the same and
+ * costs the 500 ms: on a packet bearer use it with V90M_OPT_V90_SLIP_REPAIR.
+ * Off by default (docs/api.md "The click renegotiation") */
+#define V90M_OPT_CLICK_RENEG    0x0008u
+
 /* the modulation of a connection (v90m_state.modulation) */
 typedef enum {
     V90M_CONN_NONE = 0, V90M_CONN_V21, V90M_CONN_V22, V90M_CONN_V22BIS,

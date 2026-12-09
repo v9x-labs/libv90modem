@@ -143,6 +143,7 @@ static void start_v90(orig_t *o)
     /* the V.34 upstream at 3429 (0.9.0) by default, not with ORIG_OPT_V34_NO_3429 */
     c.sr_mask = (o->cfg.opts & ORIG_OPT_V34_NO_3429) ? P2N_SR_3000 | P2N_SR_3200 : 0;
     c.slip_watch = (o->cfg.opts & ORIG_OPT_V90_SLIP) != 0;
+    c.click_reneg = (o->cfg.opts & ORIG_OPT_CLICK_RENEG) != 0;
     c.getbit = o->cfg.getbit; c.putbit = o->cfg.putbit; c.user = o->cfg.user;
     v90a_init(&o->e.v90, &c);
     o->phase = ORIG_V90; o->t = 0;

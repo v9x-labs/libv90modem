@@ -412,7 +412,8 @@ static void frame(v90a_t *a, int32_t m0)
         }
         if (pol && (a->rd_frames == 0 || pol == a->rd_pol)) { a->rd_pol = pol; a->rd_frames++; }
         else a->rd_frames = 0;
-        if (a->rd_frames >= 2 && !a->col_frames) {      /* (a lost receiver decides anything) */
+        /* (a lost receiver decides anything; #29: the hunt found Rd) */
+        if (a->rd_frames >= 2 && (a->reneg_ours == 4 ? a->rx.hunt_got != 0 : !a->col_frames)) {
             /* 9.6.2.2: the digital modem renegotiates; S, S-bar, CP from us.
              * V.92 (9.8.2.2): our Ru waits for its Rd-bar. Of the two frames
              * held back the newer is the first Rd; the older is data (unless
@@ -449,7 +450,10 @@ static void frame_dec(v90a_t *a, const v90arx_dec_t *d)
     if (d->m < mref) return;
     k = (d->m - mref) % 6;
     a->fu[k] = d->ucode; a->fp[k] = d->sign;
-    if (a->ds == D_TRAIN && ++a->trn2d_syms == TRN2D_MEAS && !a->cp_ready) design_cp(a);
+    if (a->ds == D_TRAIN && ++a->trn2d_syms == TRN2D_MEAS && !a->cp_ready) {
+        /* (#29) the click renegotiation: the line as it was, CP as it was */
+        if (a->reneg_ours == 4) a->cp_ready = 1; else design_cp(a);
+    }
     if (a->ds == D_DATA && !a->clearing) {
         /* the downstream gone: the equaliser's input 12 dB under what it was
          * for 0.5 s (its error says nothing: with nothing coming in, the
@@ -462,6 +466,7 @@ static void frame_dec(v90a_t *a, const v90arx_dec_t *d)
     if (k == 5) {
         frame(a, d->m - 5);
         if (a->ds == D_DATA && a->state == V90A_DATA) v90a__line_watch(a);
+        else if (a->reneg_ours == 4 && a->state == V90A_RENEG) v90a__click_watch(a);     /* (#29) */
     }
 }
 

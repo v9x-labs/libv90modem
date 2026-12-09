@@ -465,6 +465,57 @@ boundary. docs/api.md, "The slip watch"; docs/limits.md.
 - Memory: the caller's state 10 KB more (`orig_t` 83432 to 93728 bytes
   at f06c27e, x86-64); `v90m_mem_size()` unchanged.
 
+### Added, calling: V.90's and V.92's click renegotiation (#29)
+
+`V90M_OPT_CLICK_RENEG` (new, 0x0008 in `v90m_cfg.options`; off by
+default; calling, V.90 and V.92): a receiver lost to a click comes back
+by a short renegotiation instead of a retrain. On a line whose low
+frequency tail sits in the decision feedback, one impulse (50 units on one
+A/D sample on the simulator's 2 km loop, or our own A/D clipping on the
+V.92 upstream's echo) runs the feedback away for good (docs/limits.md,
+T21.9) and the watch retrained: data again 7.2 s later on V.90, 8.2 to
+11.6 s on V.92, often at another rate. With it the collapse renegotiates
+at the same rates (`v90a_collapse`, `V90M_ACT_RENEG_SAME`); the receiver,
+held, hunts the digital modem's Rd on two shadow feedback lines (one per
+polarity) and, once one fits for 12 symbols, makes it the feedback's
+memory; the constellations are kept. A hunt that finds no Rd in 500 ms,
+the receiver lost again before data, or a second collapse within 5 s
+retrains as before. docs/api.md, "The click renegotiation".
+
+- Simulation (2 km, +30 ppm, echo -10 dB; 10 seeds, four click sizes, 1
+  s and 5 s into data): V.90, all 77 collapses back by the
+  renegotiation in 1223 to 1243 ms (without it 7210 to 7230 ms), the
+  rate kept; V.92, 69 of 72 in 2743 to 5451 ms (without it 8183 to
+  11646 ms), the rate kept, the other three retrained (our own A/D clip
+  again within 5 s, or during the renegotiation).
+- A bearer slip looks the same to the watch, and the hunt cannot find Rd
+  in a stream a sample out of step: use it with
+  `V90M_OPT_V90_SLIP_REPAIR`. Bearer A/B (`tools/ab-run.sh`, 14
+  profiles, 10 seeds), the slip watch on in both arms (`-o 512` against
+  `-o 520`): as many bits right or more on every profile (V.92 `late` +59
+  %, `loss` +7 %, `audiocodes` +2.9 %; V.90 `late` +3.5 %, `ht802v2` +1.7
+  %); passes V.90 77 to 81 of 140, none the other way; V.92 30 and 30
+  (`loss` 6 to 10, `audiocodes` 4 to 0: the harness's per mille, against
+  the rates at the end, favours the base's retrains to a lower rate; the
+  option's every seed delivers 4.42 Mbit, the base's passing ones 4.23).
+  Without the slip watch (5b7dd92 against `-o 8`): passes V.90 29 to 30,
+  V.92 30 and 30, but fewer bits on the profiles that slip and fail
+  either way (`dup` -55 % and -61 %, `late` -6 % and -10 %, V.92
+  `drift+20` -58 %).
+- `test_click_reneg` (new): V.90 and V.92 with it and without, a second
+  click 2.5 s on, a hunt that cannot find Rd, hunts through plain data
+  (none found, no bit wrong), the receiver lost again after the hunt.
+- API: the option; `build/bearer-trial -o 8` turns it on.
+- Off, nothing changes: the replay proof against main identical, as is
+  every golden output.
+- Cost (ARMv5, cost-check's counts side by side with 5b7dd92's, data
+  mode): v90a -0.044 % and -0.039 % (0 and 100 ppm), v90c +0.024 % and
+  +0.022 %, v92c -0.014 % and -0.013 %, v92a the same. On, data mode the
+  same (the option is read only when the receiver is lost).
+- Memory: the caller's state 1064 bytes more on ARM (`orig_t` 102352 to
+  103416; x86-64 102544 to 103616), the hunt's storage after every other
+  field; `v90m_mem_size()` unchanged (107320).
+
 ### Added, answering: V.92's rate-up (#31)
 
 `V90M_OPT_V92_RATE_UP` (new, 0x0020 in `v90m_cfg.options`; off by

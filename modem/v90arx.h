@@ -169,6 +169,12 @@ typedef struct {
     int32_t level;              /* RMS of Sd at the A/D, A/D units */
     /* training reference, channel estimate */
     v90_scr_t scr; int32_t mref; int16_t L;
+    /* (0.9.0, #29) the hunt for Rd (v90arx_hunt; its storage the owner's,
+     * hs; these three and hs in what was padding: on ARM every other field
+     * where it was, the size the same) */
+    int16_t hunt_on;            /* 1: it runs (and holds the adaptation) */
+    int16_t hunt_got;           /* 1 or 2: found, Rd + + + - - - or - - - + + + (0: not yet) */
+    int16_t tail_on;            /* the slip watch or the hunt: the equaliser's one test (sw_on | hunt_on) */
     uint64_t l_rcp;             /* floor((2^64 - 1) / L), for divisions by L */
     uint64_t ll_rcp;            /* ... / L^2: the estimate's step while the symbols are known */
     int16_t ls[6];              /* UINFO's level by interval on TRN1d (L, or what ls_set found) */
@@ -208,6 +214,7 @@ typedef struct {
     int32_t kf, kb;             /* normalised steps, recomputed every 64 symbols */
     int     shf, shb;
     int     hold;               /* 1: no adaptation */
+    struct v90arx_hunt_s *hs;   /* (#29) the hunt's storage (v90arx_hunt), the owner's */
     uint64_t mse;               /* smoothed e^2, Table 1 units^2 Q8 */
     uint64_t mse_slot[6];       /* ... by data frame interval */
     int64_t gmse;               /* ... of the symbols adapted on (the gate) */
@@ -511,8 +518,37 @@ void v90arx_edge(v90arx_t *r, int on);
  * correction; the equaliser and the estimate go on. */
 void v90arx_timing_hold(v90arx_t *r, int on);
 
-/* Freeze (1) or release (0) all adaptation: equaliser, estimate, timing. */
+/* Freeze (1) or release (0) all adaptation: equaliser, estimate, timing.
+ * (A release waits while the hunt for Rd runs: v90arx_hunt.) */
 void v90arx_hold(v90arx_t *r, int on);
+
+/* The hunt's storage (v90arx_hunt): the owner's, kept out of v90arx_t
+ * (whose fields the equaliser reaches every symbol) */
+typedef struct v90arx_hunt_s {
+    int16_t  f0;                /* m % 6 of a data frame's first symbol */
+    int16_t  run;               /* symbols in a row that one polarity has fitted */
+    int16_t  hd[2][2 * V90ARX_NB];  /* Rd's levels under each polarity, as d[] (doubled, at dpos) */
+    int64_t  hen[2];            /* ... the squared error each leaves, smoothed (Q YF squared) */
+    int64_t  e2;                /* ... the best one's, summed over the run */
+} v90arx_hunt_t;
+
+/* The hunt for Rd (0.9.0, #29; the owner's click renegotiation): a lost
+ * receiver (one impulse on a line whose low frequency tail sits in the
+ * decision feedback) keeps its taps but feeds back its own wrong decisions,
+ * and decides the digital modem's Rd as wrongly as its data. Rd is known
+ * but for its polarity: in every interval the largest point of the
+ * constellation in use, + + + - - - from the data frame's first symbol
+ * (f0 = its m % 6), or the inverse. On (1), all adaptation is held and two
+ * more feedback lines carry those levels under each polarity beside d[];
+ * the output under each (the forward taps' sum less its line's) is
+ * compared with its own level. Once one leaves a squared error under 1/64
+ * of the largest point's and a sixteenth of the other's, 12 symbols in a
+ * row, its line becomes d[] (and the estimate's symbols): the decisions
+ * are Rd's from then on, the error (mse, mse_slot) the mean of that run,
+ * the hold ends (hunt_got 1 or 2). hs: the storage, the owner's, used
+ * until the hunt ends. Off (0; hs not used): ends a hunt under way and
+ * its hold. Not found, it runs until the owner ends it. */
+void v90arx_hunt(v90arx_t *r, int on, int f0, v90arx_hunt_t *hs);
 
 /* Clock offset of our A/D from the network, as measured, in 1/256 ppm. */
 int32_t v90arx_ppm_q8(const v90arx_t *r);

@@ -112,6 +112,9 @@ typedef struct {
                                        alone are the calls of before 0.9.0 */
     int slip_watch;                 /* 1: the downstream receiver's slip watch (v90arx_slip_watch;
                                        0.9.0, #61: V90M_OPT_V90_SLIP_REPAIR) */
+    int click_reneg;                /* 1: the receiver lost (a click), a renegotiation at the same
+                                       rates and the hunt for Rd, not a retrain (sup90a.c,
+                                       v90arx_hunt; 0.9.0, #29: V90M_OPT_CLICK_RENEG) */
     v90a_getbit_fn getbit;          /* data to send */
     v90a_putbit_fn putbit;          /* data received */
     void *user;
@@ -275,7 +278,8 @@ typedef struct {
     int        rt_due;              /* at the end of this tick: 1 our retrain, 2 the digital modem's */
     int        rt_check;            /* ended in Phase 3 / 4 or a renegotiation, after data: retrain */
     int        reneg_ours;          /* our renegotiation under way: 1 asked for, 2 for the line (down),
-                                       3 for the line (up again) */
+                                       3 for the line (up again), 4 the receiver lost (a click: CP
+                                       as it was, the hunt for Rd; cfg.click_reneg) */
     int        clear_err;           /* a cleardown of ours ends with this error, not V90A_ERR_HANGUP */
     int        max_rx0;             /* cfg.max_rx_bps as configured */
     uint32_t   dsn[6];              /* the noise CP was designed for, by interval (as v90arx_mse_slot) */
@@ -299,6 +303,8 @@ typedef struct {
     uint16_t   swr_k[V90A_SWR];
     supnote_t  note;                /* the decision taken last (the supervisor's records; kept
                                        through a retrain's v90a_init) */
+    v90arx_hunt_t rx_hunt;          /* (0.9.0, #29) the receiver's hunt for Rd (v90arx_hunt; at
+                                       the end, every other field where it was) */
 } v90a_t;
 
 void    v90a_init(v90a_t *a, const v90a_cfg *cfg);
