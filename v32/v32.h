@@ -153,6 +153,9 @@ int     v32tx_symbol_due(const v32tx_t *t);
  * forward channel has no canceller). An out-of-range `len` leaves the pulse
  * as it was. */
 void    v32tx_set_pulse(v32tx_t *t, const int16_t *taps, int len);
+/* (0.9.0, #51) the transmit level from the next sample: as v32tx_init's
+ * level (HST's level rule, modem/suphst.c) */
+void    v32tx_set_level(v32tx_t *t, int level);
 void    v32tx_set_mode(v32tx_t *t, v32_txmode mode);
 int16_t v32tx_tick(v32tx_t *t);
 

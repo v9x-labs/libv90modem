@@ -716,6 +716,7 @@ static void on_la(mnppeer_t *p, uint8_t nr, int nk)
 static void on_lt(mnppeer_t *p, uint8_t ns, const uint8_t *info, int len)
 {
     p->rx_lt++;
+    if (p->cfg.rx_lose_every > 0 && p->rx_lt % p->cfg.rx_lose_every == 0) { p->rx_lost++; return; }
     if (len < 1 || len > p->n401) { p->rx_bad++; p->la_now = 1; return; }
     /* beyond every credit we gave (A.6.3.10, A.6.3.11), whatever V(R) is:
      * the sender broke the window; handled as an LT without receive credit

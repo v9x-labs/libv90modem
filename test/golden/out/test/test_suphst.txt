@@ -1,0 +1,42 @@
+level, cap
+up: 10 s good
+  0x35 why 1 at 80000
+up: at the threshold, never
+up: 89 % good, never
+up: 4800 not agreed, 2400 x 3 to 2400 x 5
+up: none over max_up
+up: none over the top
+frame errors: 15 at once
+  0x24 why 2 at 1
+frame errors: 14, then one 10 s on
+frame errors: 14, then one 9.9 s on
+frame errors: at the lowest, nothing
+up after a downshift: 10 s on
+  0x35 at 80000
+up after a downshift: not before the hold-off
+unlock: three retrains, then a rate lower
+unlock: the window lapses after 30 s
+unlock: at the lowest, the end
+unlock: no carrier, nothing (the watchdogs')
+unlock on probation: a failed retrain
+failed: twice again, then a rate lower
+  0x24 why 1
+failed: at the lowest, the end
+failed: the window lapses after 10 s
+role: probation and the windows cleared
+ceiling: 30 s of LTs none again lift it to 14400
+ceiling: 2.2 % of those sent sent again does not lift it, 1.96 % does
+ceiling: under 50 LTs the window goes on
+ceiling: a rate change or a reversal begins the window again
+ceiling: above 9600, 11 % again over 10 s puts it back
+ceiling: 8.3 % does not; 20 sent at the least
+ceiling: after a fall, no lift for the hold
+ceiling: the hold doubles to 16 min, halves on a good window above
+level: 3, 6, 9 dB under
+level: from 6 dB under; clean windows leave it
+level: 4.8 % again, a step quieter at 20 s
+level: worse after it, back; better, on the same way; clean, kept
+level: at a bound, the other way
+level: no better each time, the window doubles to 320 s; clean, 20 s again
+level: under 20 LTs the window goes on; a change begins it again
+suphst: 132 checks, 0 failures

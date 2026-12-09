@@ -57,6 +57,8 @@ void hst_ftx_init(hst_ftx_t *t, int level, v32_getbit_fn getbit, void *user)
     t->quiet = 0;
 }
 
+void hst_ftx_set_level(hst_ftx_t *t, int level) { v32tx_set_level(&t->tx, level); }
+
 /* Under HST_PROFILE_BM every training is V.17's long train, the opening
  * and the short ones alike (a retrain, a reversal, 0x2R, recovery):
  * BinModem's receiver trains on nothing else (BinModem itself always sends

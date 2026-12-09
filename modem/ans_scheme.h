@@ -46,6 +46,10 @@ int  ans_vfc_gain(const answer_t *a);
  * ans_start_hst_xid in place of the phase's own, which takes over again once
  * the back lane is locked */
 extern const ans_scheme_t ans_hst_switch;
+/* ANS_HST's scheme with V90M_OPT_HST_ADAPT (modem/ans_hst.c tick_ad): set
+ * by ans_start_hst, and by the XID switch when it is done, in place of
+ * the phase's own */
+extern const ans_scheme_t ans_hst_ad;
 /* enter phase p: answer_t.phase and the scheme of it (answer_t.t is the caller's) */
 void ans_enter(answer_t *a, ans_phase p);
 

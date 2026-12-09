@@ -78,6 +78,7 @@ typedef char dec_check_names[((int)SUPA_GIVE_UP == (int)V90M_ACT_GIVE_UP && (int
                               && SUP_EV_FRAMES == V90M_EVID_FRAMES && SUP_EV_HOST_SLIP == V90M_EVID_HOST_SLIP
                               && SUP_EV_TX_SLIP == V90M_EVID_TX_SLIP && SUP_EV_ECHO_MOVED == V90M_EVID_ECHO_MOVED
                               && CEV_B1 == (int)V90M_CAUSE_B1 && CEV_RATE_UP == (int)V90M_CAUSE_RATE_UP
+                              && CEV_TX_AGAIN == (int)V90M_CAUSE_TX_AGAIN
                               && CEV_FRAMES == (int)V90M_CAUSE_RX_FRAMES && SUP_NA == V90M_NA) ? 1 : -1];
 
 struct v90m {
@@ -140,7 +141,7 @@ struct v90m {
 /* options valid in .options only (0.9.0: bits 16 and up being all taken, so one below them that no modulation uses) */
 #define V90M_OPTS_FIELD (V90M_OPT_NO_V8 | V90M_OPT_HST_FWD_FULL | V90M_OPT_HST_FULL_LEVEL | V90M_OPT_DECISION_EVENTS \
                          | V90M_OPT_ECHO_SEARCH | V90M_OPT_V32_SLIP_REPAIR | V90M_OPT_RETRAIN_CLEAN \
-                         | V90M_OPT_V92_RATE_UP | V90M_OPT_V90_SLIP_REPAIR)
+                         | V90M_OPT_V92_RATE_UP | V90M_OPT_V90_SLIP_REPAIR | V90M_OPT_HST_ADAPT)
 /* the option bits (bits 16 and up) */
 #define V90M_OPTS (V90M_OPT_V34_TX_CAP | V90M_OPT_K56_V2_ONLY | V90M_OPT_K56_V1 | V90M_OPT_NO_QC \
                    | V90M_OPT_NEG_EVENTS | V90M_OPT_X2_SERVER_RETRAIN | V90M_OPT_X2_ALAW | V90M_OPT_X2_UP31200 \
@@ -245,8 +246,9 @@ typedef char v90m_check_opts_high[(V90M_OPTS & 0xFFFFu) == 0 && (V90M_MOD_ALL & 
  * (0x2000) is no modulation's either (in .modulations it is V90M_EINVAL),
  * and clashes with no other option; nor do the echo search's (0x0400,
  * V90M_MOD_HST in .modulations), the V.32 slip watch's (0x1000,
- * V90M_MOD_V32TERBO), the training watch's (0x0040, V90M_MOD_BELL103) and
- * the V.90 slip watch's (0x0200, V90M_MOD_K56) */
+ * V90M_MOD_V32TERBO), the training watch's (0x0040, V90M_MOD_BELL103),
+ * the V.90 slip watch's (0x0200, V90M_MOD_K56) and HST's forward
+ * ceiling's (0x0080, V90M_MOD_BELL212A) */
 typedef char v90m_check_opts_field[(V90M_OPTS_FIELD & ~0xFFFFu) == 0 && (V90M_OPT_DECISION_EVENTS & V90M_MOD_ALL) == 0
                                    && (V90M_OPT_DECISION_EVENTS & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_DECISION_EVENTS))) == 0
                                    && (V90M_OPT_ECHO_SEARCH & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_ECHO_SEARCH))) == 0
@@ -254,6 +256,7 @@ typedef char v90m_check_opts_field[(V90M_OPTS_FIELD & ~0xFFFFu) == 0 && (V90M_OP
                                    && (V90M_OPT_RETRAIN_CLEAN & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_RETRAIN_CLEAN))) == 0
                                    && (V90M_OPT_V92_RATE_UP & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_V92_RATE_UP))) == 0
                                    && (V90M_OPT_V90_SLIP_REPAIR & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_V90_SLIP_REPAIR))) == 0
+                                   && (V90M_OPT_HST_ADAPT & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_HST_ADAPT))) == 0
                                    ? 1 : -1];
 /* answer_cfg.level is an int16_t (0.9.0, #31: its other half became
  * v8_opts' upper eight bits), and the configuration's check holds tx_level
@@ -346,6 +349,7 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
         if (cfg->options & V90M_OPT_NO_V8) ac.v8_opts |= ANS_V8_OPT_NO_V8;
         if (cfg->options & V90M_OPT_HST_FWD_FULL) ac.v8_opts |= ANS_OPT_HST_FWD_FULL;
         if (cfg->options & V90M_OPT_HST_FULL_LEVEL) ac.v8_opts |= ANS_OPT_HST_FULL_LEVEL;
+        if (cfg->options & V90M_OPT_HST_ADAPT) ac.v8_opts |= ANS_OPT_HST_ADAPT;
         if (cfg->options & V90M_OPT_ECHO_SEARCH) ac.v8_opts |= ANS_V8_OPT_V34_ECHO_SEARCH;
         if (cfg->options & V90M_OPT_V32_SLIP_REPAIR) ac.v8_opts |= ANS_V8_OPT_V32_SLIP;
         if (cfg->options & V90M_OPT_RETRAIN_CLEAN) ac.v8_opts |= ANS_V8_OPT_RETRAIN_CLEAN;
@@ -504,10 +508,11 @@ static void keep_measures(v90m_t *m, int orig)
  * (modem/sup34.c, #26), stage 4 (modem/sup90d.c, sup90a.c, #27) and
  * stage 5 (modem/sup32.c, #28) */
 #define RUNGS_V34 (SUP_RUNG_RENEG_SAME | SUP_RUNG_RATE_DOWN | SUP_RUNG_RETRAIN | SUP_RUNG_RATE_UP | SUP_RUNG_GIVE_UP)
-/* HST is not measured until its own stage (#51): its receiver gives the
- * supervisor no more than its SNR, and the second of means over it cost
- * 0.37 % of HST's data mode (cost-hst's hst.fwdhold). Its decision records
- * carry the measurements as none (SUP_NA) */
+/* HST is not measured: its rules are the supervisor's own from stage 6
+ * (modem/suphst.c, #51), asked by the engine, so there is nothing to
+ * shadow; and the second of means over its receiver, which gives no more
+ * than its SNR, cost 0.37 % of HST's data mode (cost-hst's hst.fwdhold).
+ * Its decision records carry the measurements as none (SUP_NA) */
 static int sup_measured(const v90m_t *m) { return ORIGINATING(m) || m->u.a.phase != ANS_HST; }
 static void sup_measure(v90m_t *m, int orig, int moving, uint32_t n)
 {
@@ -1647,7 +1652,8 @@ typedef char dec_check_rules[(int)V90M_RULE_RESYNC == SUPR_RESYNC && (int)V90M_R
                               && (int)V90M_RULE_NOISY_TRAINING == SUPR_NOISY_TRAINING
                               && (int)V90M_RULE_V92_OFF == SUPR_V92_OFF && (int)V90M_RULE_V92_FRAMES == SUPR_V92_FRAMES
                               && (int)V90M_RULE_V90A_SLIP == SUPR_V90A_SLIP
-                              && SUPR_V90A_SLIP + 1 == SUPR_COUNT ? 1 : -1];
+                              && (int)V90M_RULE_HST_CAP == SUPR_HST_CAP && (int)V90M_RULE_HST_LOUDER == SUPR_HST_LOUDER
+                              && SUPR_HST_LOUDER + 1 == SUPR_COUNT ? 1 : -1];
 
 const char *v90m_rule_name(v90m_rule rule)
 {
@@ -1662,7 +1668,8 @@ const char *v90m_rule_name(v90m_rule rule)
         "hst_ask",
         "sup_dead", "sup_lost", "sup_slip", "sup_hole", "sup_step", "sup_long", "sup_unknown", "sup_noise", "sup_room",
         "echo_wait", "echo_b1_wait", "echo_moved", "echo_b1_resume", "echo_tx_slip", "echo_reneg",
-        "v32_slip", "noisy_training", "v92_off", "v92_mild", "v92_frames", "v90a_slip" };
+        "v32_slip", "noisy_training", "v92_off", "v92_mild", "v92_frames", "v90a_slip", "hst_cap", "hst_quieter",
+        "hst_louder" };
     typedef char rows[sizeof names / sizeof names[0] == SUPR_COUNT ? 1 : -1];
     (void)sizeof(rows);
     return (unsigned)rule < sizeof names / sizeof names[0] ? names[rule] : "?";

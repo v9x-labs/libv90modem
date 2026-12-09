@@ -588,6 +588,32 @@ typedef enum {
  * receiver's to bear (docs/limits.md). 10 KB more of the call's memory,
  * within v90m_mem_size(). Off by default (docs/api.md "The slip watch") */
 #define V90M_OPT_V90_SLIP_REPAIR 0x0200u
+/* (0.9.0, #51) An option, in v90m_cfg.options only (in .modulations 0x0080
+ * is V90M_MOD_BELL212A). Answering HST, holding the forward channel: our
+ * forward ceiling from how the far end takes our frames, in place of the
+ * fixed 9600 (V90M_OPT_HST_FWD_FULL, when also set, wins: no ceiling).
+ * The call opens as without it (the retrain after the LRs at the best
+ * agreed rate, the ceiling 9600 from the first rate change on). Holding
+ * forward, each window judges the line by the share of our LTs sent again
+ * (the far end asked for them again); a rate change or a reversal begins
+ * a new one. At 9600 or lower, 30 s and 50 LTs sent (new and again) with
+ * under 2 % of them resends: the ceiling lifted to 14400 (a decision
+ * with rule V90M_RULE_HST_CAP, action V90M_ACT_RATE_UP), so that the far
+ * end's next 0x3R takes us up. Above 9600, 10 s and 20 LTs sent at 10 %
+ * or more: the ceiling back at 9600 (action V90M_ACT_RATE_DOWN, cause
+ * V90M_CAUSE_TX_AGAIN) for the far end's next request; not lifted again
+ * for 1 min, doubled at each such fall up to 16 min, halved at each
+ * window above 9600 under 2 %.
+ * Our level too, holding forward, unless V90M_OPT_HST_FULL_LEVEL: from 6
+ * dB under the configured one, 3 to 9 dB under in 3 dB steps; a window of
+ * 20 s and 20 LTs sent with 2 % or more of them resends tries a step (the
+ * way the last went, back when that step left more resent, the other way
+ * at a bound; a step that did not help doubles the next window, to 320
+ * s), carried by our short training at the rate in force (rule
+ * V90M_RULE_HST_QUIETER or _LOUDER, action V90M_ACT_REPAIR, cause
+ * V90M_CAUSE_TX_AGAIN). Off by default (docs/api.md "HST's forward
+ * ceiling and level") */
+#define V90M_OPT_HST_ADAPT      0x0080u
 
 /* the modulation of a connection (v90m_state.modulation) */
 typedef enum {
@@ -1077,10 +1103,13 @@ typedef enum {
                                counter v90m_ec_status.rx_frames.) */
     V90M_CAUSE_B1,          /* (appended, 0.9.0; decision records only) a renegotiation's
                                or a start-up's B1 could not be decoded */
-    V90M_CAUSE_RATE_UP      /* (appended, 0.9.0; decision records only) room for a higher
+    V90M_CAUSE_RATE_UP,     /* (appended, 0.9.0; decision records only) room for a higher
                                rate (v90m_get_restarts counts its renegotiation as "ours",
                                and the training watch's retrain, rule noisy_training,
                                as "ours" too) */
+    V90M_CAUSE_TX_AGAIN     /* (appended, 0.9.0, #51, V90M_OPT_HST_ADAPT; decision records
+                               only) the far end took too many of our frames badly: they
+                               were sent again (HST's forward ceiling and level) */
 } v90m_cause;
 typedef struct {
     unsigned   reneg_ours, reneg_far;       /* renegotiations, counted as
@@ -1100,7 +1129,7 @@ typedef struct {
 } v90m_restarts;
 void     v90m_get_restarts(const v90m_t *m, v90m_restarts *r);
 /* "none", "far", "ours", "rx_errors", "rx_lost", "host", "rx_frames"
- * (0.7.7), "b1", "rate_up" (0.9.0); "?" outside the enum; never NULL, and
+ * (0.7.7), "b1", "rate_up", "tx_again" (0.9.0); "?" outside the enum; never NULL, and
  * they do not change within 0.7.x */
 const char *v90m_cause_name(v90m_cause c);
 
@@ -1528,8 +1557,13 @@ typedef enum {
     V90M_RULE_V92_MILD,         /* fewer near their points than the rate was designed for: a step down */
     V90M_RULE_V92_FRAMES,       /* the decoder's frames wrong two seconds running: a step down */
     /* (appended, 0.9.0, #61) V.90's and V.92's downstream slip watch (V90M_OPT_V90_SLIP_REPAIR) */
-    V90M_RULE_V90A_SLIP         /* a sample dropped or repeated on the way: the downstream's
+    V90M_RULE_V90A_SLIP,        /* a sample dropped or repeated on the way: the downstream's
                                    symbols numbered again (repair) */
+    /* (appended, 0.9.0, #51) HST's forward ceiling and level (V90M_OPT_HST_ADAPT) */
+    V90M_RULE_HST_CAP,          /* holding forward: our ceiling lifted to 14400 (rate_up) or put
+                                   back at 9600 (rate_down) */
+    V90M_RULE_HST_QUIETER,      /* our HST level a step (3 dB) quieter (repair; cause tx_again) */
+    V90M_RULE_HST_LOUDER        /* ... a step louder */
 } v90m_rule;
 
 /* what the decision did (v90m_decision.action), cheapest first */
@@ -1574,7 +1608,8 @@ typedef struct {
     int         shadow;         /* 0: the modem acted; 1 (0.9.0, stage 2): what the supervisor
                                    would have done (rule V90M_RULE_SUP_*), nothing done */
     int         rx_bps, tx_bps; /* the rates in force as it was taken */
-    int         rx_bps_to;      /* the receive rate (or ceiling) asked for; 0 the same or none */
+    int         rx_bps_to;      /* the receive rate (or ceiling) asked for; 0 the same or none;
+                                   (#51) V90M_RULE_HST_CAP: our transmit ceiling */
     /* the line as measured then (the last 10 ms measurement), 0.1 dB, each
      * V90M_NA where the modulation in force does not measure it */
     int         snr_db10;       /* our receiver's signal to error now */

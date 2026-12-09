@@ -124,6 +124,8 @@ typedef struct {
     int tx_bps, rx_bps;  /* our transmit rate, the far end's: T401 from the formula */
     int drop_ln;         /* the first N LN frames received are lost: neither taken nor
                             acknowledged (a peer deaf to attention; the final review's m2) */
+    int rx_lose_every;   /* (0.9.0, #51) every Nth LT received is lost, as if broken on the line
+                            (0 none); may be changed during a call */
     int no_lna_rate;     /* HST: an LN of 0x2R or 0x3R gets no LNA, and is taken each time it comes
                             (a repeat of the same N(SA) too), V(RA) left as it is; any other LN
                             with N(SA) neither V(RA) nor V(RA) - 1 gets nothing; as a Courier
@@ -258,6 +260,7 @@ typedef struct {
     int rx_over_credit;           /* LTs beyond any credit we gave (N(R) + N(k)) */
     int ln_rx_full;               /* LNs not taken (and not acknowledged): queue full */
     int ln_dropped;               /* LNs lost by drop_ln */
+    int rx_lost;                  /* LTs lost by rx_lose_every (0.9.0, #51) */
     int rx_unknown;               /* valid frames of an unknown type */
     int tx_unknown;               /* HST: LTs sent with first octet 0x3F */
     /* HST (agreed by the LRs' 0xC0) */

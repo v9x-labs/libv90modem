@@ -424,6 +424,9 @@ typedef struct {
     int     xid_gap_ms;    /* xid_start: its back channel starts this long after init; -1: once its
                               forward receiver has heard our AB */
     int     idle_la_ms;    /* mnppeer's idle_la_ms */
+    /* (0.9.0, #51) */
+    int     lose_all;      /* > 0: holding back, every Nth of our LTs is lost (mnppeer's
+                              rx_lose_every), at any rate */
 } hstcall_cfg;
 
 /* back 450, start 450, rates 0x7C (codes 2..6), flags 0x01, level -12 */

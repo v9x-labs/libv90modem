@@ -540,6 +540,57 @@ docs/api.md, "The training watch".
 - API: rule `noisy_training` (appended). `build/bearer-trial -o 64`
   turns it on at both ends. `v90m_mem_size()` unchanged (narrowed ints).
 
+### Added, answering: HST's forward ceiling and level (the link supervisor's stage 6)
+
+`V90M_OPT_HST_ADAPT` (new, 0x0080 in `v90m_cfg.options`; off by
+default; #51). Holding HST's forward channel, our ceiling follows how
+the far end takes our frames instead of staying at 9600: 30 s (and 50
+LTs sent) with under 2 % of them resends lifts it to 14400, so that
+the far end's next 0x3R takes us up; above 9600, 10 s (and 20 LTs) with
+10 % or more sent again puts it back at 9600 for the far end's next
+request, with no lift for a minute, doubled at each such fall up to 16
+minutes. Each is a decision record: new rule `V90M_RULE_HST_CAP`
+(`hst_cap`), new cause `V90M_CAUSE_TX_AGAIN` (`tx_again`) for the fall,
+`rx_bps_to` the ceiling. `V90M_OPT_HST_FWD_FULL` still wins. The counts
+reach the modem through the HST mailbox (`hst_link_t.tx_lt`, `tx_retx`,
+new), no host report needed. Our level follows the same share while we
+hold forward, unless `V90M_OPT_HST_FULL_LEVEL`: from 6 dB under the
+configured one, 3 to 9 dB under in 3 dB steps, a window of 20 s (and 20
+LTs sent) with 2 % or more resends trying a step (back when the step
+made it worse, the other way at a bound; one that did not help doubles
+the next window, up to 320 s), carried by our short training
+at the rate in force; new rules `V90M_RULE_HST_QUIETER` (`hst_quieter`)
+and `V90M_RULE_HST_LOUDER` (`hst_louder`), action repair, cause
+`tx_again`. Off, every call is as before; see api.md
+"HST's forward ceiling and level". Simulation and own answerer only:
+`test_suphst` `ceiling` (the windows, the thresholds, the hold) and
+`level` (the steps, back when worse, the bounds, the longer windows),
+`test_answer_hst`
+`courier_lift` (case 59: a Courier-like caller's 0x36 left at 9600, the
+lift 30 s on, its next 0x36 by marks to 14400, the data intact), and
+`courier_level` (case 60: a caller that loses every 10th of our LTs, sim
+`hstcall_cfg.lose_all` and `mnppeer_cfg.rx_lose_every`, new: a step
+quieter to 9 dB under, then back at the bound, each by our short
+training; the data intact). Whether a Courier V.Everything takes our
+level steps well is not yet known.
+
+### Changed, answering: HST under the supervisor (the link supervisor's stage 6)
+
+HST's rules move out of the answering engine (`modem/ans_hst.c`) into
+the supervisor's `modem/suphst.c` (#51), unchanged: what HST decides,
+and when, is as before. They are our level (6 dB under the configured
+one unless `V90M_OPT_HST_FULL_LEVEL`), our forward channel's ceiling
+(9600 unless `V90M_OPT_HST_FWD_FULL`), and, holding the back channel,
+the upshift after 10 s of a good forward receiver, the downshift on
+frame errors or failed retrains, the retrain when the receiver unlocks,
+and giving up. The engine keeps the mechanics (the requests and their
+LNAs, the far end's changes, the reversals, the watchdogs) and writes
+each decision's `hst_ask` note. HST was never shadowed (it is not
+measured), so no record changes; `v90m_mem_size()` the same.
+`test_suphst` (new) drives the rules directly: the upshift and its
+hold-off, the frame errors' downshift, the unlock and failed-retrain
+ladders to the end, and their windows.
+
 ### Added, either role: V.32's slip watch (the link supervisor's stage 5)
 
 `V90M_OPT_V32_SLIP_REPAIR` (new, 0x1000 in `v90m_cfg.options`; off by

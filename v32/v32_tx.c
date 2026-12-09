@@ -24,6 +24,11 @@ void v32tx_init(v32tx_t *t, int answer, int level, v32_getbit_fn getbit, void *u
     t->getbit = getbit; t->user = user;
 }
 
+void v32tx_set_level(v32tx_t *t, int level)
+{
+    t->gain = (int32_t)(((int64_t)level << 12) / v32_tx_rms_q12);
+}
+
 int v32tx_symbol_due(const v32tx_t *t) { return t->acc >= 10; }
 
 /* symbols of history in use: the line's, V32_TXD back, and the reference's */
