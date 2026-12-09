@@ -280,4 +280,9 @@ fast_paths: a stopped transmitter, 17998 ticks against v32tx_tick, 0 different
 train_courier, code 4: S1 72 S2 8 ACCB 4 S3 189 data 8; data from symbol 273
 train_courier: the points (0 wrong); TRN descrambled with that history: 0 bits not ones
 train_courier: sim/hstcall's receiver in data after 1191 samples; 4096 PRBS bits checked, 0 wrong
-test_hst_fwd: 247 checks, 0 failures
+courier_keq: hst_courier_keq.txt: 72 taps, 10400 of 10400 samples
+courier_keq, code 4: data mode from sample 1631 (bound 1536); held to the end
+  data mode not before the Courier's data: pass
+  data mode held to the end: pass
+  the error at the end under -20 dB: pass
+test_hst_fwd: 252 checks, 0 failures
