@@ -415,10 +415,13 @@ int  v90arx_slip(v90arx_t *r, int delta, int32_t late);
  * fed back), a known symbol at the known level of its new number (kl[];
  * a number no symbol has had keeps it as it was). A split fits when its
  * decisions come out far off at most one in 8 and fewer than a quarter of
- * the run's, or when their squared error is under a sixteenth of the
- * run's as numbered (the DIL: a known symbol is adapted on even far off,
- * which lets the gate grow, so a shifted run can stay beyond it while its
- * error falls by 20 dB); the fit with the least error is a slip found:
+ * the run's, or, every decision of the newer part a known symbol (the
+ * DIL's), when their squared error is under a sixteenth of the run's
+ * as numbered (a known symbol is adapted on even far off, which lets the
+ * gate grow, so a shifted run can stay beyond it while its error falls
+ * by 20 dB; a decided run going away comes out nearer under almost any
+ * numbering, the reason for known symbols only); the fit with the least
+ * error is a slip found:
  * what was learnt goes back to the older snapshot, the numbers move from
  * the split on and the newer part is decided again, as for a host's report
  * of the same slip that late, and the hold and its confirmation follow

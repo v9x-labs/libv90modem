@@ -940,6 +940,7 @@ static void sw_search(v90arx_t *r)
     const int K = V90ARX_SLIP_HIST - 1;
     int n = (int)(r->neq - r->sw_first) + 1, i, a, pass, best = -1, ba = 0;
     int64_t e0[V90ARX_SW_LOOK], t0 = 0, eb = 0;
+    uint32_t kn = 0;                /* bit a: the decision of age a and all newer known (the DIL) */
     int32_t c, dm = newest_m(r);
     if (n > V90ARX_SW_LOOK) return;
     /* each decision's error as it stands */
@@ -947,6 +948,7 @@ static void sw_search(v90arx_t *r)
         int32_t hy = r->hy[(r->neq - (uint32_t)a) & (uint32_t)K], e;
         e = hy == V90ARX_HY_FILL ? 0 : hy - relabel_level(r, dm - a, hy);
         e0[a] = (int64_t)e * e;
+        if (kl_known(r->kl[(dm - a) & K]) && (a == 0 || (kn >> (a - 1) & 1u))) kn |= 1u << a;
         t0 += e0[a];
     }
     for (pass = 0; pass < 2 && best < 0; pass++)
@@ -965,8 +967,11 @@ static void sw_search(v90arx_t *r)
                  * whatever its error: 24 of them out of step take the
                  * equaliser off far enough that the gate, a DIL's symbols'
                  * noise alone, finds most far off under either numbering;
-                 * measured) */
-                if (!((f * 8 <= n && f * 4 < r->sw_far) || en * 16 < t0)) continue;
+                 * measured). The DIL's alone, every decision renumbered a
+                 * known symbol: a decided run going away comes out nearer
+                 * under almost any numbering (the late profile: +1 taken
+                 * 10 ms after a 10 ms late packet, undone) */
+                if (!((f * 8 <= n && f * 4 < r->sw_far) || ((kn >> a & 1u) && en * 16 < t0))) continue;
                 if (best < 0 || en < eb) { best = i; ba = a; eb = en; }
             }
         }
