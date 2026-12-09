@@ -464,19 +464,27 @@ static void c12_call(const char *dir, const char *name)
     free(x); free(s); free(y);
 }
 
-/* The Courier at its defaults (es69, 2026-12-09): ANSam with the ID under
- * it, V.8 offered as well as V.FC. Our caller with V.8 to offer leaves it
- * to V.8 at the onset + 11540 (VFCC_NONE: es69-we-call-best went V.FC at
- * 14400 live; es69-we-call-v34, where main missed the ID, went V.8 then
- * V.34 33600); with nothing else to offer, V.FC (#70) */
-static void defaults_call(const char *dir, const char *name)
+/* Our caller's choice at the onset + 11540 (VFCC_WATCH's end), with and
+ * without V.8 to offer. The Courier at its defaults (ansam 1; es69,
+ * 2026-12-09) sends ANSam with the ID under it, V.8 offered as well as
+ * V.FC: with V.8 to offer we leave it to V.8 (VFCC_NONE: es69-we-call-best
+ * went V.FC at 14400 live; es69-we-call-v34, where main missed the ID,
+ * went V.8 then V.34 33600); with nothing else to offer, V.FC (#70). A
+ * forced V.FC Courier (S54=128 S56=64, ansam 0) sends plain ANS with the
+ * ID: V.FC either way. The vfc70 calls (5b93566 on the bench) are the
+ * Courier's side only: v90d's calling mask had HST in it, which our
+ * caller does not take (v90m_create: V90M_ENOTSUP), so no caller ran and
+ * v90d sent busy tone (480 + 620 Hz) from 1.3 s; what the Courier sent
+ * before it gave up on us (its ANS or ANSam and the ID) is what we hear
+ * on any call to it, and decides here as on a call that runs */
+static void decide_call(const char *dir, const char *name, int ansam)
 {
     static vfc_call_t c;
     sink_t s = { NULL, 0, 0 };
     int16_t *x;
     int n, i, k, st[2] = { -1, -1 };
     x = load(dir, name, &n);
-    printf("%s (the Courier at its defaults, to our caller)\n", name);
+    printf("%s (the Courier %s, to our caller)\n", name, ansam ? "at its defaults" : "forced to V.FC");
     if (!x) { printf("  not found in %s: skipped\n", dir); return; }
     for (k = 0; k < 2; k++) {
         vfc_call_init(&c, 4096, get_one, put_bit, &s);
@@ -485,10 +493,10 @@ static void defaults_call(const char *dir, const char *name)
         st[k] = c.state;
         printf("  V.8 to offer %d: onset %d, ID %d, ANSam %d, reversals %d; %s at %d (onset + %d)\n", k, (int)c.onset, c.id_ok, c.ansam,
                c.rev_n, c.state == VFCC_800 ? "V.FC" : c.state == VFCC_NONE ? "not V.FC" : "?", i - 1, i - 1 - (int)c.onset);
-        CHECK_EQ_I(c.id_ok, 1); CHECK_EQ_I(c.ansam, 1);
+        CHECK_EQ_I(c.id_ok, 1); CHECK_EQ_I(c.ansam, ansam);
         CHECK_EQ_I(i - 1 - c.onset, VFC_C_ONSET_TO_800);
     }
-    CHECK_EQ_I(st[0], VFCC_800); CHECK_EQ_I(st[1], VFCC_NONE);
+    CHECK_EQ_I(st[0], VFCC_800); CHECK_EQ_I(st[1], ansam ? VFCC_NONE : VFCC_800);
     free(x);
 }
 
@@ -574,8 +582,11 @@ int main(void)
     c12_call(dir, "vfc-c12-3-2026-12-08.cap");
     c12_call(dir, "vfc-c12-4-2026-12-08.cap");
     c12_call(dir, "vfc-c12-5-2026-12-08.cap");
-    defaults_call(dir, "es69-we-call-best-2026-12-09.cap");
-    defaults_call(dir, "es69-we-call-v34-2026-12-09.cap");
+    decide_call(dir, "es69-we-call-best-2026-12-09.cap", 1);
+    decide_call(dir, "es69-we-call-v34-2026-12-09.cap", 1);
+    decide_call(dir, "vfc70-we-call-defaults-2026-12-09.cap", 1);
+    decide_call(dir, "vfc70-we-call-vfc-1-2026-12-09.cap", 0);
+    decide_call(dir, "vfc70-we-call-vfc-2-2026-12-09.cap", 0);
     cleardown(dir, "vfc2-courier-calls-1-2026-12-09.cap", 0, 62.257, 62.5825);
     cleardown(dir, "vfc3-we-call-1-2026-12-09.cap", 1, 42.734, 43.1200);
     /* the hold's calls (vfc.h VFC_HOLD_MS): the Courier's cleardown first,
