@@ -120,7 +120,10 @@ typedef enum {
                          in; or the other way round, or half duplex */
     ORIG_X2,          /* the x2 client (modem/x2c), from the server's L1 on */
     ORIG_K56,         /* the K56flex client (modem/k56c), from the server's flagged INFO1a on */
-    ORIG_VFC          /* V.FC (vfc, vfc/vfc_call), from our 800 Hz on (0.9.0) */
+    ORIG_VFC,         /* V.FC (vfc, vfc/vfc_call), from our 800 Hz on (0.9.0) */
+    ORIG_VFC_WATCH    /* V.FC offered: its watch, beside the phase in vfc_under (ORIG_V8,
+                         ORIG_LEGACY or ORIG_BELL), which runs on the same sample; only
+                         orig_tick sees it, the rest reads orig_phase_now */
 } orig_phase;
 
 /* the modulation of a connection: the numbers of ANS_MOD_* (modem/answer.h) */
@@ -282,12 +285,19 @@ typedef struct {
      * e: V.34's engine is there. orig_t stays smaller than answer_t, which
      * sets v90m_mem_size */
     v34srch_t  srch;
-    /* V.FC (ORIG_OPT_VFC): its watch runs (until it decides); its engine,
-     * the watch's and then ORIG_VFC's (beside the union: the watch runs
-     * with V.8 and V.8bis) */
-    int        vfc_on;
+    /* V.FC (ORIG_OPT_VFC): under ORIG_VFC_WATCH, the phase the watch runs
+     * beside; its engine, the watch's and then ORIG_VFC's (beside the
+     * union: the watch runs with V.8 and V.8bis). Its own phase keeps the
+     * watch off the per-sample path of every call without V.FC */
+    orig_phase vfc_under;
     vfc_call_t vfc;
 } orig_t;
+/* the phase for everything but orig_tick: under V.FC's watch, the one it
+ * runs beside */
+static inline orig_phase orig_phase_now(const orig_t *o)
+{
+    return o->phase == ORIG_VFC_WATCH ? o->vfc_under : o->phase;
+}
 /* V.23's engine shares the union with the others, and fits in it */
 typedef char orig_v23_size_check[sizeof(v23_t) <= sizeof(v90a_t) ? 1 : -1];
 
