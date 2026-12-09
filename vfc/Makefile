@@ -1,4 +1,4 @@
-# v90d/vfc - V.FC at 14400 bit/s: host tests and ARM cross tests under qemu.
+# v90d/vfc - V.FC at 14400 to 28800 bit/s: host tests and ARM cross tests under qemu.
 
 CC      ?= cc
 CFLAGS  ?= -std=c99 -O2 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L
@@ -11,10 +11,11 @@ QEMU    ?= qemu-arm-static
 
 INC     := -I. -I../test -I../sim -I../modem -I../v34
 # the library's sources here, and what they use of the tree: V.34's shell
-# mapper (v34_shell.c), and for the receiver the QAM core and the sine table
+# mapper (v34_shell.c), and for the receiver the QAM core and the sine table;
+# the echo canceller and its delay's measurement (ec.c, ecdly.c)
 LIB_SRC := vfc_tabs.c vfc_s800_tabs.c vfc_code.c vfc_mod.c vfc_trn.c vfc_rx.c vfc_s800.c vfc_ans.c vfc_call.c ../v34/v34_shell.c ../modem/ansam.c \
-           ../v34/v34_train.c ../v34/v34_core.c ../v34/v34_constel.c ../modem/qamrx.c ../modem/v34train.c ../modem/sintab.c ../modem/v34_tabs.c ../modem/probe.c ../modem/ec.c ../modem/tonedet.c
-LIB_HDR := vfc.h vfc_priv.h vfc_s800.h vfc_ans.h vfc_call.h ../modem/ec.h ../modem/supnote.h ../modem/callev.h ../modem/tonedet.h ../modem/ansam.h ../v34/v34.h ../v34/v34_priv.h ../modem/qamrx.h ../modem/v34train.h ../modem/probe.h
+           ../v34/v34_train.c ../v34/v34_core.c ../v34/v34_constel.c ../modem/qamrx.c ../modem/v34train.c ../modem/sintab.c ../modem/v34_tabs.c ../modem/probe.c ../modem/ec.c ../modem/ecdly.c ../modem/tonedet.c
+LIB_HDR := vfc.h vfc_priv.h vfc_s800.h vfc_ans.h vfc_call.h ../modem/ec.h ../modem/ecdly.h ../modem/supnote.h ../modem/callev.h ../modem/tonedet.h ../modem/ansam.h ../v34/v34.h ../v34/v34_priv.h ../modem/qamrx.h ../modem/v34train.h ../modem/probe.h
 # test side (double allowed): the line (sim/v32line) and what it needs
 SIM_SRC := ../sim/v32line.c ../sim/g711.c ../sim/noise.c ../sim/filt.c ../sim/resamp.c ../sim/channel.c ../sim/vfccall.c
 TST_HDR := test/tv.h ../test/test.h
@@ -94,10 +95,11 @@ replay: $(BUILD)/test_replay
 # a call recorded on the host, the answerer replayed on it under qemu, the
 # host's and the target's hashes compared, then counted from 1 s to 3 s
 # into data mode (../tools/armcount.sh -m; COUNTER=qemu, the official
-# count, by default)
+# count, by default); COST_BPS=<rate>: the caller at that rate (bench_vfc -r)
 COUNTER ?= qemu
+COST_BPS ?=
 cost: $(BUILD)/test_bench_vfc $(BUILD)/arm_test_bench_vfc
-	@r=$(abspath $(BUILD))/bench_vfc.rec; $(abspath $(BUILD))/test_bench_vfc -r $$r || exit 1; \
+	@r=$(abspath $(BUILD))/bench_vfc.rec; $(abspath $(BUILD))/test_bench_vfc -r $$r $(COST_BPS) || exit 1; \
 	 h=$$($(abspath $(BUILD))/test_bench_vfc -p $$r); a=$$($(QEMU) $(abspath $(BUILD))/arm_test_bench_vfc -p $$r); \
 	 [ "$$h" = "$$a" ] || { echo "bench_vfc -p: host '$$h', target '$$a'"; exit 1; }; echo "$$h"; \
 	 pc=$$(nm $(abspath $(BUILD))/arm_test_bench_vfc | sed -n 's/^\([0-9a-f]*\) T bench_vfc_mark$$/\1/p'); \

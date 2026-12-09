@@ -10,7 +10,8 @@ this library's own answering modem, never against a real modem or server.
 
 ## Unreleased (0.9.0)
 
-V.FC (issue #43), answering and calling at 14400 bit/s, EXPERIMENTAL: not
+V.FC (issue #43), answering and calling at 14400 bit/s (14400 to 28800
+since #72: "V.FC's rates" below), EXPERIMENTAL: not
 yet tried live against a real V.FC modem in either role. From our own spec of the USR Courier's V.FC
 (`vfc/README.md`; clean room: no other implementation read).
 - `V90M_MOD_VFC` (0x4000), either role, off by default; `V90M_CONN_VFC` (14, appended), `v90m_conn_name` "V.FC". The
@@ -432,6 +433,49 @@ report nothing changes, sample for sample.
   history and snapshots; x86-64, armv5 and armv7 alike); `v90m_mem_size`
   is the answering engine's and does not move (106568 on x86-64, 106256
   on armv5 and armv7).
+
+### Added, either role: V.FC's rates, 14400 to 28800 (#72)
+
+V.FC now runs at 14400, 16800, 19200, 21600, 24000, 26400 or 28800 bit/s,
+one rate both ways (`vfc/README.md`, "Rates"; each rate's frame,
+mapping and points checked against the Courier's own data at that rate).
+- Each end's R offers every rate its start-up's estimate of the line
+  meets (V.34's rule: 21.6 dB at 14400 to 34.2 at 28800), under the
+  lower of `max_down_bps` and `max_up_bps` (14400 always); the caller's
+  E takes the fastest in both R's, the answerer's R runs on until it has
+  that E. `tx_bps` and `rx_bps` give the rate.
+- `echo_delay`, V.FC either role: -1 (the default) measures our echo's
+  delay on our training 1, as V.34 and V.90 do; the canceller's 12 ms
+  start there. On the bench's recordings the echo comes back 25 to 34
+  ms late, out of the old canceller's reach: left 26 dB under the far
+  signal before, 39 to 40 dB now. `v90m_status.echo_delay` gives it,
+  answering.
+- Calling: the answerer's training 1 is taken no sooner than 725 ms
+  after its A0. With 32 to 40 ms of delay each way our caller took the
+  answerer's channel for its S and missed the training (the call still
+  reached 14400, as before, but the estimate was lost with it).
+- The supervisor's limit and DEAD (`vfc_limit_db10`, `vfc_dead_db10`)
+  follow the rate; at 14400 they are as before (17.1 and 11 dB).
+- Tests: `vfc/test/test_code` (every rate's rules; the Courier's data at
+  16800 to 28800, 800 of 800 points each), `test_rx` (each rate over a
+  line), `test_ans` and `test_call` (each rate both ways, the ceilings,
+  the estimate), `test_replay` (the estimate on 19 bench calls, the 14
+  `vfc72L` ones too: 28800 offered on each), api `test_vfc_api` (28800,
+  four pairs of ceilings).
+- Live (the bench, HT802, the Courier with LAPM and V.42bis, 66 s of
+  PPP a call): with no ceiling, 28800 both ways, 0 BLERs; with our
+  ceiling at each rate, 16800 to 28800, a call both ways at each with 0
+  BLERs, 0 retrains. Two calls with the Courier calling (19200, 26400)
+  had one BLER each, both 0 when called again.
+- Memory: `v90m_mem_size()` unchanged. `vfc_ans_t` grows by the echo's
+  history (8.7 KB, within `answer_t`'s union); calling, the history is
+  in `orig_t`'s union once V.FC has the line (`vfc_call_ecd`), and
+  `orig_t` grows by 472 octets on x86-64 (the estimate's fields and the
+  labels of 96 pairs, less the decoder's survivors kept a byte a state).
+- CPU (`make -C vfc cost`, the answerer in data mode, ARMv5): 41.3 M
+  instructions a second at 14400 and 41.4 M at 28800 (`COST_BPS=28800`),
+  41.9 M at 14400 before. ARMv5 code +6.4 KB (`libv90modem.a` text,
+  +1.0 %).
 
 ### Added, either role: V.34's slip watch (#68)
 

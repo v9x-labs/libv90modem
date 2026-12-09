@@ -2,6 +2,8 @@
  *   - the decoder on points: vfc_p9's answerer data (GPA, then GPC) back to
  *     its bits; the Courier caller's own data of vfc_p7 descrambles to ones;
  *     with noise on the points, the Viterbi decoder against hard decisions;
+ *     out of step (each rate's points, their cosets at random): what the
+ *     link supervisor's DEAD reads (vfc.h vfc_dead_db10);
  *   - the whole receiver over a simulated line (sim/v32line: delay, loss,
  *     noise, a carrier offset, a clock offset, G.711): a test transmitter
  *     sends S, S-bar, known 4-point symbols and data; the receiver finds
@@ -10,7 +12,10 @@
  *     CD_PRE symbols, a reversal, and R with no rate (VFC_RATE_NONE) on
  *     4-point differential symbols through its start-up scrambler, which
  *     vfc_rx_data must report within CD_HEAR symbols of its R, and never
- *     before. */
+ *     before. Each rate over the line too: clean, with the noise its
+ *     start-up estimate needs to offer it (vfc.h vfc_need_db10), and 2.5 dB
+ *     more: none wrong (errors begin 3 to 5 dB under the need, README.md
+ *     "Rates"). */
 #include "test.h"
 #include "tv.h"
 #include "vfc_priv.h"
@@ -130,6 +135,57 @@ static void test_noisy_points(void)
     }
 }
 
+/* out of step: what the decoder reads of a signal it cannot follow (one
+ * whose symbols are not the rate's points: a far modem's slip, or its
+ * timing lost), as Gaussian points of the rate's mean power; and of the
+ * rate's own points in cosets at random (no trellis path), which reads
+ * higher. Both against vfc_dead_db10 and vfc_limit_db10 */
+static int rnd_bit(void *u) { uint32_t *x = u; *x = *x * 1103515245u + 12345u; return (int)((*x >> 16) & 1u); }
+static void put_none(void *u, int b) { (void)u; (void)b; }
+static void test_out_of_step(void)
+{
+    unsigned i, kind;
+    printf("decoder: out of step at each rate (vfc_dead_db10)\n");
+    for (i = 0; i < VFC_NRATES; i++)
+        for (kind = 0; kind < 2; kind++) {
+            static v34_params_t rsh;
+            static vfc_enc_t e;
+            static vfc_rx_t r;
+            const vfc_rate_t *rt = &vfc_rates[i];
+            uint32_t seed = 99u + i, cs = 7u + i;
+            double sd = sqrt(22.5556 / 2) * 32768.0 / rt->scale;     /* the rate's power, units */
+            int n, lo = 1000, hi = -1000;
+            long sum = 0;
+            rng_t g;
+            rng_seed(&g, 3u + i);
+            vfc_shell_init(&rsh, rt);
+            vfc_enc_init(&e, &rsh, rt, V34_GPC, rnd_bit, &seed);
+            vfc_rx_init(&r, &rsh, V34_GPC, put_none, NULL);
+            vfc_rx_data_begin(&r, rt);
+            for (n = 0; n < 6000; n++) {
+                if (kind == 0) {
+                    vfc_rx_put_point(&r, (int32_t)lround(rng_gauss(&g) * sd * 256), (int32_t)lround(rng_gauss(&g) * sd * 256));
+                } else {
+                    vfc_pt_t p = vfc_enc_symbol(&e), q;
+                    cs = cs * 1103515245u + 12345u;
+                    q = vfc_point((unsigned)vfc_pair(p.x, p.y), cs >> 29);
+                    vfc_rx_put_point(&r, q.x * 256, q.y * 256);
+                }
+                if (n >= 2000) {
+                    int d = vfc_rx_data_snr_db10(&r);
+                    if (d < lo) lo = d;
+                    if (d > hi) hi = d;
+                    sum += d;
+                }
+            }
+            printf("  %5u, %s: %.1f to %.1f dB, mean %.1f (dead under %.1f, the limit %.1f)\n", rt->bps,
+                   kind ? "its points, cosets at random" : "Gaussian", lo / 10.0, hi / 10.0, sum / 4000 / 10.0,
+                   vfc_dead_db10(rt->bps) / 10.0, vfc_limit_db10(rt->bps) / 10.0);
+            if (kind == 0) CHECK(sum / 4000 <= vfc_dead_db10(rt->bps));
+            CHECK(hi < vfc_limit_db10(rt->bps));
+        }
+}
+
 /* ---- the whole receiver over a line ---- */
 
 #define N_S     420
@@ -179,21 +235,23 @@ static double caller_tick(void *u, double rx)
         if (k < N_S) vfc_mod_push_q(&c->m, (unsigned)k & 1u);
         else if (k < N_S + N_SBAR) vfc_mod_push_q(&c->m, 2u + ((unsigned)(k - N_S) & 1u));
         else if (k < N_S + N_SBAR + N_KNOWN) vfc_mod_push_q(&c->m, c->q[k - N_S - N_SBAR]);
-        else if (k < N_S + N_SBAR + N_KNOWN + N_DATA) vfc_mod_push_pt(&c->m, vfc_enc_symbol(&c->e), 1);
+        else if (k < N_S + N_SBAR + N_KNOWN + N_DATA) vfc_mod_push_pt(&c->m, c->e.rate, vfc_enc_symbol(&c->e), 1);
         else if (k < N_S + N_SBAR + N_KNOWN + N_DATA + N_CD) vfc_mod_push_q(&c->m, cleardown_q(c, k - (N_S + N_SBAR + N_KNOWN + N_DATA)));
         else break;
     }
     return vfc_mod_out(&c->m);
 }
 
-typedef struct { const char *name; double noise, foff, ppm, loss; int mulaw, delay; int max_bad; } line_case;
+typedef struct { const char *name; double noise, foff, ppm, loss; int mulaw, delay; int max_bad; unsigned rate; } line_case;
 
 static void test_line(const line_case *lc)
 {
-    static uint8_t q[N_KNOWN], tx_bits[90000];
+    static uint8_t q[N_KNOWN], tx_bits[200000];
     static caller_t c;
     static vfc_rx_t r;
     static v32line_t line;
+    static v34_params_t lsh;
+    const vfc_rate_t *rt = &vfc_rates[lc->rate];
     v32line_cfg cfg;
     sink_t s;
     uint32_t lfsr = 0x1234567u;
@@ -201,13 +259,15 @@ static void test_line(const line_case *lc)
     uint32_t viol = 0, shell_bad = 0;
     const int r_at = N_KNOWN + N_DATA + CD_PRE + 1;       /* the receiver's symbol of its first R */
     int total = (N_S + N_SBAR + N_KNOWN + N_DATA + N_CD + 600) * 7 / 3;
-    printf("line %s: %.0f dBm0 noise, %.1f Hz, %.0f ppm, %s\n", lc->name, lc->noise, lc->foff, lc->ppm, lc->mulaw ? "mu-law" : "linear");
+    printf("line %s: %u bit/s, %.1f dBm0 noise, %.1f Hz, %.0f ppm, %s\n", lc->name, rt->bps, lc->noise, lc->foff, lc->ppm,
+           lc->mulaw ? "mu-law" : "linear");
+    vfc_shell_init(&lsh, rt);
     for (i = 0; i < N_KNOWN; i++) { lfsr = lfsr * 1103515245u + 12345u; q[i] = (uint8_t)(lfsr >> 29 & 3u); }
     for (i = 0; i < (int)sizeof tx_bits; i++) { lfsr = lfsr * 1103515245u + 12345u; tx_bits[i] = (uint8_t)(lfsr >> 30 & 1u); }
     memset(&c, 0, sizeof c);
     vfc_mod_init(&c.m, 4096);
     c.q = q; c.bits = tx_bits; c.nbits = (int)sizeof tx_bits;
-    vfc_enc_init(&c.e, &sh, V34_GPC, caller_bit, &c);
+    vfc_enc_init(&c.e, &lsh, rt, V34_GPC, caller_bit, &c);
     memset(&cfg, 0, sizeof cfg);
     cfg.loss_db = lc->loss; cfg.delay = lc->delay; cfg.mulaw = lc->mulaw;
     cfg.near_db = cfg.far_db = cfg.c_near_db = cfg.c_far_db = 300;
@@ -215,7 +275,7 @@ static void test_line(const line_case *lc)
     cfg.freq_offset = lc->foff; cfg.ppm = lc->ppm; cfg.seed = 5;
     v32line_init(&line, &cfg);
     memset(&s, 0, sizeof s); s.b = got; s.max = (int)sizeof got;
-    vfc_rx_init(&r, &sh, V34_GPC, put_bit, &s);
+    vfc_rx_init(&r, &lsh, V34_GPC, put_bit, &s);
     for (n = 0; n < total; n++) {
         int16_t x = v32line_tick(&line, 0, caller_tick, &c);
         if (!synced) {
@@ -229,7 +289,7 @@ static void test_line(const line_case *lc)
             vfc_rx_known(&r, q[nsym], QRX_EQ | QRX_CARRIER | (nsym > 300 ? QRX_TIMING : 0), nsym < 600 ? 10 : 11);
             if (nsym == N_KNOWN - 1) {
                 printf("  trained: %.1f dB\n", vfc_rx_snr_db10(&r) / 10.0);
-                vfc_rx_data_begin(&r);
+                vfc_rx_data_begin(&r, rt);
             }
         } else {
             if (vfc_rx_data(&r, QRX_EQ | QRX_CARRIER | QRX_TIMING, 12) && heard < 0) heard = nsym;
@@ -237,12 +297,13 @@ static void test_line(const line_case *lc)
         }
     }
     CHECK(synced);
-    cmp = (N_DATA - 200) / 40 * 168;
+    cmp = (N_DATA - 200) / 40 * (rt->bps * 7 / 600);
     CHECK(s.n >= cmp);
     for (i = 64; i < cmp && i < s.n; i++) bad += got[i] != tx_bits[i];
     printf("  data: %.1f dB, %d of %d bits wrong, %u trellis violations, %u shell errors\n",
            snr / 10.0, bad, cmp - 64, (unsigned)viol, (unsigned)shell_bad);
     CHECK(bad <= lc->max_bad);
+    CHECK(snr >= vfc_dead_db10(rt->bps));
     printf("  the cleardown heard %d symbols into its R\n", heard - r_at);
     CHECK(heard >= r_at && heard < r_at + CD_HEAR);
 }
@@ -250,17 +311,32 @@ static void test_line(const line_case *lc)
 int main(void)
 {
     static const line_case lines[] = {
-        { "clean",       -70, 0.0,   0, 6, 0, 40, 0 },
-        { "noise 21 dB", -44, 0.0,   0, 6, 0, 40, 0 },
-        { "noise 17 dB", -40, 0.0,   0, 6, 0, 40, 0 },     /* a quarter of the hard decisions off the trellis */
-        { "offsets",     -50, 4.0,  20, 9, 1, 300, 0 },
-        { "offsets -",   -50, -6.0, -30, 3, 1, 777, 0 },
+        { "clean",       -70, 0.0,   0, 6, 0, 40, 0, 0 },
+        { "noise 21 dB", -44, 0.0,   0, 6, 0, 40, 0, 0 },
+        { "noise 17 dB", -40, 0.0,   0, 6, 0, 40, 0, 0 },     /* a quarter of the hard decisions off the trellis */
+        { "offsets",     -50, 4.0,  20, 9, 1, 300, 0, 0 },
+        { "offsets -",   -50, -6.0, -30, 3, 1, 777, 0, 0 },
     };
     unsigned i;
-    vfc_shell_init(&sh);
+    vfc_shell_init(&sh, VFC_R14400);
     test_p9_points();
     test_p7_points();
     test_noisy_points();
+    test_out_of_step();
     for (i = 0; i < sizeof lines / sizeof lines[0]; i++) test_line(&lines[i]);
+    /* each rate over 14400: clean, as the start-up needs it (the signal
+     * 23.3 dBm0 down: -17.3 sent, 6 dB lost), 2.5 dB under that */
+    for (i = 1; i < VFC_NRATES; i++) {
+        int need = vfc_need_db10(vfc_rates[i].bps);
+        line_case lc[3] = {
+            { "clean", -80, 0.0, 0, 6, 0, 40, 0, 0 },
+            { "as needed", 0, 1.0, 10, 6, 0, 40, 0, 0 },
+            { "2.5 dB under", 0, -2.0, -20, 6, 1, 40, 0, 0 },
+        };
+        unsigned j;
+        lc[1].noise = -23.3 - need / 10.0;
+        lc[2].noise = -23.3 - need / 10.0 + 2.5;
+        for (j = 0; j < 3; j++) { lc[j].rate = i; test_line(&lc[j]); }
+    }
     T_REPORT("vfc test_rx");
 }

@@ -251,8 +251,9 @@ typedef enum {
  * mixed.) */
 #define V90M_MOD_V32TERBO 0x1000u
 /* EXPERIMENTAL, either role (calling since 0.9.0's caller, below), not in
- * the defaults: V.FC, Rockwell's V.Fast Class, at 14400 bit/s (issue #43),
- * from our own measurements of a USR Courier (vfc/README.md). Answering: a caller's
+ * the defaults: V.FC, Rockwell's V.Fast Class, 14400 to 28800 bit/s
+ * (issues #43, #72), from our own measurements of a USR Courier
+ * (vfc/README.md). Answering: a caller's
  * 800 Hz heard under our answer tone, before any CM, starts it; any other
  * call goes as without the flag. With it our answer tone carries V.FC's
  * PN and "ROCK" ID from its first sample (what makes a V.FC caller send
@@ -262,7 +263,8 @@ typedef enum {
  * VFC_ANS_RMS). Every part is built from the
  * spec's rules, each part's rule verified live against a Courier (the
  * 800-baud start-up in vfc_p10, 14400 data both ways in vfc_p9); this
- * library's own answerer has not yet called a real modem (bench pending).
+ * library's answerer and caller at every rate against a Courier on the
+ * bench, 2026-12-09 (vfc/README.md, "What is verified").
  * The caller's frames are decoded and logged in v90m_vfc.
  * Calling: an answer tone with V.FC's ID under it (heard by 1.44 s after
  * its onset) takes the call to V.FC, our 800 Hz exactly 11,540 samples
@@ -270,9 +272,13 @@ typedef enum {
  * (CI, CM, AA and V.8bis wait: with any other answerer the call goes on
  * as without the flag, 1.44 s later). With V.FC alone and no ID,
  * V90M_END_NO_COMMON. Tried against this library's answerer and replayed
- * on recordings of v90d calling a Courier; no live call yet.
+ * on recordings of v90d calling a Courier, and live on the bench.
+ * The rate, either role: our sequence 2's R offers every rate the
+ * start-up's estimate of the line meets (its training heard, and our echo
+ * left after the canceller) under max_down_bps and max_up_bps, the lower;
+ * the caller's E takes the fastest in both R's, one rate both ways.
  * In data mode v90m_state.modulation is V90M_CONN_VFC, tx_bps and rx_bps
- * 14400. Either role, the far modem's cleardown in data mode (a Courier's
+ * that rate. Either role, the far modem's cleardown in data mode (a Courier's
  * rate sequence with no rate) ends V90M_END_CLEARDOWN_FAR, our carrier
  * (the host's bits) held until its has gone and 100 ms more, 700 ms at most. (0x4000 is also V90M_OPT_HST_FWD_FULL, by chance: an option of
  * .options, not of .modulations; the two words are never mixed. 0x2000
@@ -681,7 +687,7 @@ typedef enum {
                                    one we receive (they swap at a channel reversal) */
     V90M_CONN_V23,              /* (appended) V.23: by default tx_bps 1200 answering, rx_bps 1200
                                    calling, 75 bit/s the other way (the modulation flag above) */
-    V90M_CONN_VFC               /* (appended) V.FC (V90M_MOD_VFC): 14400 bit/s both ways */
+    V90M_CONN_VFC               /* (appended) V.FC (V90M_MOD_VFC): one rate both ways, 14400 to 28800 bit/s */
 } v90m_conn;
 
 typedef int  (*v90m_getbit_fn)(void *user);             /* next bit to send, 0 or 1 */
@@ -736,8 +742,9 @@ typedef struct {
     int            max_up_bps;      /* send, max_up what we receive (named from the answering, server
                                        side), in V.34, V.90 and V.92, either role: V.92's PCM upstream
                                        (up to 48000) under max_up answering, max_down calling; 33600
-                                       holds it at 33333. V.32bis (either role): one rate both ways,
-                                       under the lower of the two. V.21, V.22, V.22bis, Bell: unused.
+                                       holds it at 33333. V.32bis and V.FC (either role): one rate
+                                       both ways, under the lower of the two (V.FC: 14400 whatever
+                                       they say, its lowest). V.21, V.22, V.22bis, Bell: unused.
                                        With x2 or K56flex, max_up 1..2399 is V90M_EINVAL (their
                                        V.34 upstream starts at 2400). HST (answering): max_down
                                        1..4799 (under its lowest rate) and HST is not offered,
@@ -751,7 +758,8 @@ typedef struct {
     int            echo_delay;      /* samples from a sample leaving to its echo starting back (the
                                        driver's buffering), >= 0; -1 = measure it in every start-up.
                                        Calling V.90 / V.92: never measured, used as given, 0 .. 511
-                                       (-1 is taken as 0, more as 511) */
+                                       (-1 is taken as 0, more as 511). V.FC (either role): -1
+                                       measured on our training 1, more than 4000 taken as 4000 */
     v90m_getbit_fn getbit;
     v90m_putbit_fn putbit;
     v90m_event_fn  on_event;        /* may be NULL: poll v90m_get_state() instead */
@@ -969,7 +977,7 @@ typedef struct {
                                    V.34, V.90, V.92); live or kept as snr_db10 is. From 0.8.0
                                    a retrain's Phase 2 that has not measured it leaves the
                                    last measured (it read 0) */
-    int        echo_delay;      /* answering V.90 / V.92 / x2 / K56flex: in use (configured
+    int        echo_delay;      /* answering V.90 / V.92 / x2 / K56flex / V.FC: in use (configured
                                    or measured) by the engine running now, during a retrain
                                    or after the end the call's; samples; -1 = none, and
                                    always -1 calling */

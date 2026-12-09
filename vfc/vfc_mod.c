@@ -24,9 +24,11 @@ void vfc_mod_push_q(vfc_mod_t *m, unsigned q)
     vfc_mod_push(m, jq[q & 3u][0] * VFC_ONE, jq[q & 3u][1] * VFC_ONE);
 }
 
-void vfc_mod_push_pt(vfc_mod_t *m, vfc_pt_t p, unsigned rot)
+void vfc_mod_push_pt(vfc_mod_t *m, const vfc_rate_t *rate, vfc_pt_t p, unsigned rot)
 {
-    int re = p.x * VFC_U_RE - p.y * VFC_U_IM, im = p.x * VFC_U_IM + p.y * VFC_U_RE, t;
+    /* the unit in Q15, the symbol in Q11, rounded (14400's unit is VFC_U
+     * times 16: exactly VFC_U's products) */
+    int re = (p.x * rate->u_re - p.y * rate->u_im + 8) >> 4, im = (p.x * rate->u_im + p.y * rate->u_re + 8) >> 4, t;
     for (rot &= 3u; rot > 0; rot--) { t = re; re = -im; im = t; }
     vfc_mod_push(m, re, im);
 }

@@ -220,10 +220,10 @@ typedef struct {
     int           level;     /* transmit RMS, 16-bit sample units */
     unsigned      modes;     /* V8_MOD_V22 | V8_MOD_V21 ... what we offer */
     int           send_ci;   /* CI before the answer tone (V.8 7.1) */
-    int           max_bps;   /* V.32bis rate ceiling, bit/s; 0 = none */
+    int           max_bps;   /* V.32bis and V.FC rate ceiling, bit/s; 0 = none */
     int           max_tx_bps, max_rx_bps;   /* V.34 ceilings, what we send / receive, bit/s; 0 = none */
-    int           echo_delay;   /* V.34, V.90: samples from a sample handed out until its echo starts
-                                   back (a driver's buffering); -1 = find it in training */
+    int           echo_delay;   /* V.34, V.90, V.FC: samples from a sample handed out until its echo
+                                   starts back (a driver's buffering); -1 = find it in training */
     int           law;       /* V.34 and V.90's upstream: 1 mu-law, 2 A-law when what we send
                                 passes a G.711 codec (only codec values are sent), 0 linear */
     int           v90_table1; /* tests only: V.90 ignores what its DIL measured (Table 1 levels) */
@@ -260,6 +260,7 @@ typedef struct {
         v8bisr_t  k56r;                            /* ORIG_V8 with K56flex offered: V.8bis */
         k56c_t    k56;                             /* ORIG_K56 */
         v23_t     v23;                             /* ORIG_V23 */
+        ecdly_t   vfc_ecd;                         /* ORIG_VFC: what V.FC sent (vfc_call_ecd) */
     } e;
     v21mod_t   fmod; v21demod_t fdem; arx_t uart;
     int        fbit; int32_t cd_run; int64_t cd_thresh;

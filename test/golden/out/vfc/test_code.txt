@@ -3,4 +3,20 @@ trellis: the observer form is the spec's rule
 shell mapper, part A
 encoder, part B (80 symbols)
 encoder, vfc_p9's data (6840 points)
-vfc test_code: 1534 checks, 0 failures
+rates: frames, rings, pairs
+rates: the mean power, scaled
+  14400: 22.535 units^2 (22.535 scaled)
+  16800: 35.886 units^2 (22.575 scaled)
+  19200: 55.135 units^2 (22.496 scaled)
+  21600: 88.855 units^2 (22.587 scaled)
+  24000: 163.289 units^2 (22.631 scaled)
+  26400: 245.094 units^2 (22.521 scaled)
+  28800: 388.340 units^2 (22.612 scaled)
+rates: a Courier's data at each (800 points)
+  16800: 800 points the same, 3920 bits decoded, 3920 ones, 100 frames, 0 not codewords, 0 violations
+  19200: 800 points the same, 4480 bits decoded, 4480 ones, 100 frames, 0 not codewords, 0 violations
+  21600: 800 points the same, 5040 bits decoded, 5040 ones, 100 frames, 0 not codewords, 0 violations
+  24000: 800 points the same, 5600 bits decoded, 5600 ones, 100 frames, 0 not codewords, 0 violations
+  26400: 800 points the same, 6160 bits decoded, 6160 ones, 100 frames, 0 not codewords, 0 violations
+  28800: 800 points the same, 6720 bits decoded, 6720 ones, 100 frames, 0 not codewords, 0 violations
+vfc test_code: 6459 checks, 0 failures

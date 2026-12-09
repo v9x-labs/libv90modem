@@ -1,6 +1,8 @@
-/* ans_vfc: ANS_VFC, V.FC (Rockwell V.Fast Class) at 14400 bit/s (issue #43):
- * the engine of vfc/vfc_ans, from the caller's 800 Hz heard under our
- * answer tone (answer.c tick_v8, ANS_V8_OPT_VFC) to data mode. Connected
+/* ans_vfc: ANS_VFC, V.FC (Rockwell V.Fast Class), 14400 to 28800 bit/s
+ * (issues #43, #72): the engine of vfc/vfc_ans, from the caller's 800 Hz
+ * heard under our answer tone (answer.c tick_v8, ANS_V8_OPT_VFC) to data
+ * mode, one rate both ways under the lower of the host's ceilings (as
+ * V.32bis's), our echo's delay as configured (-1: measured). Connected
  * once both directions are in data mode; any failure of the start-up ends
  * the call (ANS_END_FAILED), a lost connection ANS_END_LOST, the caller's
  * cleardown (vfc_rx_data) ANS_END_CLEARDOWN_FAR. No retrain and no rate
@@ -19,7 +21,10 @@ void ans_start_vfc(answer_t *a)
      * the tone, and the ID under it goes on */
     vfc_tone_t keep = v->t800;
     vfc_id_t id = v->id;
+    int cap = a->max_down;
+    if (a->max_up > 0 && (cap <= 0 || a->max_up < cap)) cap = a->max_up;
     vfc_ans_init(v, ans_vfc_gain(a), a->cfg.getbit, a->cfg.putbit, a->cfg.user);
+    vfc_ans_line(v, a->echo_delay, cap);
     v->t800 = keep;
     v->id = id;
     vfc_ans_start(v, &a->v8.ansam);
@@ -37,7 +42,7 @@ static int16_t tick(answer_t *a, int16_t rx)
         return 0;
     }
     if (!a->connected && vfc_ans_data(v)) {
-        a->connected = 1; a->modulation = ANS_MOD_VFC; a->bitrate = 14400;
+        a->connected = 1; a->modulation = ANS_MOD_VFC; a->bitrate = v->rate->bps;
     }
     return tx;
 }
@@ -71,4 +76,6 @@ static int snr_den(const answer_t *a, int64_t *num, int64_t *den)
     return 0;
 }
 
-const ans_scheme_t ans_vfc = { tick, cleardown, NULL, NULL, snr_den, NULL, NULL, 0 };
+static int echo_delay(const answer_t *a) { return a->u.vfc.ecd.delay; }
+
+const ans_scheme_t ans_vfc = { tick, cleardown, NULL, NULL, snr_den, NULL, echo_delay, 0 };

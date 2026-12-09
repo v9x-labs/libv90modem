@@ -10,10 +10,21 @@
 #define VFC_PB_TAPS 18
 extern const uint8_t vfc_pb_n[VFC_PB_PH];
 extern const int16_t vfc_pb[VFC_PB_PH][VFC_PB_TAPS][2];
-/* spec 7.4: [ring][coset] -> (x, y); and [(x + 7) / 2][(y + 7) / 2] ->
- * ring << 3 | coset, 0xFF outside the 40 points (test_code checks both
- * against the spec's rule) */
-extern const int8_t  vfc_pts[VFC_M][8][2];
-extern const uint8_t vfc_grid[8][8];
+/* every rate's points (vfc.h vfc_rate_t): [pair][coset] -> (x, y); and
+ * [(x + VFC_LIM) / 2][(y + VFC_LIM) / 2] -> the pair, 0xFF for a point in
+ * none (test_code checks both against the rule: a pair's two points and
+ * their rotations, one of each coset) */
+extern const int8_t  vfc_pts[VFC_NPAIRS][8][2];
+extern const uint8_t vfc_pair_grid[VFC_LIM + 1][VFC_LIM + 1];
+
+/* vfc_coset (vfc.h), inline: the receiver's hard decision takes it each
+ * symbol. floor(v / 4) without shifting a negative value */
+static inline int vfc_fdiv4(int v) { return v >= 0 ? v / 4 : -((3 - v) / 4); }
+static inline unsigned vfc_coset_of(int x, int y)
+{
+    unsigned r = ((unsigned)x & 3u) == 3u, s = ((unsigned)y & 3u) == 3u;
+    unsigned p = (unsigned)(vfc_fdiv4(x) + vfc_fdiv4(y)) & 1u;
+    return r | s << 1 | p << 2;
+}
 
 #endif

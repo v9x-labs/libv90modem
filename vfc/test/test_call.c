@@ -49,7 +49,10 @@ static int compare(const uint8_t *got, uint32_t n_got, uint32_t seed, uint32_t n
     return bad;
 }
 
-typedef struct { const char *name; double echo_db, c_echo_db, noise, foff, ppm; int mulaw, delay, no_id, ansam, rev; } call_case;
+/* rev: the answer tone's reversal period (0 the default); max_c, max_a:
+ * each end's ceiling (vfc_*_line; 0 none); want: the rate both must
+ * choose */
+typedef struct { const char *name; double echo_db, c_echo_db, noise, foff, ppm; int mulaw, delay, no_id, ansam, rev, max_c, max_a, want; } call_case;
 
 static void test_call(const call_case *cc)
 {
@@ -65,14 +68,18 @@ static void test_call(const call_case *cc)
     int32_t n, data_n = -1, end = 40 * FS, tone_at = -1;
     int started = 0, bad_a, bad_c, chk_a, chk_c, i;
     cs.c = &c; cs.n = 0; cs.at800 = -1;
-    printf("call %s: echo %.0f / %.0f dB, noise %.0f dBm0, %.1f Hz, %.0f ppm, %s, delay %d%s\n",
+    printf("call %s: echo %.0f / %.0f dB, noise %.0f dBm0, %.1f Hz, %.0f ppm, %s, delay %d%s; ceilings %d / %d\n",
            cc->name, cc->echo_db, cc->c_echo_db, cc->noise, cc->foff, cc->ppm, cc->mulaw ? "mu-law" : "linear", cc->delay,
-           cc->no_id ? ", no ID" : "");
+           cc->no_id ? ", no ID" : "", cc->max_c, cc->max_a);
     if (cc->rev) printf("  the tone reversed every %d ms\n", cc->rev * 1000 / FS);
     cio.g.s = 0xCA11u; cio.g.n = 0; cio.s.b = got_c; cio.s.n = 0; cio.s.max = NBITS;
+    static ecdly_t ecd;
     vfc_call_init(&c, 4096, io_get, io_put, &cio);
+    vfc_call_ecd(&c, &ecd);
     io.g.s = 0x5EED1u; io.g.n = 0; io.s.b = got_a; io.s.n = 0; io.s.max = NBITS;
     vfc_ans_init(&v, 4096, io_get, io_put, &io);
+    if (cc->max_c) vfc_call_line(&c, -1, cc->max_c);
+    if (cc->max_a) vfc_ans_line(&v, -1, cc->max_a);
     memset(&cfg, 0, sizeof cfg);
     cfg.loss_db = 6; cfg.delay = cc->delay; cfg.mulaw = cc->mulaw;
     cfg.near_db = cc->echo_db; cfg.c_near_db = cc->c_echo_db; cfg.far_db = cfg.c_far_db = 300;
@@ -129,10 +136,17 @@ static void test_call(const call_case *cc)
     printf("  its records %d:", c.n_rec);
     for (i = 0; i < c.n_rec; i++) printf(" %06X", (unsigned)c.rec[i]);
     printf("; its R %04X E %04X; ours ones %u\n", (unsigned)c.r_far, (unsigned)c.e_far, (unsigned)c.seq2.ones2);
+    printf("  the line's estimate: caller %.1f dB, answerer %.1f dB; the rate %u / %u\n",
+           c.line_db10 / 10.0, v.line_db10 / 10.0, (unsigned)c.rate->bps, (unsigned)v.rate->bps);
     CHECK_EQ_I(c.n_rec, 6); CHECK_EQ_I(c.rec_bad, 0);
     for (i = 0; i < 6; i++) CHECK_EQ_I(c.rec[i] & 0xFFFFFu, 0);
-    CHECK_EQ_I(c.r_far, VFC_RATE_14400); CHECK_EQ_I(c.e_far, VFC_E_14400);
-    CHECK_EQ_I(v.r_far, VFC_RATE_14400); CHECK_EQ_I(v.e_far, VFC_E_14400);
+    /* each R the rates its end's estimate meets under its ceiling; the
+     * fastest in both, each E naming it */
+    CHECK_EQ_I(c.r_far, vfc_r_of(vfc_rates_for(v.line_db10, cc->max_a)));
+    CHECK_EQ_I(v.r_far, vfc_r_of(vfc_rates_for(c.line_db10, cc->max_c)));
+    CHECK(c.rate == vfc_rate_best(c.r_far & v.r_far)); CHECK(v.rate == c.rate);
+    CHECK_EQ_I(c.e_far, vfc_e_of(c.rate)); CHECK_EQ_I(v.e_far, vfc_e_of(c.rate));
+    CHECK_EQ_I(c.rate->bps, cc->want);
     printf("  data at %.2f s; caller %.1f dB, answerer %.1f dB; shell errors %u / %u, violations %u / %u\n",
            data_n / (double)FS, vfc_call_snr_db10(&c) / 10.0, vfc_ans_snr_db10(&v) / 10.0,
            (unsigned)c.rx.shell_bad, (unsigned)v.rx.shell_bad, (unsigned)c.rx.viol, (unsigned)v.rx.viol);
@@ -149,15 +163,27 @@ static void test_call(const call_case *cc)
 int main(void)
 {
     static const call_case calls[] = {
-        { "clean",   300, 300, -70, 0.0,   0, 0,  40, 0, 0, 0 },
-        { "a line",   25,  25, -50, 2.0, -20, 1, 120, 0, 0, 0 },
-        { "echo",     25,  12, -50, 0.0,   0, 1, 120, 0, 0, 0 },     /* our hybrid only 12 dB down */
-        { "no ID",   300, 300, -70, 0.0,   0, 0,  40, 1, 0, 0 },
-        { "ANSam",    25,  25, -50, 0.0,   0, 1, 120, 0, 1, 0 },  /* V.8's tone: its AM and reversals over the ID */
-        { "ANSam late", 25, 25, -50, 0.0,  0, 1, 120, 0, 1, 3800 },  /* V.25's slowest reversals: the third at 1.425 s (issue #70) */
-        { "ANS late", 25,  25, -50, 1.0,  20, 1, 120, 0, 0, 3800 },
+        { "clean",   300, 300, -70, 0.0,   0, 0,  40, 0, 0, 0, 0, 0, 28800 },
+        /* 26.7 dB: 19200 (vfc_need_db10 25.8 dB), not 21600 (27.9) */
+        { "a line",   25,  25, -50, 2.0, -20, 1, 120, 0, 0, 0, 0, 0, 19200 },
+        { "echo",     25,  12, -50, 0.0,   0, 1, 120, 0, 0, 0, 0, 0, 19200 },     /* our hybrid only 12 dB down */
+        { "no ID",   300, 300, -70, 0.0,   0, 0,  40, 1, 0, 0, 0, 0, 0 },
+        { "ANSam",    25,  25, -50, 0.0,   0, 1, 120, 0, 1, 0, 0, 0, 19200 },  /* V.8's tone: its AM and reversals over the ID */
+        { "ANSam late", 25, 25, -50, 0.0,  0, 1, 120, 0, 1, 3800, 0, 0, 19200 },  /* V.25's slowest reversals: the third at 1.425 s (issue #70) */
+        { "ANS late", 25,  25, -50, 1.0,  20, 1, 120, 0, 0, 3800, 0, 0, 19200 },
+        /* the ceilings: the answerer's, the caller's, both */
+        { "answerer to 21600", 25, 25, -65, 1.0, 10, 0, 120, 0, 0, 0, 0, 21600, 21600 },
+        { "caller to 16800",   25, 25, -65, 1.0, 10, 0, 120, 0, 0, 0, 16800, 0, 16800 },
+        { "both, 26400 / 24000", 25, 25, -65, 1.0, 10, 0, 120, 0, 0, 0, 26400, 24000, 24000 },
     };
     unsigned i;
     for (i = 0; i < sizeof calls / sizeof calls[0]; i++) test_call(&calls[i]);
+    /* each rate both ways: both ends held to it, a line with offsets, echo
+     * and 34 ms each way (the caller's S watch: vfc_call.c RX_S_FROM) */
+    for (i = 0; i < VFC_NRATES; i++) {
+        call_case cc = { "at", 25, 25, -65, -1.5, -15, 0, 272, 0, 0, 0, 0, 0, 0 };
+        cc.max_c = cc.max_a = cc.want = vfc_rates[i].bps;
+        test_call(&cc);
+    }
     T_REPORT("vfc test_call");
 }

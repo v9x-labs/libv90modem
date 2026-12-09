@@ -1,9 +1,12 @@
 /* v90d/vfc: the answerer's CPU in data mode, for the box (ARMv5).
  *
- *   bench_vfc -r FILE   (host) a whole call of vfc_ans against sim/vfccall
+ *   bench_vfc -r FILE [BPS]
+ *                       (host) a whole call of vfc_ans against sim/vfccall
  *                       over sim/v32line (echo 20 dB down, -50 dBm0 noise,
- *                       mu-law); writes what the answerer received, int16
- *                       LE, from the 800 Hz's start to 4 s into data mode
+ *                       mu-law; with BPS the caller at that rate, the line
+ *                       linear and -65 dBm0, clean enough for 28800);
+ *                       writes what the answerer received, int16 LE, from
+ *                       the 800 Hz's start to 4 s into data mode
  *   bench_vfc -p FILE   the answerer alone on FILE (open loop: it is
  *                       deterministic, so it does what it did in the call);
  *                       bench_vfc_mark() 1 s and 3 s into data mode, so
@@ -11,7 +14,8 @@
  *                       hash of what it sent and decoded, the same on
  *                       every target
  *
- * make -C vfc cost: the count under qemu, as instructions a second. */
+ * make -C vfc cost: the count under qemu, as instructions a second
+ * (COST_BPS=28800: at that rate). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,7 +44,7 @@ static double caller_tick(void *u, double rxd)
     return vfccall_tick(u, (int16_t)(q > 32767 ? 32767 : q < -32768 ? -32768 : q));
 }
 
-static int record(const char *path)
+static int record(const char *path, int bps)
 {
     static vfccall_t c;
     static vfc_ans_t v;
@@ -55,11 +59,15 @@ static int record(const char *path)
     if (!f) { perror(path); return 1; }
     io.g.s = 0x5EED1u; cio.g.s = 0xCA11u;
     vfccall_init(&c, io_get, io_put, &cio);
+    if (bps) {
+        if (!vfc_rate_of_bps(bps)) { fprintf(stderr, "bench_vfc: no rate %d\n", bps); fclose(f); return 2; }
+        vfccall_rate(&c, vfc_rate_of_bps(bps));
+    }
     vfc_ans_init(&v, 4096, io_get, io_put, &io);
     memset(&cfg, 0, sizeof cfg);
-    cfg.loss_db = 6; cfg.delay = 120; cfg.mulaw = 1;
+    cfg.loss_db = 6; cfg.delay = 120; cfg.mulaw = !bps;
     cfg.near_db = 20; cfg.c_near_db = 300; cfg.far_db = cfg.c_far_db = 300;
-    cfg.noise_a_dbm0 = cfg.noise_c_dbm0 = -50; cfg.seed = 5;
+    cfg.noise_a_dbm0 = cfg.noise_c_dbm0 = bps ? -65 : -50; cfg.seed = 5;
     v32line_init(&line, &cfg);
     ansam_init(&ans, FS, 4000, 1);
     for (n = 0; n < end; n++) {
@@ -78,7 +86,8 @@ static int record(const char *path)
         if (v.state == VFCA_FAILED) break;
     }
     fclose(f);
-    printf("recorded %ld samples; state %d err %d, data at %.2f s\n", (long)n, v.state, v.err, data_n / (double)FS);
+    printf("recorded %ld samples; state %d err %d, data at %.2f s, %u bit/s\n", (long)n, v.state, v.err, data_n / (double)FS,
+           (unsigned)v.rate->bps);
     return v.state == VFCA_DATA ? 0 : 1;
 }
 
@@ -119,8 +128,8 @@ static int play(const char *path)
 
 int main(int argc, char **argv)
 {
-    if (argc == 3 && !strcmp(argv[1], "-r")) return record(argv[2]);
+    if ((argc == 3 || argc == 4) && !strcmp(argv[1], "-r")) return record(argv[2], argc == 4 ? atoi(argv[3]) : 0);
     if (argc == 3 && !strcmp(argv[1], "-p")) return play(argv[2]);
-    fprintf(stderr, "usage: bench_vfc -r|-p FILE\n");
+    fprintf(stderr, "usage: bench_vfc -r FILE [BPS] | -p FILE\n");
     return 2;
 }

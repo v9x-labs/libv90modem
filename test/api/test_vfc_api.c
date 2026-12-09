@@ -1,10 +1,11 @@
 /* V.FC through the public API (V90M_MOD_VFC, issue #43, experimental):
  * the numbers and the configuration rules (either role, not in the
  * defaults), then our answerer against sim/vfccall (a V.FC caller, 4-wire,
- * one sample each way): V90M_CONN_VFC at 14400 both ways, a line of text
- * each way read back whole, the phase names on the way, and the caller's
- * loss (VFCA_ERR_LOST). Then our caller against our answerer, both
- * through the API: V.FC both ways with the frames each logs, the answerer
+ * one sample each way): V90M_CONN_VFC at 14400 both ways (its rate), a
+ * line of text each way read back whole, the phase names on the way, and
+ * the caller's loss (VFCA_ERR_LOST). Then our caller against our answerer,
+ * both through the API: V.FC both ways with the frames each logs, at 28800
+ * (the line clean), and under each end's rate ceilings (#72); the answerer
  * as the Courier forced to V.FC (V.FC and V.21 without V.8: the plain
  * tone); against an answerer with V.8 and V.FC (ANSam with the ID), V.8
  * and V.34, or V.FC with V.FC alone on offer (#70); our caller
@@ -198,6 +199,7 @@ static int end_level;   /* v90m_cfg.tx_level of the ends opened, 0: the default 
  * nothing V.8 can offer, its tone plain ANS (no V.8) with the ID; our caller,
  * with V.8 to offer, takes V.FC only from such an answerer (#70) */
 #define FORCED_VFC (V90M_MOD_V21 | V90M_MOD_VFC)
+static int end_down, end_up;    /* v90m_cfg.max_down_bps, max_up_bps of the ends opened */
 
 static void open_end(end_t *e, v90m_role role, unsigned mods)
 {
@@ -209,6 +211,7 @@ static void open_end(end_t *e, v90m_role role, unsigned mods)
     c.role = role; c.modulations = mods;
     if (role == V90M_ROLE_ANSWER && mods == FORCED_VFC) c.options |= V90M_OPT_NO_V8;
     if (end_level) c.tx_level = end_level;
+    c.max_down_bps = end_down; c.max_up_bps = end_up;
     c.getbit = e_get; c.putbit = e_put; c.on_event = e_event; c.user = e;
     e->m = v90m_create(&c, &err);
     CHECK(e->m != NULL);
@@ -271,7 +274,8 @@ static void both_vfc(void)
            v90m_conn_name(d.selected), v90m_phase_name(d.phase));
     CHECK(k > 0);
     CHECK_EQ_I(sc.modulation, V90M_CONN_VFC); CHECK_EQ_I(sa.modulation, V90M_CONN_VFC);
-    CHECK_EQ_I(sc.tx_bps, 14400); CHECK_EQ_I(sc.rx_bps, 14400);
+    CHECK_EQ_I(sc.tx_bps, 28800); CHECK_EQ_I(sc.rx_bps, 28800);
+    CHECK_EQ_I(sa.tx_bps, 28800); CHECK_EQ_I(sa.rx_bps, 28800);
     CHECK_EQ_I(sc.used_v8, 0);
     CHECK_EQ_I(d.selected, V90M_CONN_VFC); CHECK_EQ_I(d.phase, V90M_PHASE_DATA);
     CHECK_EQ_I(ec.connects, 1); CHECK_EQ_I(ea.connects, 1);
@@ -347,7 +351,7 @@ static void ansam_answerer(void)
            v90m_conn_name(sc.modulation), sc.tx_bps, sc.rx_bps, sc.used_v8, v90m_conn_name(sa.modulation));
     CHECK(k > 0);
     CHECK_EQ_I(sc.modulation, V90M_CONN_VFC); CHECK_EQ_I(sa.modulation, V90M_CONN_VFC);
-    CHECK_EQ_I(sc.tx_bps, 14400); CHECK_EQ_I(sc.used_v8, 0);
+    CHECK_EQ_I(sc.tx_bps, 28800); CHECK_EQ_I(sc.used_v8, 0);     /* the line clean: V.FC's fastest (#72) */
     close_ends();
 }
 
@@ -568,7 +572,7 @@ static void hangup(void)
 
 /* the link supervisor (#52, stage 7), either role: the measurements and
  * the records. A clean line: none. Noise into one end at once, its mean
- * 1 dB under VFC_LIMIT_DB10, the decoder still in step: one shadow
+ * 1 dB under vfc_limit_db10(14400), the decoder still in step: one shadow
  * record, the cause a step (it came within a second), give up (V.FC's one
  * rung), the margin under 0; none at the other end. The far
  * carrier gone: the engine's own record, vfc_lost, give up, and the call
@@ -656,9 +660,45 @@ static void sup_one(int caller_hears)
 }
 static void supervised(void)
 {
-    printf("the link supervisor\n");
+    printf("the link supervisor (14400: VFC_SUP_SIGMA is set for its limit)\n");
+    end_down = 14400;
     sup_one(0);
     sup_one(1);
+    end_down = 0;
+}
+
+/* each end's ceilings (v90m_cfg max_down_bps, max_up_bps): one rate both
+ * ways, under the lower of each end's two; the fastest both offer */
+static void ceilings(void)
+{
+    static const struct { int cd, cu, ad, au, want; } k[] = {
+        { 0, 19200, 24000, 0, 19200 },          /* the caller's max_up, the lower */
+        { 26400, 0, 0, 21600, 21600 },          /* the answerer's max_up */
+        { 16800, 16800, 0, 0, 16800 },
+        { 0, 0, 1, 0, 14400 },                  /* under 14400: 14400, V.FC's lowest */
+    };
+    unsigned i;
+    printf("rate ceilings, our caller to our answerer\n");
+    for (i = 0; i < sizeof k / sizeof k[0]; i++) {
+        v90m_state sc, sa;
+        long n;
+        ec_rx = ea_rx = 0;
+        end_down = k[i].cd; end_up = k[i].cu;
+        open_end(&ec, V90M_ROLE_ORIGINATE, V90M_MOD_V34 | V90M_MOD_VFC);
+        end_down = k[i].ad; end_up = k[i].au;
+        open_end(&ea, V90M_ROLE_ANSWER, FORCED_VFC);  /* V.FC, not V.8's V.34 (#70) */
+        end_down = end_up = 0;
+        if (!ec.m || !ea.m) return;
+        n = to_data();
+        v90m_get_state(ec.m, &sc); v90m_get_state(ea.m, &sa);
+        printf("  caller %d / %d, answerer %d / %d: moving at %.2f s, %s %d/%d and %d/%d\n", k[i].cd, k[i].cu, k[i].ad,
+               k[i].au, n / 8000.0, v90m_conn_name(sc.modulation), sc.tx_bps, sc.rx_bps, sa.tx_bps, sa.rx_bps);
+        CHECK(n > 0);
+        CHECK_EQ_I(sc.modulation, V90M_CONN_VFC); CHECK_EQ_I(sa.modulation, V90M_CONN_VFC);
+        CHECK_EQ_I(sc.tx_bps, k[i].want); CHECK_EQ_I(sc.rx_bps, k[i].want);
+        CHECK_EQ_I(sa.tx_bps, k[i].want); CHECK_EQ_I(sa.rx_bps, k[i].want);
+        close_ends();
+    }
 }
 
 int main(void)
@@ -667,6 +707,7 @@ int main(void)
     test_call();
     both_vfc();
     ansam_answerer();
+    ceilings();
     caller_others();
     levels();
     hangup();

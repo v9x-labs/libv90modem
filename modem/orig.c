@@ -398,6 +398,7 @@ void orig_init(orig_t *o, const orig_cfg *cfg)
          * ANSam (V.8 offered too, a Courier at its defaults) goes to V.8
          * when we have V.8 to offer (#70) */
         o->vfc.v8_too = (uint8_t)(v8_offer(o) != 0);
+        vfc_call_line(&o->vfc, cfg->echo_delay, cfg->max_bps);      /* one rate both ways, as V.32bis's */
         o->vfc_under = ORIG_V8;
         o->phase = ORIG_VFC_WATCH;
     }
@@ -415,6 +416,7 @@ static int vfc_watch(orig_t *o, int16_t rx, int16_t *tx)
     int16_t y = vfc_call_tick(&o->vfc, rx);
     if (o->vfc.state == VFCC_800) {
         o->phase = ORIG_VFC; o->t = 0;
+        vfc_call_ecd(&o->vfc, &o->e.vfc_ecd);      /* the union is V.FC's from here */
         *tx = y;
         return 1;
     }
@@ -818,7 +820,7 @@ int16_t orig_tick(orig_t *o, int16_t rx)
             fail(o, o->vfc.err == VFCC_ERR_LOST ? ORIG_END_LOST : o->vfc.err == VFCC_ERR_CLEARDOWN ? ORIG_END_CLEARDOWN : ORIG_END_NO_CARRIER);
             tx = 0; break;
         }
-        if (!o->connected && vfc_call_data(&o->vfc)) { o->connected = 1; o->modulation = ORIG_MOD_VFC; o->bitrate = 14400; }
+        if (!o->connected && vfc_call_data(&o->vfc)) { o->connected = 1; o->modulation = ORIG_MOD_VFC; o->bitrate = o->vfc.rate->bps; }
         break;
 
     case ORIG_FAILED:

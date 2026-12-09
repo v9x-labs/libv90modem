@@ -1,6 +1,7 @@
-# vfc: V.FC (Rockwell V.Fast Class) at 14400 bit/s
+# vfc: V.FC (Rockwell V.Fast Class), 14400 to 28800 bit/s
 
-V.FC's 3429-baud modem, both sides, issue #43. Written from our own spec,
+V.FC's 3429-baud modem, both sides, issues #43 (14400) and #72 (the rates
+over it: "Rates"). Written from our own spec,
 `vfc_impl_spec.md` in the modem-research notes ("V.FC implementation spec for
 libv90modem", vfc-id, 2026-12-08), and its test vectors; cited in the code as
 "spec n.n". V.34's shell mapper (`../v34/v34_shell.c`) and V.34's receiver
@@ -102,6 +103,108 @@ and `test/api/test_vfc_api.c`.
 | the caller on real calls | test_replay: vfc-c12-1..5 (v90d calling the Courier, 5 of 5 CONNECT 14400/VFC): the heard side through vfc_call, sending v90d's data as our answerer reads it off what v90d sent, against what v90d sent; our own calls vfc3-we-call-1, vfc75-we-call-1,2 and vfcbye-we-call-1,2 (2026-12-09); es69-we-call-best and es69-we-call-v34 (the Courier at its defaults: ANSam with the ID) | onset at the bench's sample, 800 Hz +11540; A0-A6 x4 (A6 x1), the Courier's six records zero, R FFC5, E 004A, data reached; 800 Hz, marker, probe, channel, training 1, sequence 2 to its 01010101: 36.2-39.6 dB each; our 01010101 within a symbol of v90d's (-2.0 to +0.33 samples); c12-2 and c12-5, our ones v90d's 410: 01010101, R, E and 16 s of data at 35.8 dB; our calls: its 01010101 4413-4414 samples after our sequence 2's S, our ones 410; all these plain ANS; es69: ANSam, the ID heard, V.FC with nothing else to offer and not V.FC with V.8 to offer |
 | the ID under the tone | test_id: vfc_ans's ID under ANSam and the plain tone into vfc_call, the third reversal swept from 1.225 s to 1.45 s at several ID alignments; the tone 6, 11 and 16 dB over the ID, 2 and 4.5 Hz off; any tone phase; no ID; with V.8 to offer, the ID under ANSam and under the plain tone | the ID heard every time, each reversal caught once, none without; the tone told ANSam or plain every time; no ID: not heard; with V.8 to offer, ANSam: VFCC_NONE (16 of 16), plain: VFCC_800 (16 of 16) |
 | through answer.c and the API | test_answer_vfc, api test_vfc_api: 800 Hz under ANSam (and plain ANS), data both ways, the caller gone (`ANS_END_LOST` after 1.04 s); other callers with the option on | 0 bits wrong; V.8 + V.32bis, AA + V.32bis, V.22bis unchanged |
+| every rate's frame, mapping and points | test_code `rates`: the bits a frame of each rate carries (bps 7 / 600, kmax, e), M the least that holds them, the pairs and their points (each used once), the units; `power`: each rate's mean power at its scale against 14400's | every rule; within 2 % |
+| every rate's encoder against the Courier | test_code `courier`: six vector files of the Courier's own data (16800 to 28800, `vfc72-n9..n13`, `full`) | 800 of 800 points reproduced each; decoded: all ones, 0 shell errors, 0 trellis violations |
+| every rate's receiver over a line | test_rx: clean, with the noise the start-up needs to offer it (`vfc_need_db10`), and 2.5 dB more (mu-law, -2 Hz, -20 ppm); out of step | 0 bits wrong in each; out of step under `vfc_dead_db10` |
+| the rate in whole calls | test_ans: the test caller set to each rate (`vfccall_rate`), and to 28800 over our ceiling (`VFCA_ERR_BAD_E`); test_call: the line's estimate picking the rate (28800 clean, 19200 at 26.7 dB), each end's ceiling, and each rate both ways at 34 ms each way; api test_vfc_api: 28800 through the API, four pairs of ceilings | 60000 bits each way, 0 wrong, at every rate |
+| the start-up's estimate on real calls | test_replay `estimate`: p8, p9, p10 (the Courier calling), c12-1, c12-2 (we call), the 14 `vfc72L` calls (each rate both ways), our echo's delay measured | echo 199 to 263 samples back; the line 38.6 to 40.3 dB; R FFC5 (to 28800) on each |
+| every rate live, both ways | the bench (HT802, the Courier with LAPM and V.42bis, 66 s of PPP each, 2026-12-09, `vfc72L-*`): no ceiling, the Courier calling and we calling; our ceiling at 16800, 19200, 21600, 24000, 26400 and 28800, each both ways | no ceiling: 28800 both ways, 0 BLERs; every rate both ways a call with 0 BLERs, 0 blocks resent, 0 retrains, 0 speed shifts (the Courier's ATI6 and ATI11); two calls with the Courier calling, at 19200 and at 26400, one BLER each (0 blocks resent), both 0 when called again |
+
+## Rates
+
+Seven rates, 14400 to 28800 in steps of 2400, one both ways (issue #72;
+DG898's rate list, the frame from spec 5, every rule checked against the
+Courier's own data at each rate: `test_code` "courier"). Each data frame
+is 8 symbols; at a rate of `bps` a frame carries bps x 7 / 600 bits
+(3429 baud is 24000 / 7): 16 for the trellis (2 a symbol: the coset's
+two), q bits a symbol uncoded (the point's place in its pair), and the
+rest to the shell mapper over 8 rings.
+
+| rate | q | M (rings) | kmax | e | pairs | largest coordinate | R/E bit | scale |
+|---|---|---|---|---|---|---|---|---|
+| 14400 | 0 | 5 | 18 | 3 | 5 | 7 | B6 | 1 |
+| 16800 | 1 | 4 | 16 | 1 | 8 | 9 | B8 | 0.793 |
+| 19200 | 1 | 7 | 21 | 4 | 14 | 11 | B9 | 0.639 |
+| 21600 | 2 | 6 | 19 | 2 | 24 | 15 | B10 | 0.504 |
+| 24000 | 3 | 4 | 16 | 5 | 32 | 17 | B12 | 0.372 |
+| 26400 | 3 | 7 | 22 | 3 | 56 | 23 | B13 | 0.303 |
+| 28800 | 4 | 6 | 20 | 1 | 96 | 31 | B14 | 0.241 |
+
+- **A frame's shell bits**: kmax in four frames of five and kmax - 1 in
+  the fifth's turn ((f5 + 4) mod 5 < e takes kmax; f5 the frame count mod
+  5), symbol i of 8 taking kmax / 8, one more for i < kmax mod 8, and one
+  fewer at i = 7 in a short frame. Per symbol, in order: the trellis's
+  two, q bits LSB first, the shell bits R0 up.
+- **The point**: ring r and the q bits make the pair (r << q | Q); the
+  coset picks one of the pair's eight points (`vfc_pts`, made by
+  `tools/gen_tabs.py`: the lattice's points by power, every coset's in
+  turn, 4 x pairs of them). The pair of a received point is one look-up
+  in a grid (`vfc_pair_grid`).
+- **Power and units**: each rate sends at 14400's power, its lattice unit
+  scaled down (`scale`, the root of 14400's mean power over the rate's);
+  the modulator multiplies the point by the rate's unit, the receiver
+  divides by it. The decoder's metrics: the coset's nearest point by the
+  lattice, not by search, at every rate over 14400 (14400 keeps its
+  search over its 40 points).
+- **The equaliser at the dense rates**: qamrx's step of the clock every
+  1,024 symbols put 20 hard decisions off the trellis's path at 28800 on a
+  clean line; over 14400 it glides (`QRX_GLIDE`), and the clean line's
+  28800 went from 31.8 dB with 20 violations to 49.8 with none.
+
+**R and E** (spec 6.3). R is `1010000100010001` with one bit for each
+rate offered (B6, B8 to B10, B12 to B14: 0x88C5 is 14400 alone, 0xFFC5
+all seven); E is `0101000000000000` with the chosen rate's bit (0x004A at
+14400). The caller sends its E for the fastest rate in its R and the
+answerer's; the answerer, its R repeated until it has the caller's E,
+then its E for the same rate; each fails a call whose E names another
+(`VFCA_ERR_BAD_E`, `VFCC_ERR_BAD_E`), or (the caller) with no rate in
+common (`VFCC_ERR_RATE`). The Courier with `&N` set to one rate does the
+same: its R offers that rate and those under it (`vfc72e-*`: our 14400
+answerer, then, "Invalid Speed").
+
+**Which rates we offer.** Each end's R holds every rate its estimate of
+the line meets, under the host's ceiling (`max_down_bps`, `max_up_bps`:
+the lower; 14400 always). The estimate (`vfc_line_db10`): the worse of
+the receiver's error on the far end's training 1 (we silent) and our
+echo left by the canceller late in our training 1 (it silent) against
+the far training's power; not their sum, which counts the line's noise
+twice. A rate needs V.34's rule (`vfc_need_db10`: 9 dB and 3 dB a bit a
+symbol, 21.6 dB at 14400 to 34.2 at 28800). On `test_rx`'s line, with
+three seeds a rate, errors begin 3 to 5 dB under that (14400 at -3.5;
+21600 at -3.0, one seed of three losing step; the rest at -4.5 to -5.0),
+and none at 2.5 dB under it with mu-law and offsets. On test_call's
+line of 26.7 dB both ends read 25.8 to 26.4 dB and take 19200.
+
+**Our echo's delay.** The bench's echo comes back 34 ms after we send
+(the HT802's round trip: `echo_track` on vfc-p8, at 33 to 35 ms all
+call), past the canceller's 12 ms. Each end now measures it on its
+training 1 (ecdly.h, as V.34's and V.90's do; `echo_delay` as given in
+the configuration instead), 232 ms of its ones, and the canceller starts
+there. On the recorded calls our echo's delay reads 199 to 263 samples
+and the canceller leaves the echo 38.6 to 40.3 dB under the far signal
+(it left it 26.4 dB under at 0 samples), so each of our ends would have
+offered 28800 on those calls (test_replay `estimate`). The replays of
+whole calls run as the recorded ends ran (the delay 0, 14400): from data
+mode on what we send (ones) is not what was sent (V.42), and a canceller
+that reaches the echo takes the echo of what we send out of what was
+heard; with the delay measured the replays read 19.6 dB, not 22 to 23.
+
+**The caller's S watch** (`vfc_call.c` `RX_S_FROM`). The answerer's
+training 1's S-bar comes 6,425 samples after its A0 from our answerer at
+any delay, 6,551 to 6,560 from the Courier (c12-1..5). With a one-way
+delay of 32 to 40 ms the answerer's channel, still arriving as we fall
+quiet, looked to the S detector like S and a reversal (at +5,032): the
+whole training was then missed, and the estimate with it (14400 on any
+line). The watch now takes no reversal before A0 + 5,800; test_call
+runs each rate at 34 ms each way, and 30 to 60 ms all reach data.
+
+**Memory.** The echo's history (`ecdly_t`, 8.7 KB) is in `vfc_ans_t`
+(answer_t's union holds it: `v90m_mem_size()` unchanged) and, calling,
+in orig_t's union once V.FC has the line (`vfc_call_ecd`: the watch runs
+beside V.8bis, whose engine is there until then), so orig_t grows by
+472 octets only (x86-64): the estimate's fields, and the decoder's
+labels for 96 pairs (each step's eight, one per coset; the survivors keep
+the coset taken, a byte a state).
 
 ## The caller (vfc_call)
 
@@ -359,16 +462,20 @@ Stage 7 of the link supervisor (#23, #52), either role, in data mode.
 - `snr_db10`: the decoded path's error now (`vfc_rx_data_snr_db10`, about
   64 symbols), and `avg_db10` its mean over about 1,024 symbols
   (`vfc_rx_t.err_m`, as V.34's mean);
-- `margin_db10`: the mean less `VFC_LIMIT_DB10`, 17.1 dB. That is V.34's
-  rule for 4.2 bits a symbol (9 dB, 3 dB a bit, 4.5 dB of slack), and our
-  receiver bears it out (`vfc/vfc.h`: on `test_rx`'s noisy line, nothing
-  wrong at 17.6 dB and over, 1 to 3 in 10,000 at 16.4 to 17.3 dB);
-- `SUP_EV_DEAD` under `VFC_DEAD_DB10`, 11 dB now: the decoder out of step
-  reads 8.9 to 9.7 dB; in step, 14.4 at least;
+- `margin_db10`: the mean less the rate's limit (`vfc_limit_db10`), 17.1
+  dB at 14400 to 29.7 at 28800. That is V.34's rule (9 dB, 3 dB a bit a
+  symbol, 4.5 dB of slack), and our receiver bears it out at 14400
+  (`vfc/vfc.h`: on `test_rx`'s noisy line, nothing wrong at 17.6 dB and
+  over, 1 to 3 in 10,000 at 16.4 to 17.3 dB); over it errors begin 3 to
+  5 dB under the need ("Rates"), so the limit is where they have begun;
+- `SUP_EV_DEAD` under the rate's `vfc_dead_db10`, 11 dB at 14400 (the
+  limit less 6.1 dB at every rate): the decoder out of step, fed points
+  it cannot follow, reads 11.0 dB on average at 14400 and 12.5 to 18.9
+  over it, each at or under its rate's; in step, 14.4 at least;
 - `SUP_EV_LOST` and a hole while the engine's lost watch hears the far
   carrier under -43 dBm0 (20 ms blocks).
 
-No fit (14400 is the one rate), no level, no collapse (the decoder's
+No fit (the rate is the start-up's for the call), no level, no collapse (the decoder's
 error saturates near 9 dB, so "12 dB over the limit" is never read; DEAD
 says it). The one rung is giving up: below 14400 V.FC falls back by
 hanging up (USR's support note 10530; vfc_technical.md), and nothing in
@@ -439,11 +546,16 @@ captures replay as before.
 `make cost` (test/bench_vfc.c): a call recorded on the host, the answerer
 replayed on it under qemu (armv5 uClibc gcc, -O2; the host's and the
 target's hashes of what it sent and decoded must agree), counted from 1 s
-to 3 s into data mode: **41.7 M ARM instructions a second**, both
-directions (encoder, modulator, the frozen echo canceller, the T/3
-equaliser and loops, the Viterbi decoder, the inverse shell mapper). On
-the box's ARM926 at 400 MHz, about 122 M counted instructions a second
-(docs/limits.md, "CPU"), that is about 34 %, against V.34's 32.3 M and
+to 3 s into data mode: **41.3 M ARM instructions a second** at 14400,
+**41.4 M** at 28800 (`make cost COST_BPS=28800`), both directions
+(encoder, modulator, the frozen echo canceller, the T/3 equaliser and
+loops, the Viterbi decoder, the inverse shell mapper; 41.9 M at 14400
+before the rates, #72: the survivors' labels a byte a state since, and
+the rate's few extra steps under that). The rate changes little: the
+lattice finds each coset's nearest point in a few steps whatever the
+constellation, and 14400 keeps its search of 40. On the box's ARM926 at
+400 MHz, about 122 M counted instructions a second (docs/limits.md,
+"CPU"), that is about 34 %, against V.34's 32.3 M and
 V.90's 31.3 M (test/golden/costs.txt); the library's per-sample
 framework around it is not in the figure.
 
@@ -485,11 +597,11 @@ settings shows what changed. On p10 the Courier's C2 was
 `0100000001111110100010101`, not spec 4.2's: frame bits 19 and 35 differ
 (it is spec 11's F3). That call connected with the fixed A3.
 
-**Limits.** 14400 bit/s only (another E: `VFCA_ERR_BAD_E`); no retrain,
-rate change or cleardown signal (the spec has none yet, 12). The echo
-canceller covers our near echo (96 taps, 12 ms), learned on our training
-1's ones with a step of 1/4 then 1/32, frozen before the caller's S can
-arrive; a far echo past 12 ms is not cancelled. The caller's S over our
+**Limits.** The rates of our R only (an E for another: `VFCA_ERR_BAD_E`);
+no retrain, rate change or cleardown signal (the spec has none yet, 12).
+The echo canceller covers 96 taps (12 ms) from our echo's delay
+("Rates"), learned on our training 1's ones with a step of 1/4 then
+1/32, frozen before the caller's S can arrive. The caller's S over our
 zeros is heard by energy (two 5 ms blocks 6 dB over the echo of our
 ones), so a caller whose S arrives under our residual echo is missed
 (`VFCA_ERR_NO_S` after 0.96 s). The receivers deliver their first 25 data

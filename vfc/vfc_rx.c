@@ -1,22 +1,30 @@
 /* v90d/vfc - the 3429-baud receiver (spec 7.7): modem/qamrx's T/3
  * equaliser with its carrier and timing loops, the S / S-bar detector of
  * V.34 (modem/v34train: V.FC's S and S-bar are V.34's), the 4-point
- * decisions of the start-up, and data mode's decoder: the 40-point slicer,
- * a Viterbi decoder on the 32-state trellis, the differential decoder, the
- * inverse shell mapper and the data descrambler. */
+ * decisions of the start-up, and data mode's decoder at the rate's points:
+ * the slicer, a Viterbi decoder on the 32-state trellis, the differential
+ * decoder, the inverse shell mapper and the data descrambler. */
 #include "vfc_priv.h"
 #include "../modem/probe.h"
 
 /* The receiver's frame: a training symbol j^q is (1 + j) QRX_REF j^q (the
- * 4-point grid modem/qamrx trains on), so a data point (x, y) is
+ * 4-point grid modem/qamrx trains on), so a data point (x, y) at 14400 is
  * (x + j y) VFC_U (1 + j) QRX_REF / VFC_ONE = (x + j y) (RX_UR + j RX_UI)
- * (spec 7.6; any j^m: the code is 90 degree invariant). */
+ * (spec 7.6; any j^m: the code is 90 degree invariant), at another rate
+ * that times its unit's scale (vfc_rate_t). */
 #define RX_UR (2 * (VFC_U_RE - VFC_U_IM))       /* 386 */
 #define RX_UI (2 * (VFC_U_RE + VFC_U_IM))       /* 1154 */
 #define RX_U2 ((int64_t)RX_UR * RX_UR + (int64_t)RX_UI * RX_UI)
 typedef char rx_ref_check[QRX_REF == 2 * VFC_ONE ? 1 : -1];
-/* z conj(RX_U) / |RX_U|^2 in Q8 lattice units: (z conj(RX_U)) * RX_INV >> 32 */
+/* z conj(RX_U) / |RX_U|^2 in Q8 lattice units: (z conj(RX_U)) * RX_INV >> 32;
+ * at a rate, RX_INV over its scale (r->rx_inv) */
 #define RX_INV ((int64_t)((((int64_t)256 << 32) + RX_U2 / 2) / RX_U2))
+/* the constellation searched whole for each coset's nearest point (14400's
+ * 40, as its receiver has always done; the loops' bound a constant, as
+ * then: on ARMv5 the rate's bound costs 2 % of the answerer's data mode);
+ * larger ones on the lattice */
+#define SEARCH_ALL 40
+#define SEARCH_PAIRS (SEARCH_ALL / 8)
 
 void vfc_rx_init(vfc_rx_t *r, const v34_params_t *shell, int far_poly, v34_putbit_fn put, void *user)
 {
@@ -29,7 +37,7 @@ void vfc_rx_init(vfc_rx_t *r, const v34_params_t *shell, int far_poly, v34_putbi
     for (w = 0; w < 32; w++)
         for (sp = 0; sp < 4; sp++) r->nxt[w][sp] = (uint8_t)vfc_trellis_next(w, sp & 1u, sp >> 1);
     r->sync_at = 0;
-    vfc_rx_data_begin(r);
+    vfc_rx_data_begin(r, VFC_R14400);
 }
 
 void vfc_rx_sync(vfc_rx_t *r, int sym_q1)
@@ -61,9 +69,11 @@ unsigned vfc_rx_dec4(vfc_rx_t *r, int flags, int mu_shift)
     return q;
 }
 
-void vfc_rx_data_begin(vfc_rx_t *r)
+void vfc_rx_data_begin(vfc_rx_t *r, const vfc_rate_t *rate)
 {
     unsigned i;
+    r->rate = rate;
+    r->rx_inv = RX_INV * 32768 / rate->scale;
     for (i = 0; i < 32; i++) r->pm[i] = 0;     /* the far encoder's start state: any */
     r->head = 0; r->nin = 0;
     r->v = 0; r->have_v = 0; r->f5 = 0; r->pos = 0;
@@ -84,85 +94,145 @@ static void out(vfc_rx_t *r, unsigned bit)
     r->put(r->user, b);
 }
 
-/* the nearest of the 40 points to (X, Y) (Q8 lattice units): its label
- * ring << 3 | coset */
-static unsigned nearest40(int32_t X, int32_t Y)
+/* each coset's nearest point of the rate to (X, Y) (Q8 lattice units): its
+ * distance (Q8 units^2 >> 8, the Viterbi's branch metric) and label, pair
+ * << 3 | coset. Searched whole (SEARCH_ALL; each difference held to 16
+ * units: the old 40-point receiver's metric), or on the lattice: a coset's
+ * points are (x0 + 4 a, y0 + 4 b), x0 = 1 or 3 (r), y0 = 1 or 3 (s), a + b
+ * of p's parity (spec 7.4's labels), so its nearest is each way's nearest,
+ * the worse of the two moved one step when the parity is wrong; that point
+ * outside the rate's set, the nearest of the coset's points it holds */
+static void metrics(const vfc_rx_t *r, int32_t X, int32_t Y, uint32_t bm[8], uint16_t bl[8])
 {
-    int32_t x = X >> 8, y = Y >> 8;
-    /* the odd value nearest, within -7..7, each way */
-    x = (x & ~1) + 1; y = (y & ~1) + 1;
-    if (x > 7) x = 7;
-    if (x < -7) x = -7;
-    if (y > 7) y = 7;
-    if (y < -7) y = -7;
-    {
-        unsigned v = vfc_grid[(x + 7) / 2][(y + 7) / 2];
-        if (v != 0xFF) return v;
-    }
-    /* a corner cell outside the set: the nearest of the points around it */
-    {
-        unsigned best = 0, ring, c;
-        uint32_t bd = UINT32_MAX;
-        for (ring = 0; ring < VFC_M; ring++)
+    const vfc_rate_t *rt = r->rate;
+    unsigned c, n;
+    if (rt->npairs == SEARCH_PAIRS) {
+        for (c = 0; c < 8; c++) { bm[c] = UINT32_MAX; bl[c] = 0; }
+        for (n = 0; n < SEARCH_PAIRS; n++)
             for (c = 0; c < 8; c++) {
-                int32_t dx = X - vfc_pts[ring][c][0] * 256, dy = Y - vfc_pts[ring][c][1] * 256;
-                uint32_t d = (uint32_t)(dx * dx + dy * dy);
-                if (d < bd) { bd = d; best = ring << 3 | c; }
+                int32_t dx = X - vfc_pts[n][c][0] * 256, dy = Y - vfc_pts[n][c][1] * 256;
+                uint32_t d;
+                if (dx > 4096) dx = 4096;
+                if (dx < -4096) dx = -4096;
+                if (dy > 4096) dy = 4096;
+                if (dy < -4096) dy = -4096;
+                d = (uint32_t)(dx * dx + dy * dy) >> 8;
+                if (d < bm[c]) { bm[c] = d; bl[c] = (uint16_t)(n << 3 | c); }
             }
-        return best;
+        return;
+    }
+    {
+        /* far outside, as far as 16 units past the edge: the squares
+         * below stay under 2^31 */
+        int32_t lim = rt->lim, cap = (lim + 16) * 256;
+        if (X > cap) X = cap;
+        if (X < -cap) X = -cap;
+        if (Y > cap) Y = cap;
+        if (Y < -cap) Y = -cap;
+        for (c = 0; c < 8; c++) {
+            int32_t x0 = (c & 1u) ? 3 : 1, y0 = (c & 2u) ? 3 : 1, u = X - x0 * 256, w = Y - y0 * 256;
+            int32_t a = (u + 512) >> 10, b = (w + 512) >> 10, ea = u - a * 1024, eb = w - b * 1024;
+            int32_t px, py, dx, dy;
+            if ((unsigned)((a + b) & 1) != (c >> 2)) {
+                if ((ea < 0 ? -ea : ea) >= (eb < 0 ? -eb : eb)) a += ea >= 0 ? 1 : -1;
+                else b += eb >= 0 ? 1 : -1;
+            }
+            px = x0 + 4 * a; py = y0 + 4 * b;
+            if (px >= -lim && px <= lim && py >= -lim && py <= lim
+                && (n = vfc_pair_grid[(px + VFC_LIM) / 2][(py + VFC_LIM) / 2]) < rt->npairs) {
+                dx = X - px * 256; dy = Y - py * 256;
+                bm[c] = (uint32_t)(dx * dx + dy * dy) >> 8; bl[c] = (uint16_t)(n << 3 | c);
+                continue;
+            }
+            bm[c] = UINT32_MAX; bl[c] = 0;
+            for (n = 0; n < rt->npairs; n++) {
+                uint32_t d;
+                dx = X - vfc_pts[n][c][0] * 256; dy = Y - vfc_pts[n][c][1] * 256;
+                d = (uint32_t)(dx * dx + dy * dy) >> 8;
+                if (d < bm[c]) { bm[c] = d; bl[c] = (uint16_t)(n << 3 | c); }
+            }
+        }
     }
 }
 
+/* the nearest point of the rate to (X, Y): its label. The cell's own (the
+ * odd values nearest, within the rate's square) when the rate has it; else
+ * the nearest of all (SEARCH_ALL: the old 40-point receiver's search) or of
+ * the cosets' nearest (bm, bl) */
+static unsigned nearest(const vfc_rx_t *r, int32_t X, int32_t Y, const uint32_t *bm, const uint16_t *bl)
+{
+    const vfc_rate_t *rt = r->rate;
+    int32_t x = X >> 8, y = Y >> 8, lim = rt->lim;
+    unsigned v, n, c, best = 0;
+    x = (x & ~1) + 1; y = (y & ~1) + 1;
+    if (x > lim) x = lim;
+    if (x < -lim) x = -lim;
+    if (y > lim) y = lim;
+    if (y < -lim) y = -lim;
+    v = vfc_pair_grid[(x + VFC_LIM) / 2][(y + VFC_LIM) / 2];
+    if (v < rt->npairs) return v << 3 | vfc_coset_of(x, y);
+    if (rt->npairs == SEARCH_PAIRS) {
+        /* a corner cell outside the set: the nearest of the points around it */
+        uint32_t bd = UINT32_MAX;
+        for (n = 0; n < SEARCH_PAIRS; n++)
+            for (c = 0; c < 8; c++) {
+                int32_t dx = X - vfc_pts[n][c][0] * 256, dy = Y - vfc_pts[n][c][1] * 256;
+                uint32_t d = (uint32_t)(dx * dx + dy * dy);
+                if (d < bd) { bd = d; best = n << 3 | c; }
+            }
+        return best;
+    }
+    for (c = 1; c < 8; c++) if (bm[c] < bm[best]) best = c;
+    return bl[best];
+}
+
 /* one decided point into the back end: V's difference gives the two
- * trellis bits; a frame's rings the shell bits; all through the descrambler
- * in the order of spec 7.1 */
+ * trellis bits; the pair its ring and Q bits; a frame's rings the shell
+ * bits; all through the descrambler in the order of spec 7.1 */
 static void decided(vfc_rx_t *r, unsigned lab)
 {
     unsigned v = vfc_coset_v(lab & 7u), d = r->have_v ? (v - r->v) & 3u : 0u;
     r->v = (uint8_t)v; r->have_v = 1;
-    r->ring[r->pos] = (uint8_t)(lab >> 3);
+    r->pair[r->pos] = (uint8_t)(lab >> 3);
     r->lohi[r->pos] = (uint8_t)d;
     if (++r->pos < VFC_FRAME) return;
     {
-        unsigned k = vfc_frame_k(r->f5), i, j, sh = 0;
-        uint32_t r0 = v34_shell_unmap(r->shell, r->ring);
+        const vfc_rate_t *rt = r->rate;
+        unsigned k = vfc_frame_k(rt, r->f5), i, j, sh = 0;
+        uint8_t ring[VFC_FRAME];
+        uint32_t r0;
+        for (i = 0; i < VFC_FRAME; i++) ring[i] = (uint8_t)(r->pair[i] >> rt->q);
+        r0 = v34_shell_unmap(r->shell, ring);
         if (r0 >> k) r->shell_bad++;
         for (i = 0; i < VFC_FRAME; i++) {
             out(r, r->lohi[i] & 1u);
             out(r, r->lohi[i] >> 1u);
-            for (j = vfc_shell_bits(i, k); j > 0; j--, sh++) out(r, (r0 >> sh) & 1u);
+            for (j = 0; j < rt->q; j++) out(r, (r->pair[i] >> j) & 1u);
+            for (j = vfc_shell_bits(rt, i, k); j > 0; j--, sh++) out(r, (r0 >> sh) & 1u);
         }
-        r->bits += 16u + k;
+        r->bits += 16u + 8u * rt->q + k;
         r->frames++;
         r->f5 = (uint8_t)(r->f5 == 4 ? 0 : r->f5 + 1);
         r->pos = 0;
     }
 }
 
-void vfc_rx_put_point(vfc_rx_t *r, int32_t X, int32_t Y)
+/* one point into the decoder; returns the hard decision's label (the
+ * loops' tentative decision) */
+static unsigned put(vfc_rx_t *r, int32_t X, int32_t Y)
 {
     uint32_t bm[8], nm[32], best_m = UINT32_MAX;
-    uint8_t bl[8], *prev = r->vprev[r->head], *lab = r->vlab[r->head];
-    unsigned c, ring, w, sp, best = 0;
-    /* each coset's nearest point and its distance, Q8 units^2 >> 8 */
-    for (c = 0; c < 8; c++) { bm[c] = UINT32_MAX; bl[c] = 0; }
-    for (ring = 0; ring < VFC_M; ring++)
-        for (c = 0; c < 8; c++) {
-            int32_t dx = X - vfc_pts[ring][c][0] * 256, dy = Y - vfc_pts[ring][c][1] * 256;
-            uint32_t d;
-            if (dx > 4096) dx = 4096;
-            if (dx < -4096) dx = -4096;
-            if (dy > 4096) dy = 4096;
-            if (dy < -4096) dy = -4096;
-            d = (uint32_t)(dx * dx + dy * dy) >> 8;
-            if (d < bm[c]) { bm[c] = d; bl[c] = (uint8_t)(ring << 3 | c); }
-        }
+    uint16_t *bl = r->vbl[r->head];
+    uint8_t *prev = r->vprev[r->head], *lab = r->vcc[r->head];
+    unsigned w, sp, best = 0, h;
+    metrics(r, X, Y, bm, bl);
+    h = nearest(r, X, Y, bm, bl);
     /* the lock check: the hard decision against the trellis rule */
     {
         /* the state is driven by the observed Y0 (it is the register w1
          * holds), so it follows the received sequence within five symbols
          * whatever it started from */
-        unsigned h = nearest40(X, Y), hc = h & 7u, hs = (hc >> 1) & 1u, hp = hc >> 2, hy = (hc ^ (hc >> 1)) & 1u;
+        unsigned hc = h & 7u, hs = (hc >> 1) & 1u, hp = hc >> 2, hy = (hc ^ (hc >> 1)) & 1u;
         if (r->wn < VFC_LOCK_SYMS) r->wn++;
         else if (hy != (r->wh & 1u)) {
             r->viol++;
@@ -181,7 +251,7 @@ void vfc_rx_put_point(vfc_rx_t *r, int32_t X, int32_t Y)
         for (sp = 0; sp < 4; sp++) {
             unsigned s = sp & 1u, p = sp >> 1, cc = (s ^ y0) | s << 1 | p << 2, ns = r->nxt[w][sp];
             uint32_t m = m0 + bm[cc];
-            if (m < nm[ns]) { nm[ns] = m; prev[ns] = (uint8_t)w; lab[ns] = bl[cc]; }
+            if (m < nm[ns]) { nm[ns] = m; prev[ns] = (uint8_t)w; lab[ns] = (uint8_t)cc; }
         }
     }
     for (w = 0; w < 32; w++) if (nm[w] < best_m) { best_m = nm[w]; best = w; }
@@ -203,10 +273,13 @@ void vfc_rx_put_point(vfc_rx_t *r, int32_t X, int32_t Y)
             st = r->vprev[slot][st];
             slot = slot == 0 ? VFC_VIT_DEPTH - 1 : slot - 1;
         }
-        decided(r, r->vlab[slot][st]);
+        decided(r, r->vbl[slot][r->vcc[slot][st]]);
     }
     r->head = (uint8_t)(r->head + 1 == VFC_VIT_DEPTH ? 0 : r->head + 1);
+    return h;
 }
+
+void vfc_rx_put_point(vfc_rx_t *r, int32_t X, int32_t Y) { (void)put(r, X, Y); }
 
 /* The far modem's cleardown (vfc_rx_data). A violation (vfc_rx_put_point)
  * arms the watch for VFC_CD_SYMS symbols (data mode breaks none in lock; the cleardown's
@@ -237,31 +310,39 @@ static int cleardown_heard(vfc_rx_t *r, int32_t X, int32_t Y)
 
 int vfc_rx_data(vfc_rx_t *r, int flags, int mu_shift)
 {
-    int32_t zr = r->q.zr, zi = r->q.zi, X, Y, dr, di;
+    int32_t zr = r->q.zr, zi = r->q.zi, X, Y, dr, di, sc = r->rate->scale;
     int64_t a = (int64_t)zr * RX_UR + (int64_t)zi * RX_UI, b = (int64_t)zi * RX_UR - (int64_t)zr * RX_UI;
     unsigned h;
     int x, y;
-    X = (int32_t)((a * RX_INV) >> 32); Y = (int32_t)((b * RX_INV) >> 32);
-    /* the equaliser and the loops from the tentative decision */
-    h = nearest40(X, Y);
+    /* (a rate's inverse, up to 4.2 times 14400's, on a halved product:
+     * any int32 z stays inside 64 bits; 14400's as it always was, with
+     * constant shifts) */
+    if (sc == 32768) { X = (int32_t)((a * r->rx_inv) >> 32); Y = (int32_t)((b * r->rx_inv) >> 32); }
+    else { X = (int32_t)(((a >> 1) * r->rx_inv) >> 31); Y = (int32_t)(((b >> 1) * r->rx_inv) >> 31); }
+    h = put(r, X, Y);
+    /* the equaliser and the loops from the tentative decision (the
+     * decoder above does not read them). Over 14400 the taps' centroid
+     * glides (QRX_GLIDE, as V.34's data mode): its step every 1024
+     * symbols put a burst of errors in the denser points (28800 on a
+     * clean line: some 20 hard decisions off the trellis a step) */
     x = vfc_pts[h >> 3][h & 7u][0]; y = vfc_pts[h >> 3][h & 7u][1];
     dr = x * RX_UR - y * RX_UI; di = x * RX_UI + y * RX_UR;
+    if (sc != 32768) { dr = (dr * sc) >> 15; di = (di * sc) >> 15; flags |= QRX_GLIDE; }
     qamrx_update(&r->q, dr, di, flags | QRX_DENSE, mu_shift);
-    vfc_rx_put_point(r, X, Y);
     return r->cd_left && cleardown_heard(r, X, Y);
 }
 
 void vfc_rx_flush(vfc_rx_t *r)
 {
     /* the decisions still held, oldest first, along the best path */
-    uint8_t path[VFC_VIT_DEPTH];
+    uint16_t path[VFC_VIT_DEPTH];
     unsigned i, n = r->nin < VFC_VIT_DEPTH ? r->nin : VFC_VIT_DEPTH - 1, best = 0, slot, st;
     uint32_t bm = UINT32_MAX;
     if (n == 0) return;
     for (i = 0; i < 32; i++) if (r->pm[i] < bm) { bm = r->pm[i]; best = i; }
     slot = r->head == 0 ? VFC_VIT_DEPTH - 1 : r->head - 1u; st = best;
     for (i = 0; i < n; i++) {
-        path[n - 1 - i] = r->vlab[slot][st];
+        path[n - 1 - i] = r->vbl[slot][r->vcc[slot][st]];
         st = r->vprev[slot][st];
         slot = slot == 0 ? VFC_VIT_DEPTH - 1 : slot - 1;
     }

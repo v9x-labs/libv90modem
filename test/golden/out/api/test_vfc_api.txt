@@ -17,13 +17,18 @@ a V.FC caller
   the answerer read 65 octets, the caller 65
   the caller gone: ended after 1.01 s, VFCA_ERR_LOST, V.FC, data reached 1
 our caller and our answerer, both with V.FC, the answerer forced to it
-  moving at 9.27 s: caller V.FC 14400/14400, answerer V.FC 14400/14400; caller's diag V.FC, data
+  moving at 9.27 s: caller V.FC 28800/28800, answerer V.FC 28800/28800; caller's diag V.FC, data
   caller's log: valid 1, alternation at 861 ms, other 0; C x 6 4 4 4 11
   the answerer read 34 octets, the caller 34
   the answerer gone: the caller ended after 1.00 s, VFCC_ERR_LOST, V.FC, data reached 1
 an answerer with V.8 and V.FC (ANSam and the ID)
   our caller with V.8 to offer: moving at 9.77 s, V.34 31200/31200 (V.8 1), the answerer V.34; caller's diag V.34
-  our caller with V.FC alone: moving at 9.27 s, V.FC 14400/14400 (V.8 0), the answerer V.FC
+  our caller with V.FC alone: moving at 9.27 s, V.FC 28800/28800 (V.8 0), the answerer V.FC
+rate ceilings, our caller to our answerer
+  caller 0 / 19200, answerer 24000 / 0: moving at 9.27 s, V.FC 19200/19200 and 19200/19200
+  caller 26400 / 0, answerer 0 / 21600: moving at 9.27 s, V.FC 21600/21600 and 21600/21600
+  caller 16800 / 16800, answerer 0 / 0: moving at 9.27 s, V.FC 16800/16800 and 16800/16800
+  caller 0 / 0, answerer 1 / 0: moving at 9.27 s, V.FC 14400/14400 and 14400/14400
 our caller with V.FC, an answerer without
   without V.FC: V.34 at 8.39 s; with: V.34 at 9.77 s (+1.38 s), V.8 1
   V.FC alone: end 7 (V90M_END_NO_COMMON 7)
@@ -33,11 +38,11 @@ the levels at tx_level 3961
 cleardowns
   one cleardown, the answerer first: its carrier to 0.4507 s, ended at 0.4509 s, 4; the caller's to 0.5796 s, ended at 0.5797 s, 3
   its carrier on, the answerer first: its carrier to 0.4507 s, ended at 0.4509 s, 4; the caller's to 0.8196 s, ended at 0.8197 s, 3
-  both, 20 ms apart, the answerer first: its carrier to 0.8397 s, ended at 0.8399 s, 4; the caller's to 0.8195 s, ended at 0.8197 s, 4
+  both, 20 ms apart, the answerer first: its carrier to 0.8397 s, ended at 0.8399 s, 4; the caller's to 0.8196 s, ended at 0.8197 s, 4
   one cleardown, the caller first: its carrier to 0.4510 s, ended at 0.4511 s, 4; the answerer's to 0.5904 s, ended at 0.5905 s, 3
   its carrier on, the caller first: its carrier to 0.4510 s, ended at 0.4511 s, 4; the answerer's to 0.8199 s, ended at 0.8200 s, 3
   both, 20 ms apart, the caller first: its carrier to 0.8397 s, ended at 0.8399 s, 4; the answerer's to 0.8199 s, ended at 0.8200 s, 4
-the link supervisor
+the link supervisor (14400: VFC_SUP_SIGMA is set for its limit)
   the answerer's receiver
     shadow: sup_step, give_up (cause 3); SNR 15.2 mean 15.9 margin -1.2, evidence 001
     shadow: sup_dead, give_up (cause 4); SNR -8.5 mean -6.3 margin -23.4, evidence 039
@@ -46,4 +51,4 @@ the link supervisor
     shadow: sup_step, give_up (cause 3); SNR 15.2 mean 16.4 margin -0.7, evidence 001
     shadow: sup_dead, give_up (cause 4); SNR -8.5 mean -6.3 margin -23.4, evidence 039
     vfc_lost, give_up (cause 4); SNR -8.5 mean -8.5 margin -25.6, evidence 039
-test_vfc_api: 273 checks, 0 failures
+test_vfc_api: 311 checks, 0 failures

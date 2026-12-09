@@ -1,9 +1,9 @@
 a V.FC caller, ANS_V8_OPT_VFC
-  phase 21, 14400 bit/s, connected at 9.43 s
-  4 s of data: 57288 / 57927 bits (caller / us), 0 / 0 bad; SNR 37.6 dB
+  phase 21, 14400 bit/s, connected at 9.44 s
+  4 s of data: 57288 / 57994 bits (caller / us), 0 / 0 bad; SNR 37.6 dB
   the caller gone: phase 3 end 2 after 1.04 s
 a V.FC caller, ANS_V8_OPT_VFC and ANS_V8_OPT_NO_V8
-  phase 21, 14400 bit/s, connected at 9.43 s
+  phase 21, 14400 bit/s, connected at 9.44 s
 a V.FC caller, the option off
   phase 1 after 8 s, connected 0
 other callers, ANS_V8_OPT_VFC

@@ -1,4 +1,4 @@
-/* sim/vfccall: a V.FC caller at 14400 bit/s for the tests (issue #43),
+/* sim/vfccall: a V.FC caller for the tests (issue #43; its rates, #72),
  * built from vfc/'s blocks and the spec's caller side (vfc_impl_spec.md 10):
  *
  *   its 800 Hz for 302 ms at the answer tone's onset + 1.4425 s (spec 10
@@ -11,11 +11,16 @@
  *   its training 1 (GPC) 25 ms after our ones -> zeros switch reaches it,
  *   its zeros cut when our sequence 2 arrives, its sequence 2 (as in
  *   vfc-p7: 34 ones, the message, 404 ones, 01010101, R x 8, E x 4) and its
- *   data. It decodes our A frames on 2400 Hz (vfc_f8rx) and keeps them.
+ *   data. Its R offers its rate and those under it, its E names its rate
+ *   (vfccall_rate; 14400 unless set), whatever ours: a Courier set to one
+ *   rate (&N) does the same. It decodes our A frames on 2400 Hz (vfc_f8rx)
+ *   and keeps them.
  *
- * Its receiver trains on our training 1 and again on our sequence 2, every
- * symbol of which it knows, and decodes our data from our symbol 2267.
- * Not a model of a real modem's timing beyond what the spec gives. */
+ * Its receiver trains on our training 1 and again on our sequence 2, known
+ * through its absolute segment, then 4-point decisions through its
+ * differential segment to our E (4 copies alike), our data at its rate
+ * from the symbol after it. Not a model of a real modem's timing beyond
+ * what the spec gives. */
 #ifndef V90D_SIM_VFCCALL_H
 #define V90D_SIM_VFCCALL_H
 #include <stdint.h>
@@ -50,7 +55,12 @@ typedef struct {
     v34_params_t sh;
     vfc_mod_t  mod;
     vfc_trn_t  trn;
-    vfc_seq2_t s2, our2;
+    vfc_seq2_t s2;
+    const vfc_rate_t *rate;     /* its R's fastest and its E's (vfccall_rate) */
+    vfc_tdem_t tdem;            /* our sequence 2's differential segment */
+    uint64_t   win;             /* ... its bits, the newest in bit 63 */
+    uint32_t   nbits;
+    uint16_t   e_heard;         /* our E (0: not yet) */
     vfc_enc_t  enc;
     uint32_t   sym;
     vfc_rx_t   rx;
@@ -64,6 +74,8 @@ typedef struct {
 
 /* get: its data to send; put: ours as decoded (user for both) */
 void    vfccall_init(vfccall_t *c, v34_getbit_fn get, v34_putbit_fn put, void *user);
+/* after vfccall_init: its rate (vfc_rates; 14400 at init) */
+void    vfccall_rate(vfccall_t *c, const vfc_rate_t *rate);
 int16_t vfccall_tick(vfccall_t *c, int16_t rx);
 /* 1 once it decodes our data (its sequence 2 sent, ours received) */
 static inline int vfccall_data(const vfccall_t *c) { return c->stage == 4 && c->rx_stage == 4; }
