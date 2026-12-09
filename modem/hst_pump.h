@@ -713,10 +713,74 @@ static void level_watch(HP_T *a)
 
 #endif
 
+/* BENCH-ONLY TRACE (hst-call-trace, never merged; hstcall6 calls 2 and 4,
+ * the forward receiver's code against the pump's): on each change of the
+ * pump's state (the forward receiver's code, armed code and state, our
+ * code, rc and its order, role, reversal, the take watch) three 16-bit
+ * words go out as decision records (rule hst_ask, action none, cause 0,
+ * rx_bps_to the word x 100), one a note at most every TR_GAP samples, and
+ * none within TR_GAP samples after a real one (blocks up to 50 ms: never
+ * over a real note of the same block). No data, no octets:
+ *   A (type 1): id 2-3, frx.code 4-6, armed 7-9, code 10-12, rc 13-15
+ *   B (type 2): id 2-3, rc_order >> 4 4-5, rc_order & 7 6-8, role 9,
+ *               rev 10-12, frx state 13-15
+ *   C (type 3): id 2-3, tw > 0 4, (samples since the pump began / 160)
+ *               mod 2048 5-15 (20 ms, wraps at 40.96 s)
+ * (bits from 0; type 0-1; id one more each change, mod 4: a word lost
+ * shows). A full queue drops its oldest word. tools/hsttrace.awk decodes.
+ * Nothing here changes what the pump does. Built for ARM (the bench box)
+ * or with -DHST_TRACE; elsewhere empty, so x86 make check sees the records
+ * it always did */
+#if defined(__arm__) || defined(__aarch64__) || defined(HST_TRACE)
+#define TR_GAP 400
+static void tr_put(hst_t *h, uint16_t w)
+{
+    if (h->trn == 32) { h->trh = (uint8_t)((h->trh + 1) & 31); h->trn--; h->trdrop++; }
+    h->trq[(h->trh + h->trn) & 31] = w;
+    h->trn++;
+}
+static void trace_look(hst_t *h)
+{
+    uint32_t st = (uint32_t)h->frx.state & 7, armed = (uint32_t)h->frx.sw_code & 7;
+    uint32_t s = ((uint32_t)h->frx.code & 7) | armed << 3 | ((uint32_t)h->code & 7) << 6 | ((uint32_t)h->rc & 7) << 9
+                 | ((uint32_t)h->rc_order & 0x3F) << 12 | ((uint32_t)h->link.role & 1) << 18 | ((uint32_t)h->rev & 7) << 19
+                 | st << 22 | (uint32_t)(h->tw > 0) << 25 | 1u << 26;
+    if (s != h->trlast) {
+        uint16_t id = (uint16_t)((h->trid++ & 3) << 2);
+        h->trlast = s;
+        tr_put(h, (uint16_t)(1 | id | (s & 0xFFF) << 4));
+        tr_put(h, (uint16_t)(2 | id | ((s >> 16) & 3) << 4 | ((s >> 12) & 7) << 6 | ((s >> 18) & 1) << 9
+                             | ((s >> 19) & 7) << 10 | st << 13));
+        tr_put(h, (uint16_t)(3 | id | ((s >> 25) & 1) << 4 | ((h->trt / 160) & 0x7FF) << 5));
+    }
+    if (h->trn && h->trgap >= TR_GAP) {
+        uint16_t w = h->trq[h->trh];
+        h->trh = (uint8_t)((h->trh + 1) & 31); h->trn--;
+        h->note.rule = SUPR_HST_ASK; h->note.action = SUPA_NONE; h->note.cause = 0;
+        h->note.to100 = w; h->note.evid = 0;
+        h->note.seq++;
+        h->trseq = h->note.seq;
+        h->trgap = 0;
+    }
+}
+/* each sample: the state looked at each 8th (1 ms), so that it costs some
+ * ten ARM instructions a sample (cost-hst, armv5) */
+static void trace_tick(hst_t *h)
+{
+    if (++h->trt & 7) return;
+    if (h->note.seq != h->trseq) { h->trseq = h->note.seq; h->trgap = 0; }   /* a real note: its block kept */
+    else if (h->trgap < TR_GAP) h->trgap += 8;
+    trace_look(h);
+}
+#else
+static void trace_tick(hst_t *h) { (void)h; }
+#endif
+
 static int16_t tick_hst(HP_T *a, int16_t rx)
 {
     hst_t *h = HP_H(a);
     int32_t tx;
+    trace_tick(h);
     if (h->clr) {
         /* our cleardown: the host's bits a while more, then both carriers stop */
         tx = hst_ftx_tick(&h->ftx);

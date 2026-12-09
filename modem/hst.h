@@ -1063,6 +1063,17 @@ typedef struct {
     int32_t       lvl;                /* our level now (hst_ftx, hst_btx), 0: suphst_level's */
     int32_t       own_order;          /* our own 0x2R as holder asked (fwd_ceiling), not yet carried out */
     int32_t       rc_own;             /* the change rate_fwd carries out is that one (a retrain of ours) */
+    /* BENCH-ONLY TRACE (hst-call-trace, never merged): the pump's state on
+     * each change, as decision records (rule hst_ask, action none, its
+     * rx_bps_to the packed word x 100); hst_pump.h trace_tick */
+    uint16_t      trq[32];            /* words waiting */
+    uint8_t       trh, trn;           /* the queue's head and count */
+    uint8_t       trid;               /* the A/B/C triple's number, 2 bits */
+    uint8_t       trseq;              /* note.seq as we last left it */
+    int32_t       trgap;              /* samples since the last note, ours or a real one */
+    uint32_t      trt;                /* samples since the pump began */
+    uint32_t      trlast;             /* the state word last traced */
+    uint32_t      trdrop;             /* words dropped (queue full) */
 } hst_t;
 
 #endif
