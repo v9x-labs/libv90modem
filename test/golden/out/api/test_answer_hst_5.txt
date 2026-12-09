@@ -45,9 +45,9 @@ rev_back300: the same, the back channel at 300
   data never stopped after the post-agreement retrain: pass
   the data both ways, intact: pass
 rev_many: both ends behind, 20 reversals
-  20 reversals (the caller's 20) within 120 s; the caller's trainings 12, the long one first 1, short after 1
+  20 reversals (the caller's 20) within 120 s; the caller's trainings 13, the long one first 1, short after 1
   the caller's trainings: long the first time, short after: pass
-  then: reversals 23 (the caller's 23); data 11520 octets to the caller, 15040 to us, 0 wrong
+  then: reversals 25 (the caller's 25); data 10339 octets to the caller, 15296 to us, 0 wrong
   then the data delivered, intact; both ends count the same: pass
   data never stopped after the post-agreement retrain: pass
 rev_lost: the caller never trains after our LNA
@@ -81,7 +81,7 @@ rev_ours_pending: our 0x1R out, then v90m_retrain before its LNA
   the reversals counted alike at both ends: pass
   the data both ways, intact; the call up: pass
 rev_ping: a 70-octet ping every 2500 ms for 120 s, our reply when it is in
-  answered 48 of 48; round trip mean 2253 ms, max 6260 ms (2460 ms from 20 s on); reversals 3; 0 wrong
+  answered 48 of 48; round trip mean 2362 ms, max 6260 ms (2460 ms from 20 s on); reversals 3; 0 wrong
   every ping answered, none wrong: pass
   round trip under 3 s on the mean; from 20 s on, under 3 s each: pass
   fewer than 15 reversals in 2 min: pass
@@ -140,10 +140,10 @@ fallback: holding back at 12000, the line at 15 dB SNR: down to 7200, and stayin
   retrains 10, reversals 1; LNs ours 3, last 0x23, the caller's last 0x15, violations 0; data 2048 to the caller, 11648 to us, 0 wrong
   the data intact: pass
 courier_lift: as courier_cap with V90M_OPT_HST_ADAPT, no reversal; its 0x36 again at 52 s
-  our switches by marks 2: 6 to 4, 4 to 6; the lift's decision at 45000..52000 ms (of 1); our highest code in data after the first 6
+  our switches by marks 2: 6 to 4, 4 to 6; the lift's decision 30000..31000 ms after our switch to 9600 (of 1); our highest code in data after the first 6
   retrains 1, reversals 0; LNs ours 0, last 0x00, the caller's last 0x36, violations 0; data 36000 to the caller, 2048 to us, 0 wrong
   its 0x34 to 9600; its first 0x36 leaves us there: pass
-  30 s on, none sent again: the ceiling lifted, one decision (hst_cap, rate_up, 14400): pass
+  30 s on from our switch to 9600, none sent again: the ceiling lifted, one decision (hst_cap, rate_up, 14400): pass
   its second 0x36: by marks to 14400 (RATES tx 14400): pass
   the data both ways intact: pass
 courier_level: V90M_OPT_HST_ADAPT at 9600 at most; the caller loses every 10th of our LTs
@@ -160,5 +160,5 @@ courier_fall: V90M_OPT_HST_ADAPT; the caller loses every 5th of our LTs above 96
   our own 0x24, then our short training at 9600 (RATES tx 9600), counted ours: pass
   the caller's receiver in data at 9600 (where none is lost): pass
   the data both ways intact: pass
-v90m_get_status against the getters: 822 moments, 0 off
-test_answer_hst: 306 checks, 0 failures
+v90m_get_status against the getters: 824 moments, 0 off
+test_answer_hst: 308 checks, 0 failures

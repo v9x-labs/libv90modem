@@ -191,12 +191,25 @@ typedef enum {
  * (32000 to 56000 in steps of 2000, the figure a Rockwell modem prints)
  * and rx_bps the client's V.34 upstream. */
 #define V90M_MOD_K56      0x0200u
-/* Answering only (calling: V90M_ENOTSUP), needs no other bit, not in the
- * defaults: HST, U.S. Robotics' asymmetric modem (a fast forward channel
- * and a 450 or 300 bit/s back channel, MNP error control), as its answering
- * side. Offered only when an MNP endpoint is linked to the modem with
- * v90m_ec_link_hst before it decides (the end of ANSam); a modem without
- * the link answers as without HST. A caller that sends neither CM nor AA
+/* Either role (calling from 0.9.0), not in the defaults: HST, U.S.
+ * Robotics' asymmetric modem (a fast forward channel and a 450 or 300
+ * bit/s back channel, MNP error control).
+ * Calling (#66): needs V90M_MOD_V22 (else V90M_ENOTSUP) and an
+ * originator's endpoint with mnp.enable linked by v90m_ec_link_hst before
+ * the first sample; HST through the V.42 XID only, as a USR Courier calls
+ * a Courier. A V.22 answerer's 2250 Hz with no answer tone before it (a
+ * Courier answering with HST forced, ATB1) starts V.22bis without V.8; on
+ * a V.22bis call at 2400 bit/s our XID carries the USR "HST" set (none
+ * when max_down_bps is under 9600), a response that takes it gets our DM
+ * and the call switches to HST: our carrier off, the far end's forward
+ * channel at 9600 (rx_bps; DATA_STOPPED, then RATES with tx_bps 450 or
+ * 300), our back channel, MNP with no LR. A response without the set: our
+ * SABME, LAPM at V.22bis as without HST. The switch not in data within 5
+ * s ends with V90M_END_HST_FAILED; then as answering (reversals, rate
+ * changes, the watchdogs, cleardown).
+ * Answering, needs no other bit. Offered only when an MNP endpoint is
+ * linked to the modem with v90m_ec_link_hst before it decides (the end of
+ * ANSam); a modem without the link answers as without HST. A caller that sends neither CM nor AA
  * during our answer tone is listened to for its back channel for 650 ms
  * after it (up to 2 s while 250-500 Hz energy is there): heard, HST
  * (V90M_CONN_HST: tx_bps 9600 at CONNECTED, the best rate both ends agree
@@ -333,7 +346,8 @@ typedef enum {
  * 9600, the caller's back channel, MNP with no LR. A caller whose XID has
  * no such set, or that answers ours with SABME, gets LAPM as without it.
  * Without V90M_MOD_HST or a linked endpoint it changes nothing (like
- * V90M_OPT_K56_V1 without V90M_MOD_K56). Calling: ignored. */
+ * V90M_OPT_K56_V1 without V90M_MOD_K56). Calling: ignored (a caller with
+ * V90M_MOD_HST and a linked endpoint always offers its set). */
 #define V90M_OPT_HST_XID 0x80000u
 /* Not a modulation (added in 0.7.4): an option bit, off by default.
  * Answering, with V90M_MOD_V92: a caller's V.92 Quick Connect request
@@ -497,7 +511,8 @@ typedef enum {
  * 12000 and 14400 on the bench (15 to 40 % at 9600) while asking to go up,
  * where its own forward channel at 12000 and 14400 reached us with none
  * lost (docs/history/hst-facts.md, [REC] 2026-12-05..08). max_down_bps
- * still holds it lower. Calling: ignored. */
+ * still holds it lower. Calling HST (0.9.0, #66): the same, once a
+ * reversal gives us the forward channel. */
 #define V90M_OPT_HST_FWD_FULL   0x4000u
 /* Not a modulation (added in 0.9.0): an option bit, in .options only.
  * Answering HST: every HST signal of ours (both channels: trainings,
@@ -508,8 +523,8 @@ typedef enum {
  * V.Everything on the bench lost 25 to 35 % of our frames at -12 dBm0
  * (tx_level 3961) and took none at -6 dBm0; at -18 dBm0 it lost 1 to 3 %
  * and PPP came up first time; at -24 dBm0 10 % again
- * (docs/history/hst-facts.md `Level`, [REC] 2026-12-08). Calling:
- * ignored. */
+ * (docs/history/hst-facts.md `Level`, [REC] 2026-12-08). Calling HST
+ * (0.9.0, #66): the same, its V.22bis start-up at tx_level. */
 #define V90M_OPT_HST_FULL_LEVEL 0x0800u
 /* (0.9.0, #26; on by default since #69) V.34's echo search, Will
  * Sowerbutts's (voip-fixes). Through a VoIP adapter, a jitter buffer that
@@ -658,7 +673,8 @@ typedef enum {
  * at a bound; a step that did not help doubles the next window, to 320
  * s), carried by our short training at the rate in force (rule
  * V90M_RULE_HST_QUIETER or _LOUDER, action V90M_ACT_REPAIR, cause
- * V90M_CAUSE_TX_AGAIN). Off by default (docs/api.md "HST's forward
+ * V90M_CAUSE_TX_AGAIN). Calling HST (#66): the same, once a reversal gives
+ * us the forward channel. Off by default (docs/api.md "HST's forward
  * ceiling and level") */
 #define V90M_OPT_HST_ADAPT      0x0080u
 
@@ -949,7 +965,8 @@ typedef enum {
                                    the start-up, or a rate change or retrain of the
                                    client's, did not complete, or the client retrained
                                    a third time in a row */
-    V90M_END_HST_FAILED         /* (appended) answering: an HST call had no MNP link
+    V90M_END_HST_FAILED         /* (appended) calling: our switch to HST after our DM
+                                   not in data within 5 s. Answering: an HST call had no MNP link
                                    within its limit (a host that did not clear down
                                    when the endpoint gave up) */
 } v90m_end;
@@ -2009,7 +2026,9 @@ typedef struct {
         int t401_ms, t403_ms, n400; /* t401_ms >= 1; t403_ms >= 0, 0 = off; n400 >= 1 */
     } lapm;
     /* MNP (V.42 Annex A), answering: a caller's LR, in start-stop or HDLC,
-     * leads to MNP; an ODP still leads to LAPM (protocol in the status) */
+     * leads to MNP; an ODP still leads to LAPM (protocol in the status).
+     * Calling (0.9.0): no LR of ours; enable lets v90m_ec_link_hst link the
+     * endpoint for HST through the XID (V90M_MOD_HST) */
     struct {
         int enable;        /* 0..1, default 0: MNP off, the endpoint is 0.6.0's */
         int k;             /* 1..8, default 8 */
@@ -2097,7 +2116,7 @@ void        v90m_ec_line_restored(v90m_ec_t *e);        /* on V90M_EV_DATA_MOVIN
  * MNP computes T401 and T404 from them (2400 until given); LAPM's timers are
  * the configured ones. V90M_OK, or V90M_EINVAL (e NULL, a rate <= 0) */
 int         v90m_ec_set_rates(v90m_ec_t *e, int tx_bps, int rx_bps);
-/* HST (V90M_MOD_HST): tie the endpoint to the answering modem m, before m
+/* HST (V90M_MOD_HST): tie the endpoint to the modem m, before m
  * decides whether to offer HST (the end of ANSam): link before the first
  * sample. Linked, the endpoint follows m's decision: it holds T400 until m
  * has connected (or ended) on another path, and is then the unlinked
@@ -2111,9 +2130,12 @@ int         v90m_ec_set_rates(v90m_ec_t *e, int tx_bps, int rx_bps);
  * v90m_create or v90m_reset, before the first sample. Linking starts e's
  * call afresh, as v90m_ec_reset with its configuration does (the link is
  * for a call m has not decided yet), so linking again between calls
- * without a reset is enough. V90M_OK;
- * V90M_EINVAL for e or m NULL, e with mnp.enable 0 or an originator, or m
- * calling; V90M_ESTATE once m has decided. */
+ * without a reset is enough. Calling (0.9.0): an originator's endpoint
+ * with mnp.enable to a calling m, before its first sample; m decides at
+ * its CONNECTED (only a V.22bis call at 2400 bit/s may take HST, through
+ * the XID). V90M_OK; V90M_EINVAL for e or m NULL, e with mnp.enable 0, or
+ * e's role not m's (an answerer's endpoint goes to an answering m, an
+ * originator's to a calling one); V90M_ESTATE once m has decided. */
 int         v90m_ec_link_hst(v90m_ec_t *e, v90m_t *m);
 /* How this call's HST was agreed (0.8.0; v90m_ec_get_hst_info): via the
  * caller's LR (its 0xC0) or the V.42 XID (V90M_OPT_HST_XID: the USR "HST"

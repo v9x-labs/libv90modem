@@ -88,6 +88,23 @@ static inline void brk_pend_inseq(v42ec_t *e, int opt, int len10ms)
 
 /* v42.c: the endpoint gone to DISCONNECTED for reason */
 void v42ec__finish(v42ec_t *e, int reason);
+/* v42.c: the compression the XID agreed (LAPM's fields), for whichever
+ * link carries the user's data: LAPM, or MNP-HST after the XID's commit
+ * (#66). C-INIT of it; -1 (V42EC_R_COMPRESSION set) when refused, for
+ * that link to release */
+int    v42ec__comp_start(v42ec_t *e);
+/* the user's data for one frame of at most room octets, through the
+ * encoder in use (C-FLUSH once nothing more waits) or as it is, up to an
+ * in-sequence break still to send */
+size_t v42ec__fill(v42ec_t *e, uint8_t *info, size_t room);
+/* the encoder has nothing held (an in-sequence break may go) */
+int    v42ec__enc_idle(const v42ec_t *e);
+/* the decoder holds a codeword waiting for room */
+int    v42ec__dec_pending(const v42ec_t *e);
+/* one step of the decoder in use: of p[0..n), into the user's ring, *used
+ * the octets taken. 1 progress, 0 none (no room, or nothing to do), -1
+ * C-ERROR (what it gave before the error is in the ring) */
+int    v42ec__decode_step(v42ec_t *e, const uint8_t *p, size_t n, size_t *used);
 
 /* v42_mnp.c: MNP */
 int  v42ec__is_lr(const uint8_t *f, int len);

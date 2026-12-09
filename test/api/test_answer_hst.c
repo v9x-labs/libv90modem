@@ -2973,16 +2973,19 @@ static void courier_cap(void)
 /* courier_lift (#51): `courier_cap` with V90M_OPT_HST_ADAPT and no
  * reversal. Its 0x34 at 12 s switches us by marks to 9600 and its 0x36 at
  * 15.8 s leaves us there, as without the option; our LTs then go 30 s
- * with none sent again: our ceiling lifted to 14400 (a decision, rule
- * hst_cap, rate_up, to 14400), and its next 0x36, at 52 s, takes us up by
- * marks (RATES tx 14400). The data both ways intact */
+ * from the switch with none sent again: our ceiling lifted to 14400 (a
+ * decision, rule hst_cap, rate_up, to 14400), and its next 0x36, at 52 s,
+ * takes us up by marks (RATES tx 14400). The 0x36 at 15.8 s, held at our
+ * ceiling, changes nothing on the line and does not restart the window
+ * (#66, suphst_same): the lift comes 30 s after the switch, at about 42.7
+ * s, not 30 s after that ask. The data both ways intact */
 static void courier_lift(void)
 {
     hstcall_cfg hc;
     our_cfg oc = hst_ours();
     v90m_decision d;
     long lift_ms = -1;
-    int top = 0, nrec = 0;
+    int top = 0, nrec = 0, lift_on;
     hc_defaults(&hc);
     hc.bpre_syms = 17; hc.courier_train = !HST_LONG_V17;
     hc.force_kind = 0x30; hc.force_rate_code = 4; hc.force_rate_at_ms = 12000;
@@ -3007,15 +3010,16 @@ static void courier_lift(void)
         if (RC.nmk && h->link.role == HST_ROLE_FWD && hst_ftx_in_data(&h->ftx) && !hst_ftx_marking(&h->ftx) && h->ftx.code > top)
             top = h->ftx.code;
     }
-    printf("  our switches by marks %d: %d to %d, %d to %d; the lift's decision at %s ms (of %d); our highest code in data"
+    lift_on = RC.nmk >= 1 && lift_ms - RC.mk_ms[0] >= 30000 && lift_ms - RC.mk_ms[0] < 31000;
+    printf("  our switches by marks %d: %d to %d, %d to %d; the lift's decision %s (of %d); our highest code in data"
            " after the first %d\n", RC.nmk, RC.mk_from[0], RC.mk_to[0], RC.mk_from[1], RC.mk_to[1],
-           lift_ms >= 45000 && lift_ms < 52000 ? "45000..52000" : "?", nrec, top);
+           lift_on ? "30000..31000 ms after our switch to 9600" : "at ?", nrec, top);
     rc_data_line();
     if (verbose) printf("  (the lift at %ld ms; switches at %ld, %ld ms)\n", lift_ms, RC.mk_ms[0], RC.mk_ms[1]);
     bound("its 0x34 to 9600; its first 0x36 leaves us there", RC.nmk >= 1 && RC.mk_from[0] == 6 && RC.mk_to[0] == 4
           && RC.mk_ms[0] < 15800 && (RC.nmk < 2 || RC.mk_ms[1] >= 52000));
-    bound("30 s on, none sent again: the ceiling lifted, one decision (hst_cap, rate_up, 14400)", nrec == 1 && lift_ms >= 45000
-          && lift_ms < 52000);
+    bound("30 s on from our switch to 9600, none sent again: the ceiling lifted, one decision (hst_cap, rate_up, 14400)",
+          nrec == 1 && lift_on);
     bound("its second 0x36: by marks to 14400 (RATES tx 14400)", RC.nmk == 2 && RC.mk_from[1] == 4 && RC.mk_to[1] == 6 && top == 6
           && rates_at(RC.mk_ms[1], 14400, 0) >= 0);
     bound("the data both ways intact", C.bad == 0 && O.bad == 0 && C.r == O.to_send && O.r == C.to_send && O.end_ms < 0);

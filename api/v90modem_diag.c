@@ -63,7 +63,7 @@ static const char *const ans_names[] = {
     N(ANS_ERR_TIMEOUT), N(ANS_ERR_RETRAINS), N(ANS_ERR_START), N(ANS_ERR_K56_RETRAIN), N(ANS_ERR_HST_LINK),
     N(ANS_ERR_HST_CARRIER)
 };
-static const char *const orig_names[] = { N(ORIG_ERR_TIMEOUT) };
+static const char *const orig_names[] = { N(ORIG_ERR_TIMEOUT), N(ORIG_ERR_HST_LINK), N(ORIG_ERR_HST_CARRIER) };
 static const char *const x2c_names[] = {
     N(X2C_ERR_NO_SCRIPT), N(X2C_ERR_NO_RECORD), N(X2C_ERR_RATE), N(X2C_ERR_NO_START),
     N(X2C_ERR_RENEG), N(X2C_ERR_RETRAIN), N(X2C_ERR_RETRAINS)
@@ -428,6 +428,10 @@ void diag_track_orig(diag_track_t *t, const orig_t *o)
         ph = o->connected ? V90M_PHASE_DATA : V90M_PHASE_TRAIN;
         sel = V90M_CONN_VFC;
         break;
+    case ORIG_HST:          /* HST, from V.22bis's data mode: the switch is a retrain */
+        ph = V90M_PHASE_DATA;
+        sel = V90M_CONN_HST;
+        break;
     default:
         break;
     }
@@ -565,6 +569,12 @@ int diag_err_orig(const orig_t *o, const diag_track_t *t)
         break;
     case ORIG_VFC:
         if (o->vfc.err) return C(DG_VFCC, o->vfc.err);
+        break;
+    case ORIG_HST:
+        /* HST (modem/orig_hst.c): the switch, or no MNP link; the far
+         * carrier gone (the watchdogs) */
+        if (o->end == ORIG_END_HST_FAILED) return C(DG_ORIG, ORIG_ERR_HST_LINK);
+        if (o->end == ORIG_END_LOST) return C(DG_ORIG, ORIG_ERR_HST_CARRIER);
         break;
     default:
         break;
