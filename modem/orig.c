@@ -809,7 +809,10 @@ int16_t orig_tick(orig_t *o, int16_t rx)
         tx = vfc_call_tick(&o->vfc, rx);
         /* our cleardown (orig_cleardown): VFC_CLEAR_MS more of our carrier, then the end */
         if (o->vfc.clr && (o->t >= (int32_t)VFC_CLEAR_MS * 8 || o->vfc.state == VFCC_FAILED)) { fail(o, ORIG_END_HANGUP); tx = 0; break; }
-        if (o->vfc.state == VFCC_FAILED) { fail(o, o->vfc.err == VFCC_ERR_LOST ? ORIG_END_LOST : ORIG_END_NO_CARRIER); tx = 0; break; }
+        if (o->vfc.state == VFCC_FAILED) {
+            fail(o, o->vfc.err == VFCC_ERR_LOST ? ORIG_END_LOST : o->vfc.err == VFCC_ERR_CLEARDOWN ? ORIG_END_CLEARDOWN : ORIG_END_NO_CARRIER);
+            tx = 0; break;
+        }
         if (!o->connected && vfc_call_data(&o->vfc)) { o->connected = 1; o->modulation = ORIG_MOD_VFC; o->bitrate = 14400; }
         break;
 

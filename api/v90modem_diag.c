@@ -74,11 +74,12 @@ static const char *const k56c_names[] = {
 };
 static const char *const vfc_names[] = {
     N(VFCA_ERR_800), N(VFCA_ERR_ONSET), N(VFCA_ERR_NO_S), N(VFCA_ERR_NO_SBAR), N(VFCA_ERR_NO_E),
-    N(VFCA_ERR_BAD_E), N(VFCA_ERR_LOST)
+    N(VFCA_ERR_BAD_E), N(VFCA_ERR_LOST), N(VFCA_ERR_CLEARDOWN)
 };
 static const char *const vfcc_names[] = {
     N(VFCC_ERR_NO_ALT), N(VFCC_ERR_NO_A0), N(VFCC_ERR_NO_S), N(VFCC_ERR_NO_SEQ2), N(VFCC_ERR_NO_SBAR),
-    N(VFCC_ERR_RECORDS), N(VFCC_ERR_NO_R), N(VFCC_ERR_RATE), N(VFCC_ERR_NO_E), N(VFCC_ERR_BAD_E), N(VFCC_ERR_LOST)
+    N(VFCC_ERR_RECORDS), N(VFCC_ERR_NO_R), N(VFCC_ERR_RATE), N(VFCC_ERR_NO_E), N(VFCC_ERR_BAD_E), N(VFCC_ERR_LOST),
+    N(VFCC_ERR_CLEARDOWN)
 };
 #undef N
 

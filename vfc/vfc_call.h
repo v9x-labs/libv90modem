@@ -52,7 +52,8 @@ enum { VFCC_OK = 0,
        VFCC_ERR_RATE,                   /* its R does not offer 14400 */
        VFCC_ERR_NO_E,                   /* its E not found */
        VFCC_ERR_BAD_E,                  /* its E names a rate other than 14400 */
-       VFCC_ERR_LOST };                 /* data mode: its carrier gone for 1 s */
+       VFCC_ERR_LOST,                   /* data mode: its carrier gone for 1 s */
+       VFCC_ERR_CLEARDOWN };            /* data mode: it cleared down (vfc_rx_data) */
 
 /* our 800 Hz's first sample after the answer tone's onset (spec 10 row 2) */
 #define VFC_C_ONSET_TO_800 11540

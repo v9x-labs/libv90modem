@@ -80,8 +80,10 @@
  * stopped, as without V.FC: CM (or V.32bis Annex A's AA, or Bell's wait)
  * some 1.44 s later than it would have gone. With nothing else on offer,
  * ORIG_END_NO_COMMON then. ORIG_VFC ends ORIG_END_NO_CARRIER when its
- * start-up fails, ORIG_END_LOST once the carrier has gone 1 s in data mode;
- * no retrain, rate change or cleardown (vfc/README.md).
+ * start-up fails, ORIG_END_LOST once the carrier has gone 1 s in data mode,
+ * ORIG_END_CLEARDOWN on the answerer's cleardown (vfc_rx_data); ours
+ * (orig_cleardown) holds our carrier VFC_CLEAR_MS, then ORIG_END_HANGUP.
+ * No retrain or rate change (vfc/README.md).
  *
  * Data: a bit pump, as in modem/answer.h. V.21 carries start-stop characters
  * (handed on as start, 8 data, stop bits); V.22bis, V.32bis and V.34 a

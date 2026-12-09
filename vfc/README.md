@@ -217,6 +217,43 @@ where we sent DISC). V.32bis left it 82 ms of silence and V.34 191 ms (its
 cleardown), both with 0 BLERs and the same 7 blocks. Inferred, not
 measured inside the Courier: a live call with the hold decides it.
 
+### The far modem's cleardown
+
+A Courier hanging up in data mode does not just drop its carrier. After
+V.42's DISC and UA it sends some 57 symbols of one pattern (calling: its
+carrier alone, one point; answering: two points 180 degrees apart), a
+reversal, then 4-point differential symbols through its start-up
+scrambler carrying R with no rate, `1010000100010001` (`VFC_RATE_NONE`),
+over and over for 330 to 385 ms, and drops its carrier without waiting
+for a reply: DG898's Function 75, a rate renegotiation with no speed.
+Decoded from the bench's captures: `vfc2-courier-calls-1` (its R from
+62.257 s, its carrier gone at 62.59 s) and `vfc3-we-call-1` (the
+answering Courier's alternation to 42.734 s, its R to 43.12 s). Our
+data-mode receiver used to read it as data, at 13 to 14 dB with 30 to 40
+trellis violations every 20 ms, and ended `V90M_END_LOST` a second after
+the carrier went.
+
+`vfc_rx_data` watches for it. A trellis violation arms the watch for
+`VFC_CD_SYMS` (1024) symbols; a call in lock breaks the rule on no symbol,
+so a clean call pays one comparison a symbol. Armed, each symbol's phase
+step from the last (the nearest quarter turn, whatever the loops make of
+the 4 points) goes through the training's differential decoder and the
+far start-up descrambler (`vfc_tdem`), and three Rs in a row (48 bits,
+either bit alignment) end the call: `V90M_END_CLEARDOWN_FAR`, either
+role. A random match is 1 in 2^48 a check.
+
+Verified: `vfc/test/test_rx` sends it after 20,000 data symbols on each
+of its five lines, and it is heard 39 symbols into the R on all five,
+never before, the 17 dB line included (a quarter of its decisions break
+the trellis rule, so the watch is armed through its data). On the bench's
+captures (`make -C vfc replay`): heard at 62.269 s in
+`vfc2-courier-calls-1` and 42.746 s in `vfc3-we-call-1` (our caller),
+and 0.41 to 0.49 s before the end of p8, p9, p10 and c12-1 to 5, whose
+recordings stop at the hang-up. Through `v90m-replay -C` the six Courier
+calls `vfc-courier-calls-1,2`, `vfc2-courier-calls-1,2` and
+`vfc3-courier-calls-1,2` end `V90M_END_CLEARDOWN_FAR`; the other 65 V.FC
+captures replay as before.
+
 ## CPU
 
 `make cost` (test/bench_vfc.c): a call recorded on the host, the answerer

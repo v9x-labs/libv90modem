@@ -494,7 +494,7 @@ static void rx_symbol(vfc_call_t *v)
         }
         return;
     }
-    vfc_rx_data(&v->rx, QRX_EQ | QRX_CARRIER | QRX_TIMING, 12);
+    if (vfc_rx_data(&v->rx, QRX_EQ | QRX_CARRIER | QRX_TIMING, 12)) fail(v, VFCC_ERR_CLEARDOWN);
 }
 
 static void rx_sample(vfc_call_t *v, int16_t rx)

@@ -46,6 +46,11 @@ yet tried live against a real V.FC modem in either role. From our own spec of th
   Before, nothing to send: the host stopped at once, and a Courier, which
   holds its carrier about 0.5 s after V.42's DISC and UA, counted 4 to 7
   BLERs a call on our silent line (`vfc/README.md`, "Hanging up").
+- The far modem's cleardown in V.FC data mode, either role:
+  `V90M_END_CLEARDOWN_FAR`. A Courier hanging up sends R with no rate
+  (DG898 Function 75) for 330 to 385 ms before it drops its carrier; we
+  read it as data and ended `V90M_END_LOST` a second later
+  (`vfc/README.md`, "The far modem's cleardown").
 - `v90m_get_vfc` and `v90m_status.vfc` (`v90m_vfc`, appended after
   `echo`, versioned by size): the caller's frames and ours, for the call
   log; `v90m-replay -C` offers V.FC and prints them. ABI: `v90m_status`

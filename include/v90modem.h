@@ -272,7 +272,8 @@ typedef enum {
  * V90M_END_NO_COMMON. Tried against this library's answerer and replayed
  * on recordings of v90d calling a Courier; no live call yet.
  * In data mode v90m_state.modulation is V90M_CONN_VFC, tx_bps and rx_bps
- * 14400. (0x4000 is also V90M_OPT_HST_FWD_FULL, by chance: an option of
+ * 14400. Either role, the far modem's cleardown in data mode (a Courier's
+ * rate sequence with no rate) ends V90M_END_CLEARDOWN_FAR. (0x4000 is also V90M_OPT_HST_FWD_FULL, by chance: an option of
  * .options, not of .modulations; the two words are never mixed. 0x2000
  * stays invalid in .modulations: V90M_OPT_DECISION_EVENTS's.) */
 #define V90M_MOD_VFC      0x4000u
