@@ -289,6 +289,72 @@ static void test_quality(void)
     CHECK(q_slip > 10 * q_ok);
 }
 
+/* ---- a slip (0.9.0, #68): v92_dec_fit tells the numbering, v92_dec_erase
+ * takes a dropped symbol's place -------------------------------------------- */
+
+static uint32_t fit3(const v92_dec_t *d, const int32_t *y, int i0, uint32_t f[3])
+{
+    f[0] = v92_dec_fit(d, y, 192, i0 % 12);             /* as numbered */
+    f[1] = v92_dec_fit(d, y, 192, (i0 + 1) % 12);       /* a symbol later */
+    f[2] = v92_dec_fit(d, y, 192, (i0 + 11) % 12);      /* a symbol earlier */
+    return f[0];
+}
+
+static void test_slip(void)
+{
+    enum { N = 12 * 300, P = 12 * 100 + 5 };
+    static int32_t ys[N];
+    v92_map_t m;
+    v92_enc_t e;
+    v92_dec_t d;
+    uint32_t f[3];
+    int tr, hard, n, err_frame, err_rest;
+
+    for (tr = 0; tr < 3; tr++)
+        for (hard = 0; hard < 2; hard++) {
+            make_map2(&m, tr);
+            g_seed = 2000u + (uint32_t)tr; g_ntx = g_nrx = 0;
+            CHECK_EQ_I(v92_enc_init(&e, &m, NULL, get_rand, NULL), 0);
+            CHECK_EQ_I(v92_dec_init(&d, &m, put_bit, NULL), 0);
+            if (hard) v92_dec_set_hard(&d, 1);
+            for (n = 0; n < N; n++) ys[n] = v92_enc_symbol(&e, NULL) + (n & 1 ? 7 : -7);
+            /* in step: the numbering in use fits best, by far */
+            fit3(&d, ys + 605, 605, f);
+            CHECK((uint64_t)f[0] * 8 < (uint64_t)f[1] * 7 && (uint64_t)f[0] * 8 < (uint64_t)f[2] * 7);
+            CHECK(f[0] >= 4 * 30 && f[0] <= 4 * 60);    /* four symbols of 7^2 */
+            CHECK_EQ_I(v92_dec_fit(&d, ys, 9, 0), 0xFFFFFFFF);    /* no frame past the settling */
+            /* symbol P dropped: what follows is a symbol later than numbered */
+            fit3(&d, ys + P + 1, P, f);
+            CHECK((uint64_t)f[1] * 8 < (uint64_t)f[0] * 7 && (uint64_t)f[1] * 8 < (uint64_t)f[2] * 7);
+            /* ... and decoded with an erasure in its place: P's data frame
+             * alone wrong (and the descrambler's memory of it, 23 bits) */
+            for (n = 0; n < N; n++) {
+                if (n == P) v92_dec_erase(&d);
+                else v92_dec_put(&d, ys[n], NULL);
+            }
+            if (!hard) v92_dec_flush(&d);
+            CHECK_EQ_I(g_nrx, 30 * 300);
+            CHECK_EQ_I(d.frames, 300);
+            err_frame = count_diff(30 * (P / 12), 30 * (P / 12 + 1) + 23);
+            err_rest = count_diff(0, 30 * (P / 12)) + count_diff(30 * (P / 12 + 1) + 23, 30 * 300);
+            CHECK(err_frame <= 30 + 23);
+            CHECK_EQ_I(err_rest, 0);
+            /* without it, every later frame decoded out of step */
+            g_seed = 2000u + (uint32_t)tr; g_ntx = g_nrx = 0;
+            CHECK_EQ_I(v92_enc_init(&e, &m, NULL, get_rand, NULL), 0);
+            CHECK_EQ_I(v92_dec_init(&d, &m, put_bit, NULL), 0);
+            if (hard) v92_dec_set_hard(&d, 1);
+            for (n = 0; n < N; n++) {
+                int32_t u = v92_enc_symbol(&e, NULL) + (n & 1 ? 7 : -7);
+                if (n != P) v92_dec_put(&d, u, NULL);
+            }
+            if (!hard) v92_dec_flush(&d);
+            CHECK(count_diff(30 * (P / 12 + 1) + 23, g_nrx < 30 * 300 ? g_nrx : 30 * 300) > 1000);
+            if (tr == 0) printf("  slip: trellis %d %s: the erased frame %d bits wrong, the rest %d\n",
+                                16 << tr, hard ? "hard" : "soft", err_frame, err_rest);
+        }
+}
+
 static void test_init(void)
 {
     v92_map_t m;
@@ -311,6 +377,7 @@ int main(void)
     test_clean();
     test_single_error();
     test_quality();
+    test_slip();
     test_init();
     T_REPORT("test_dec");
 }

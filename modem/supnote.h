@@ -84,6 +84,8 @@ enum {
     SUPR_VFC_LOST,          /* the far carrier gone 1 s in data mode: the call ends (give up) */
     /* (0.9.0, #68) the V.34 upstream's slip watch (v34up.h v34slip_*), V.90's answerer, when it runs */
     SUPR_V90D_SLIP,         /* a sample dropped or repeated: a receiver a sample away took the place (repair) */
+    /* (0.9.0, #68) the PCM upstream's slip watch (v92_p34d.h v92slip_t), V.92's answerer, when it runs */
+    SUPR_V92D_SLIP,         /* a sample dropped or repeated: the decoder moved back in step (repair) */
     SUPR_COUNT
 };
 

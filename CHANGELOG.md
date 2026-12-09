@@ -419,6 +419,40 @@ report nothing changes, sample for sample.
   is the answering engine's and does not move (106568 on x86-64, 106256
   on armv5 and armv7).
 
+### Added, answering: V.92's PCM upstream slip watch (#68)
+
+`V90M_OPT_UP_SLIP_REPAIR` (V.90's, below) now covers the answering V.92
+modem's PCM upstream as well, in data mode. A sample dropped or repeated
+put every later symbol in the next or the last data frame interval: the
+trellis and the moduli decoded out of step, every frame wrong, until the
+watches dropped the rate (`v92_frames`), renegotiated at the slips that
+followed, or fell back to the V.34 upstream. With it, a rise in the
+decoder's error over a window of 256 symbols, or a frame it flags bad,
+starts a test: the last 192 symbols fitted to the code numbered as they
+were and a symbol either way (`v92_dec_fit`, new); one that fits with
+under 7/8 of both others' error is the slip's, repaired in place (an
+erasure in the dropped sample's place, `v92_dec_erase`, new; a repeated
+one left out). Each is a decision record `v92d_slip`
+(`V90M_RULE_V92D_SLIP`, appended; `V90M_ACT_REPAIR`, cause `rx_frames`).
+Its 24 bytes share the engine's sequence scratch: `v90m_mem_size` does
+not move. Data mode only: a slip in B1u still fails it. docs/api.md,
+"The slip watch"; docs/limits.md.
+
+- Bearer A/B (`tools/ab-run.sh -m V.92`, all 14 profiles, 10 seeds,
+  main at 39efcb2 with `-o 512` against `build/bearer-trial -o 768`): 30
+  to 50 of 140 pass, none the other way (McNemar p = 1.9e-6). Per mille
+  right: `drift+60` 884 to 981 (upstream 41333 instead of 4800),
+  `drift-60` 762 to 989, `drift-100` 553 to 873, `drift+20` 743 to 834
+  (both still lost to a retrain from the downstream), `late` better on
+  three seeds. The other nine profiles the same, trial for trial; no
+  trial with fewer bits right.
+- Off, nothing changes (the replay proof against main; every golden
+  output but test_sup_shadow's, test_v90_upslip's and test_dec's, and the
+  new test's). ARMv5 cost off: v92a 0.74 % less (the Viterbi step's
+  branch metrics moved into a function of their own; the cause of the
+  saving not looked into), the others within 0.001 %. New test:
+  test/api/test_v92_upslip.c.
+
 ### Added, answering: V.90's upstream slip watch (#68)
 
 `V90M_OPT_UP_SLIP_REPAIR` (new, 0x0100 in `v90m_cfg.options`; off by
@@ -434,8 +468,8 @@ quarter of the receiver's and under the limit takes its place on the same
 symbol, the decoder never out of step. Each is a decision record
 `v90d_slip` (`V90M_RULE_V90D_SLIP`, appended; `V90M_ACT_REPAIR`, cause
 `rx_frames`). Its storage is the answering engine's union:
-`v90m_mem_size` does not move. Not V.92's PCM upstream (no slip watch
-yet), nor V.34. docs/api.md, "The slip watch"; docs/limits.md.
+`v90m_mem_size` does not move. Not V.34; V.92's PCM upstream: above.
+docs/api.md, "The slip watch"; docs/limits.md.
 
 - Bearer A/B (`tools/ab-run.sh -m V.90`, all 14 profiles, 10 seeds,
   origin/main 830f791 with `-o 512` against `build/bearer-trial -o 768`):

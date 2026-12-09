@@ -19,9 +19,8 @@
  *   - clean, loss and ht802v2-wrap: on, no repair at all and the same bits
  *     as off (the watch reads no slip where there is none);
  *   - V.34 over drift+60: the option changes nothing;
- *   - V.92 over drift+60, whose start-up here falls back to V.90 (the
- *     option there V.90's alike): the upstream's slips repaired, no more
- *     retrains and no fewer bits right than off.
+ *   - V.92 over drift+60: its PCM upstream holds (test_v92_upslip), no
+ *     V.90 repair and no more retrains or fewer bits right than off.
  * Printed per case: per mille delivered right, bits checked and wrong,
  * renegotiations, retrains, and each end's upstream slip repairs. Linked
  * with the development archive alone (sim/impair, sim/bert). */
@@ -165,7 +164,7 @@ int main(void)
     run("V.92", "drift+60", 0, WITH, &on);
     show("V.92", "drift+60", "both", "off", &off); show("V.92", "drift+60", "both", "on", &on);
     CHECK_EQ_I(off.slips[0] + off.slips[1], 0);
-    CHECK(on.slips[0] > 0); CHECK_EQ_I(on.slips[1], 0); CHECK_EQ_I(on.bad_rec, 0);
+    CHECK_EQ_I(on.slips[0] + on.slips[1], 0);
     CHECK(on.r.data); CHECK(on.r.retrains <= off.r.retrains);
     CHECK(on.r.bits - on.r.errs >= off.r.bits - off.r.errs);
     T_REPORT("v90_upslip");

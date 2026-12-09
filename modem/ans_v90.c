@@ -124,7 +124,8 @@ static void start_v92(answer_t *a)
     c.down_rms = down_rms(a);
     c.dsn_pace = V92_DESIGN_PACE;
     c.rx_linear = a->cfg.rx_linear;
-    c.rate_up = (int16_t)((a->cfg.v8_opts & ANS_V8_OPT_V92_RATE_UP) != 0);     /* (0.9.0, #31) */
+    c.rate_up = (uint8_t)((a->cfg.v8_opts & ANS_V8_OPT_V92_RATE_UP) != 0);     /* (0.9.0, #31) */
+    c.up_slip = (uint8_t)((a->cfg.v8_opts & ANS_V8_OPT_UP_SLIP) != 0);        /* (0.9.0, #68) */
     c.getbit = a->cfg.getbit; c.putbit = a->cfg.putbit; c.user = a->cfg.user;
     a->v92_data = 0;
     if (v92d_init(&a->u.v92, &c) != 0) { ans_fail(a, ans_retrain_or(a, ANS_END_FAILED)); return; }

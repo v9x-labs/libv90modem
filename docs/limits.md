@@ -570,8 +570,16 @@ each way with no error, no lock lost, no retrain.
   of data at 987 to 997 per mille with no renegotiation or retrain.
   `drift+100` both ways reaches data mode and is then lost (83.9 %): the
   downstream's watch loses its step once at 54666 bit/s, and the
-  retrain's DIL finds no downstream rate. V.92's PCM upstream has no
-  slip watch yet.
+  retrain's DIL finds no downstream rate. V.92's PCM upstream (#68, the
+  same option): its decoder moves back in step at each slip of data
+  mode, and both ways `drift+60` and `drift-60` hold 60 s at 981 and 989
+  per mille with no renegotiation or retrain, the upstream alone every
+  drift but +100 ppm at 989 to 997. Still lost: `drift+20` and `drift-100`
+  both ways go on at 834 and 873 per mille after a retrain the downstream
+  brings (its watch at the V.92 caller loses its step), and `drift+100`
+  reaches no data mode, with the downstream alone slipping as well as
+  with the upstream alone (where we traced it, a slip fell inside B1u,
+  which fails: the watch is data mode's).
 - **An AudioCodes-style gateway** (lateness spikes re-timed over 35 ms, the
   echo moving with them): V.32bis and V.22bis hold (V.22bis retrains); V.34
   58.7 % right over 900 s; V.90 lost after 208 s.

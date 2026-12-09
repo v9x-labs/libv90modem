@@ -65,4 +65,4 @@ through the API: a V.92 call, the noise raised 20 dB
   record 1: v92_off, rate_down, rx 38666 -> 34600, margin -8.4 dB
   0 shadow records, 1 of the modem's, 1 events
 rule names through the API
-sup_shadow: 169 checks, 0 failures
+sup_shadow: 170 checks, 0 failures

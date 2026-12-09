@@ -125,6 +125,22 @@ void v92_dec_flush_before(v92_dec_t *d, unsigned n, const int32_t *y);
  * alignment is lost. Not maintained in hard mode. */
 uint32_t v92_dec_quality(const v92_dec_t *d);
 
+/* (0.9.0, #68) An erasure: the next symbol, of interval i_in, put in with
+ * nothing known of it (every residue class with a point equally likely),
+ * the decoder's count of symbols and intervals moved on by one: the place
+ * of a sample the line dropped. */
+void v92_dec_erase(v92_dec_t *d);
+
+/* (0.9.0, #68) How well n received values y[0..n-1] fit the code with y[0]
+ * in data frame interval i0 (as v92_dec_put would take them, i0 its
+ * i_in): a Viterbi over the whole trellis frames among them from any state,
+ * the best path's metric gained per trellis frame (linear units squared)
+ * after the first V92_FIT_SETTLE frames; 0xFFFFFFFF if no frame is left.
+ * Reads d's code and map only. The upstream slip watch's test of a
+ * numbering against another (v92_p34d.c). */
+#define V92_FIT_SETTLE 2
+uint32_t v92_dec_fit(const v92_dec_t *d, const int32_t *y, int n, int i0);
+
 /* The slicer on its own: index of the constellation point of data frame
  * interval i nearest to r (a tie goes to the lower index). */
 int v92_slice(const v92_map_t *m, int i, int32_t r);

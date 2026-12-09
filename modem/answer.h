@@ -244,7 +244,8 @@ typedef enum {
 #define ANS_OPT_HST_ADAPT 0x200u
 /* ... and (0.9.0, #68) the V.90 digital modem's upstream slip watch
  * (V90M_OPT_UP_SLIP_REPAIR; u.slip, modem/v34up.h v34slip_*): data mode and
- * Phases 3 and 4 */
+ * Phases 3 and 4; V.92's PCM upstream, data mode (v92d_cfg.up_slip,
+ * v92_p34d.h v92slip_t) */
 #define ANS_V8_OPT_UP_SLIP 0x400u
 /* with ANS_MODE_HST and ANS_MODE_HST_LINKED: HST started through the V.42
  * XID on a V.22bis call (V90M_OPT_HST_XID; ans_hst.c ans_start_hst_xid) */

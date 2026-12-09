@@ -224,19 +224,21 @@ static unsigned best_state(const v92_dec_t *d)
 
 /* ---- one trellis frame ---------------------------------------------------- */
 
-static void viterbi_step(v92_dec_t *d)
+/* a trellis frame's branch labels: the metric of each (lm) from the
+ * class metrics of its four symbols (m), and the residue classes it takes
+ * (lr) */
+static void label_metrics(const v92_dec_t *d, const uint32_t m[V92_TFRAME][4], uint32_t lm[32], uint8_t lr[32])
 {
-    v92_vstep_t *h;
-    uint32_t m2[2][8], lm[32], npm[V92_MAX_STATES], minpm;
-    uint8_t r2[2][8], lr[32];
-    unsigned hf, s, s1, s2, l, j;
+    uint32_t m2[2][8];
+    uint8_t r2[2][8];
+    unsigned hf, s, s1, s2, l;
 
     /* 2D subsets of the two halves: the better of the two residue pairs */
     for (hf = 0; hf < 2; hf++)
         for (s = 0; s < 8; s++) {
             unsigned ra = d->subres[s][0], rb = d->subres[s][1];
-            uint32_t va = d->m[2 * hf][ra & 3] + d->m[2 * hf + 1][ra >> 2];
-            uint32_t vb = d->m[2 * hf][rb & 3] + d->m[2 * hf + 1][rb >> 2];
+            uint32_t va = m[2 * hf][ra & 3] + m[2 * hf + 1][ra >> 2];
+            uint32_t vb = m[2 * hf][rb & 3] + m[2 * hf + 1][rb >> 2];
             if (vb < va) { va = vb; ra = rb; }
             m2[hf][s] = va;
             r2[hf][s] = (uint8_t)ra;
@@ -249,6 +251,16 @@ static void viterbi_step(v92_dec_t *d)
             l = d->pairlab[s1 << 3 | s2];
             if (v < lm[l]) { lm[l] = v; lr[l] = (uint8_t)(r2[0][s1] | r2[1][s2] << 4); }
         }
+}
+
+static void viterbi_step(v92_dec_t *d)
+{
+    v92_vstep_t *h;
+    uint32_t lm[32], npm[V92_MAX_STATES], minpm;
+    uint8_t lr[32];
+    unsigned s, j;
+
+    label_metrics(d, (const uint32_t (*)[4])d->m, lm, lr);
 
     /* add, compare, select */
     h = &d->hist[d->head];
@@ -298,6 +310,60 @@ void v92_dec_put(v92_dec_t *d, int32_t r, int32_t *tent)
     }
     if (tent) *tent = v92_point(d->map, i, near);
     d->i_in = (uint8_t)(i + 1 == V92_DFRAME ? 0 : i + 1);
+}
+
+void v92_dec_erase(v92_dec_t *d)
+{
+    int i = d->i_in, k = i % V92_TFRAME, c;
+    if (d->hard) decided(d, v92_slice(d->map, i, 0));
+    else {
+        /* every class with a point as likely as any other (the point each
+         * stands for: its nearest to zero) */
+        (void)slice_classes(d->map, i, 0, d->m[k], d->ix[k]);
+        for (c = 0; c < 4; c++) if (d->m[k][c] != M_NONE) d->m[k][c] = 0;
+        if (k == V92_TFRAME - 1) viterbi_step(d);
+    }
+    d->i_in = (uint8_t)(i + 1 == V92_DFRAME ? 0 : i + 1);
+}
+
+uint32_t v92_dec_fit(const v92_dec_t *d, const int32_t *y, int n, int i0)
+{
+    uint32_t m[V92_TFRAME][4], lm[32], pm[V92_MAX_STATES], npm[V92_MAX_STATES];
+    uint64_t sum = 0;
+    uint8_t lr[32];
+    int16_t ix[4];
+    unsigned s, j, frames = 0;
+    int t = 0, k;
+    /* from the first symbol that begins a trellis frame, from any state */
+    while (t < n && (i0 + t) % V92_TFRAME) t++;
+    for (s = 0; s < d->nstates; s++) pm[s] = 0;
+    for (; t + V92_TFRAME <= n; t += V92_TFRAME) {
+        uint32_t minpm = 0xFFFFFFFFu;
+        for (k = 0; k < V92_TFRAME; k++) {
+            int32_t r = y[t + k];
+            if (r > 0x100000) r = 0x100000;
+            if (r < -0x100000) r = -0x100000;
+            (void)slice_classes(d->map, (i0 + t + k) % V92_DFRAME, r, m[k], ix);
+        }
+        label_metrics(d, (const uint32_t (*)[4])m, lm, lr);
+        for (s = 0; s < d->nstates; s++) {
+            uint32_t bv = 0xFFFFFFFFu;
+            for (j = 0; j < d->nin; j++) {
+                uint32_t v = pm[d->pred[s][j][0]] + lm[d->pred[s][j][1]];
+                if (v < bv) bv = v;
+            }
+            npm[s] = bv;
+            if (bv < minpm) minpm = bv;
+        }
+        for (s = 0; s < d->nstates; s++) {
+            uint32_t v = npm[s] - minpm;
+            pm[s] = v > PM_MAX ? PM_MAX : v;
+        }
+        if (++frames > V92_FIT_SETTLE) sum += minpm;
+    }
+    if (frames <= V92_FIT_SETTLE) return 0xFFFFFFFFu;
+    sum /= frames - V92_FIT_SETTLE;
+    return sum > 0xFFFFFFFEu ? 0xFFFFFFFEu : (uint32_t)sum;
 }
 
 void v92_dec_flush(v92_dec_t *d)
