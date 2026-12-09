@@ -24,7 +24,8 @@
 static int get_one(void *u) { (void)u; return 1; }
 static void put_none(void *u, int b) { (void)u; (void)b; }
 
-typedef struct { int amp, plain; double foff; int delay, rev3, id; uint32_t ph; } id_case;
+typedef struct { int amp, plain; double foff; int delay, rev3, id; uint32_t ph; int v8; } id_case;
+static int am_told;                 /* the last watch's tone: ANSam (vfc_call ansam) */
 
 /* one watch: the tone from ONSET, the ID from delay samples into it; the
  * caller's state at the end (VFCC_800 once the ID is heard) */
@@ -35,6 +36,7 @@ static int run(const id_case *k, int *rev_n)
     ansam_t s;
     int n;
     vfc_call_init(&c, 4096, get_one, put_none, NULL);
+    c.v8_too = (uint8_t)k->v8;
     vfc_ans_init(&a, 4096, get_one, put_none, NULL);
     ansam_init(&s, 8000, (int16_t)k->amp, 0);
     if (k->plain) ansam_plain(&s);
@@ -49,6 +51,7 @@ static int run(const id_case *k, int *rev_n)
         (void)vfc_call_tick(&c, (int16_t)(tone + id));
     }
     *rev_n = c.rev_n;
+    am_told = c.ansam;
     CHECK(c.onset >= ONSET - 1 && c.onset <= ONSET + 1);
     return c.state;
 }
@@ -57,10 +60,10 @@ static int run(const id_case *k, int *rev_n)
  * the ID alignments given; the misses counted */
 static void sweep(const char *name, int amp, int plain, double foff, const int *delays, int nd, int step)
 {
-    int i, r3, runs = 0, missed = 0, miscount = 0;
+    int i, r3, runs = 0, missed = 0, miscount = 0, amiss = 0;
     for (i = 0; i < nd; i++)
         for (r3 = 9800; r3 <= 11600; r3 += step) {
-            id_case k = { amp, plain, foff, delays[i], r3, 1, 0 };
+            id_case k = { amp, plain, foff, delays[i], r3, 1, 0, 0 };
             int rev_n, st = run(&k, &rev_n);
             /* the third is caught before our 800 Hz when it comes 9 samples
              * (the receiver's lag) or more before */
@@ -68,11 +71,13 @@ static void sweep(const char *name, int amp, int plain, double foff, const int *
             runs++;
             if (st != VFCC_800) { missed++; if (missed <= 5) printf("  missed: delay %d, third reversal at %d\n", delays[i], r3); }
             if (rev_n != want && !(want == 2 && rev_n == 3)) miscount++;
+            amiss += am_told != !plain;
         }
-    printf("%s: %s, tone at %d, %+.1f Hz: %d runs, the ID missed %d, reversals miscounted %d\n",
-           name, plain ? "ANS" : "ANSam", amp, foff, runs, missed, miscount);
+    printf("%s: %s, tone at %d, %+.1f Hz: %d runs, the ID missed %d, reversals miscounted %d, the tone told wrong %d\n",
+           name, plain ? "ANS" : "ANSam", amp, foff, runs, missed, miscount, amiss);
     CHECK_EQ_I(missed, 0);
     CHECK_EQ_I(miscount, 0);
+    CHECK_EQ_I(amiss, 0);
 }
 
 int main(void)
@@ -94,7 +99,7 @@ int main(void)
     /* the third reversal past the watch: the ID from any tone phase, no
      * reversal caught but the two */
     for (i = 0; i < 64; i++) {
-        id_case k = { i & 1 ? 4000 : 6891, i & 2, 0.0, i % 10, -1, 1, (uint32_t)i * 67108864u };
+        id_case k = { i & 1 ? 4000 : 6891, i & 2, 0.0, i % 10, -1, 1, (uint32_t)i * 67108864u, 0 };
         int st;
         st = run(&k, &rev_n);
         heard += st == VFCC_800;
@@ -105,10 +110,31 @@ int main(void)
     CHECK_EQ_I(flips, 0);
     /* no ID: not V.FC's */
     for (i = 0, heard = 0; i < 8; i++) {
-        id_case k = { 6891, i & 1, 0.0, 0, 9800 + 250 * i, 0, 0 };
+        id_case k = { 6891, i & 1, 0.0, 0, 9800 + 250 * i, 0, 0, 0 };
         heard += run(&k, &rev_n) == VFCC_800;
     }
     printf("the tone without the ID: heard %d of 8\n", heard);
     CHECK_EQ_I(heard, 0);
+    /* the host with V.8 to offer (v8_too): the ID under ANSam (an answerer
+     * offering V.8 too, the Courier at its defaults) left to V.8, under
+     * the plain tone (a V.FC-only answerer) still V.FC's */
+    {
+        int ansam_vfc = 0, plain_vfc = 0, k8;
+        for (i = 0; i < 16; i++) {
+            id_case k = { i & 1 ? 4000 : 6891, 0, 0.0, i % 10, 9800 + 113 * i, 1, (uint32_t)i * 268435456u, 1 };
+            ansam_vfc += run(&k, &rev_n) == VFCC_800;
+            k.plain = 1;
+            plain_vfc += run(&k, &rev_n) == VFCC_800;
+        }
+        printf("with V.8 to offer: the ID under ANSam V.FC's %d of 16, under the plain tone %d of 16\n", ansam_vfc, plain_vfc);
+        CHECK_EQ_I(ansam_vfc, 0);
+        CHECK_EQ_I(plain_vfc, 16);
+        for (k8 = 0; k8 < 2; k8++) {
+            id_case k = { 6891, 0, 0.0, 0, 10400, 1, 0, k8 };
+            int st = run(&k, &rev_n);
+            CHECK_EQ_I(st, k8 ? VFCC_NONE : VFCC_800);
+            CHECK_EQ_I(am_told, 1);
+        }
+    }
     T_REPORT("vfc test_id");
 }

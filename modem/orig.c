@@ -394,6 +394,10 @@ void orig_init(orig_t *o, const orig_cfg *cfg)
         /* the levels under the configured one as the answerer's (vfc/vfc.h
          * VFC_ANS_RMS): the 800 Hz 1 dB, the data 7.1 dB */
         vfc_call_init(&o->vfc, vfc_gain_of_level(cfg->level), cfg->getbit, cfg->putbit, cfg->user);
+        /* V.FC only for an answerer that offers nothing else: its ID under
+         * ANSam (V.8 offered too, a Courier at its defaults) goes to V.8
+         * when we have V.8 to offer (#70) */
+        o->vfc.v8_too = (uint8_t)(v8_offer(o) != 0);
         o->vfc_under = ORIG_V8;
         o->phase = ORIG_VFC_WATCH;
     }

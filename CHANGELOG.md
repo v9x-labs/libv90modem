@@ -94,6 +94,20 @@ yet tried live against a real V.FC modem in either role. From our own spec of th
   `v90m_mem_size()` does not change.
 - The ID's receiver in the caller follows V.8's ANSam (its AM and
   reversals): our own answerer sends the ID under ANSam when V.8 is on.
+- (#70) Calling with `V90M_MOD_VFC` and anything V.8 can offer: V.FC's ID
+  under ANSam (an answerer offering V.8 too: a Courier at its defaults,
+  our own answerer with V.8 on) now goes to V.8, 1.44 s after the tone's
+  onset; V.FC only when the ID comes under the plain tone (a Courier
+  forced to V.FC, `S54=128 S56=64`; our answerer with `V90M_OPT_NO_V8`),
+  or when V.FC is all we offer. On the bench a Courier at its defaults
+  took our caller to V.FC at 14400 where V.8 gave V.34 at 33600.
+- (#70) The caller's ID receiver no longer loses the ID to a late third
+  reversal of the answer tone (after about 1.36 s) or to the ID's
+  alignment against the tone (`vfc/test/test_id`: main lost it in 303 of
+  475 ANSam watches); a reversal in the tone's last 10 ms no longer costs
+  the 800-baud part. Our ones before 01010101 are timed 2 samples later:
+  410, as v90d sent, where we sent 408 in four of five bench calls.
+  `orig_t` grows by 1480 octets (x86-64), still under `answer_t`.
 
 HST transmits 6 dB under the configured level by default (half its RMS):
 both channels, every HST signal; not the V.22bis start-up of the XID path

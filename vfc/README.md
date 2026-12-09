@@ -98,9 +98,9 @@ and `test/api/test_vfc_api.c`.
 | the same against what the bench sent live in vfc_p10 (CONNECT 14400/VFC) | test_replay: the capture's sent mu-law, sample by sample; the ID with the 2100 Hz tone fitted out of both in 10 ms blocks; the start-up placed by its marker, n_idle searched (242) | ID 26.2 dB at gain 1.001 from the tone's first sample; start-up 37.8 dB at gain 0.999: the mu-law limit |
 | the caller's frames C0-C4 | test_s800: a 1025 Hz channel from the spec's rules, clean, with our own echo at its level plus noise, and with the 3429-off frames; test_replay: p8, p9, p10 | every frame, every copy |
 | the answerer on real Courier calls | test_replay: vfc-p8-call1, vfc-p9-call1 and vfc-p10-call1 (bench captures, 2026-12-08), the 800 Hz found, its C frames decoded, training, sequence 2, the Courier's R FFC5 and E 004A, then its data | C0-C4 x7, x4, x4, x4, x10 each; 576, 575 and 578 ODP characters (the Courier's PPP); a second before each call's end 18868, 12357 and 12410 frames, 0 shell errors, 0 trellis violations, 21.8, 23.0 and 21.9 dB |
-| the caller, whole calls | test_call: vfc_call against vfc_ans over sim/v32line, the same three lines (our hybrid 12 dB down), and the ID under V.8's ANSam; ANSam and the plain tone reversing every 475 ms (the third at 1.425 s); an answer tone without the ID; api test_vfc_api: our caller and our answerer through the API, and our caller against an answerer without V.FC | the 800 Hz 11,540 samples after the onset found (within a sample of the tone's first heard); records zero; 60000 bits each way, 0 wrong; no ID: VFCC_NONE, nothing sent |
-| the caller on real calls | test_replay: vfc-c12-1..5 (v90d calling the Courier, 5 of 5 CONNECT 14400/VFC): the heard side through vfc_call, what it sends against what v90d sent | onset at the bench's sample, 800 Hz +11540; A0-A6 x4 (A6 x1), the Courier's six records zero, R FFC5, E 004A, data reached; 800 Hz, marker, probe, channel, training 1, sequence 2 to its 01010101: 36.2-39.6 dB each |
-| the ID under the tone | test_id: vfc_ans's ID under ANSam and the plain tone into vfc_call, the third reversal swept from 1.225 s to 1.45 s at several ID alignments; the tone 6, 11 and 16 dB over the ID, 2 and 4.5 Hz off; any tone phase; no ID | the ID heard every time, each reversal caught once, none without; no ID: not heard |
+| the caller, whole calls | test_call: vfc_call against vfc_ans over sim/v32line, the same three lines (our hybrid 12 dB down), and the ID under V.8's ANSam; ANSam and the plain tone reversing every 475 ms (the third at 1.425 s); an answer tone without the ID; api test_vfc_api: our caller and our answerer through the API (the answerer forced to V.FC: V.21 and V.FC with `V90M_OPT_NO_V8`, the plain tone), our caller against an answerer with V.8 and V.FC (ANSam with the ID), and against one without V.FC | the 800 Hz 11,540 samples after the onset found (within a sample of the tone's first heard); records zero; 60000 bits each way, 0 wrong; no ID: VFCC_NONE, nothing sent; ANSam with the ID: V.8, V.34 31200, and V.FC 14400 with V.FC alone offered |
+| the caller on real calls | test_replay: vfc-c12-1..5 (v90d calling the Courier, 5 of 5 CONNECT 14400/VFC): the heard side through vfc_call, sending v90d's data as our answerer reads it off what v90d sent, against what v90d sent; our own calls vfc3-we-call-1, vfc75-we-call-1,2 and vfcbye-we-call-1,2 (2026-12-09); es69-we-call-best and es69-we-call-v34 (the Courier at its defaults: ANSam with the ID) | onset at the bench's sample, 800 Hz +11540; A0-A6 x4 (A6 x1), the Courier's six records zero, R FFC5, E 004A, data reached; 800 Hz, marker, probe, channel, training 1, sequence 2 to its 01010101: 36.2-39.6 dB each; our 01010101 within a symbol of v90d's (-2.0 to +0.33 samples); c12-2 and c12-5, our ones v90d's 410: 01010101, R, E and 16 s of data at 35.8 dB; our calls: its 01010101 4413-4414 samples after our sequence 2's S, our ones 410; all these plain ANS; es69: ANSam, the ID heard, V.FC with nothing else to offer and not V.FC with V.8 to offer |
+| the ID under the tone | test_id: vfc_ans's ID under ANSam and the plain tone into vfc_call, the third reversal swept from 1.225 s to 1.45 s at several ID alignments; the tone 6, 11 and 16 dB over the ID, 2 and 4.5 Hz off; any tone phase; no ID; with V.8 to offer, the ID under ANSam and under the plain tone | the ID heard every time, each reversal caught once, none without; the tone told ANSam or plain every time; no ID: not heard; with V.8 to offer, ANSam: VFCC_NONE (16 of 16), plain: VFCC_800 (16 of 16) |
 | through answer.c and the API | test_answer_vfc, api test_vfc_api: 800 Hz under ANSam (and plain ANS), data both ways, the caller gone (`ANS_END_LOST` after 1.04 s); other callers with the option on | 0 bits wrong; V.8 + V.32bis, AA + V.32bis, V.22bis unchanged |
 
 ## The caller (vfc_call)
@@ -111,7 +111,14 @@ eighth of its peak after 8 quiet ones; the ring replayed into the ID
 receiver, 2000 Hz GPA under the tone after the tone is cancelled; "ROCK"
 after 32 ones is the ID; see "The ID under the tone"), then 11,540 samples after the onset, to the
 sample (spec 10 row 2): `VFCC_800` with the ID, `VFCC_NONE` without (we
-send nothing). `VFCC_S800`: our 800 Hz, 16 ms silence, marker, probe, then
+send nothing). `VFCC_NONE` too when the ID comes under ANSam and the host
+has V.8 to offer (`v8_too`, set by modem/orig.c): an answerer that offers
+V.8 as well (the Courier at its defaults) is left to V.8, and V.FC is
+taken only from one that offers nothing else, whose tone is plain (the
+Courier forced to V.FC, `S54=128 S56=64`; issue #70). ANSam is told from
+the canceller's weights: the 15 Hz side tones' power over 1/200 of the
+tone's (V.8's AM gives 1/50; the Courier's: 1/49 at its defaults, 1/770 to
+1/830 forced, in all 23 bench calls). `VFCC_S800`: our 800 Hz, 16 ms silence, marker, probe, then
 the 1025 Hz channel (pulse 800c, GPC, register 0x555555): 85 alternation
 symbols, the 203-bit message, C0 until A0 is heard plus 290 samples, C1-C3
 x4, C4 x10 and a header and 6 bits, as v90d sent in c12 (the spec's "until
@@ -128,9 +135,26 @@ own) and `VFCC_DATA`.
 over 420, so spec 10 row 6's "S heard + 2.5414 s" lands at its switch + 12
 ms, where c12 sent it; our training 1 does that. Our A frames are logged:
 the Courier's A2 differed in each c12 call (none spec 4.2's), the rest were
-4.2's. Before our 01010101 c12 sent 404-410 ones; ours match c12-1 and
-c12-2 sample for sample there; in c12-3..5 ours and v90d's part within a
-few symbols of the 01010101, whatever our count (not yet explained).
+4.2's.
+
+**Our ones before 01010101** (issue #70). v90d's sent side, decoded bit
+by bit, is the same in all five c12 calls: 34 ones, the message, 410
+ones, 01010101, R 88C5 x8, E 004A x4, then its data (its text,
+start-stop framed). The Courier times its 01010101 from the caller's
+signal: 4412-4414 samples after the caller's sequence 2's S in c12 and
+4413-4414 in our five calls of 2026-12-09, where from its own switch it
+spread over 10 samples in c12 (v90d sent on a 10 ms grid: its training 1
+began 74-81 samples after that switch, ours about 80). Our 01010101 goes
+7 samples after its first 0 is out of our receiver; that gives 410 for
+4412-4414, as v90d sent. It was 5 samples, which gave 408 in four of our
+five calls (and 402 against our own answerer, 404 now: the Courier
+calling v90d's answerer sent 404). A replay is open-loop: our training 1
+starts where the switch puts it, not where v90d's did, so the Courier's
+01010101 comes 0-5 samples off, and our ones are 412 410 404 406 410;
+each 01010101 within a symbol of v90d's. Where the count is v90d's
+(c12-2, c12-5) the rest follows sample for sample, its data included;
+the replays used to send ones for data, which is what parted from v90d's
+after its 01010101 in all five.
 
 **The ID under the tone** (issue #70). The tone is cancelled against
 three references, 2100 Hz and the 2085 and 2115 Hz side tones of ANSam's
@@ -162,8 +186,9 @@ alternation detector's reference over the marker; the reference now waits
 40 ms after the tone, not 30 (test_call's "ANSam late", reversals every
 475 ms, failed there before).
 
-**Limits.** As the answerer's. The caller has no bench call yet: replayed
-c12 only.
+**Limits.** As the answerer's. The caller's bench calls are the five of
+2026-12-09 (data mode, then the Courier's cleardown); the rest is c12
+replayed.
 
 ## Level
 

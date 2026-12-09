@@ -4,7 +4,10 @@
  * one sample each way): V90M_CONN_VFC at 14400 both ways, a line of text
  * each way read back whole, the phase names on the way, and the caller's
  * loss (VFCA_ERR_LOST). Then our caller against our answerer, both
- * through the API: V.FC both ways with the frames each logs; our caller
+ * through the API: V.FC both ways with the frames each logs, the answerer
+ * as the Courier forced to V.FC (V.FC and V.21 without V.8: the plain
+ * tone); against an answerer with V.8 and V.FC (ANSam with the ID), V.8
+ * and V.34, or V.FC with V.FC alone on offer (#70); our caller
  * with V.FC against an answerer without it (the same modulation as
  * without V.FC, CM 1.44 s later), and with V.FC alone (V90M_END_NO_COMMON).
  * Then the levels: the ID under our answer tone, each end's data under
@@ -191,6 +194,10 @@ static void e_event(void *u, v90m_event ev) { if (ev == V90M_EV_CONNECTED) ((end
 static end_t ec, ea;
 static int16_t ec_rx, ea_rx;
 static int end_level;   /* v90m_cfg.tx_level of the ends opened, 0: the default */
+/* an answerer as the Courier forced to V.FC (S54=128 S56=64): V.FC and
+ * nothing V.8 can offer, its tone plain ANS (no V.8) with the ID; our caller,
+ * with V.8 to offer, takes V.FC only from such an answerer (#70) */
+#define FORCED_VFC (V90M_MOD_V21 | V90M_MOD_VFC)
 
 static void open_end(end_t *e, v90m_role role, unsigned mods)
 {
@@ -200,6 +207,7 @@ static void open_end(end_t *e, v90m_role role, unsigned mods)
     e->a = v90m_async_create(&err);
     v90m_cfg_default(&c);
     c.role = role; c.modulations = mods;
+    if (role == V90M_ROLE_ANSWER && mods == FORCED_VFC) c.options |= V90M_OPT_NO_V8;
     if (end_level) c.tx_level = end_level;
     c.getbit = e_get; c.putbit = e_put; c.on_event = e_event; c.user = e;
     e->m = v90m_create(&c, &err);
@@ -250,10 +258,10 @@ static void both_vfc(void)
     v90m_vfc fc, fa;
     long k;
     int i;
-    printf("our caller and our answerer, both with V.FC\n");
+    printf("our caller and our answerer, both with V.FC, the answerer forced to it\n");
     ec_rx = ea_rx = 0;
     open_end(&ec, V90M_ROLE_ORIGINATE, V90M_MOD_V34 | V90M_MOD_V32BIS | V90M_MOD_V22 | V90M_MOD_V21 | V90M_MOD_VFC);
-    open_end(&ea, V90M_ROLE_ANSWER, V90M_MOD_V34 | V90M_MOD_V32BIS | V90M_MOD_V22 | V90M_MOD_V21 | V90M_MOD_VFC);
+    open_end(&ea, V90M_ROLE_ANSWER, FORCED_VFC);
     if (!ec.m || !ea.m) return;
     k = to_data();
     v90m_get_state(ec.m, &sc); v90m_get_state(ea.m, &sa);
@@ -303,6 +311,43 @@ static void both_vfc(void)
         CHECK_EQ_I(v90m_get_vfc(ec.m, &fc, sizeof fc), (int)sizeof fc);
         CHECK_EQ_I(fc.valid, 1); CHECK_EQ_I(fc.a[6], fixed_a[6]);   /* kept after the end */
     }
+    close_ends();
+}
+
+/* our caller against an answerer that offers V.8 as well as V.FC (ANSam
+ * with the ID, as the Courier at its defaults: es69-we-call-best went V.FC
+ * at 14400 where V.8 gave V.34): V.8, 1.44 s later; our caller with V.FC
+ * alone (nothing V.8 can offer) still takes V.FC from it (#70) */
+static void ansam_answerer(void)
+{
+    static const unsigned mods = V90M_MOD_V34 | V90M_MOD_V32BIS | V90M_MOD_V22 | V90M_MOD_V21;
+    v90m_state sc, sa;
+    v90m_diag d;
+    long k;
+    printf("an answerer with V.8 and V.FC (ANSam and the ID)\n");
+    ec_rx = ea_rx = 0;
+    open_end(&ec, V90M_ROLE_ORIGINATE, mods | V90M_MOD_VFC); open_end(&ea, V90M_ROLE_ANSWER, mods | V90M_MOD_VFC);
+    if (!ec.m || !ea.m) return;
+    k = to_data();
+    v90m_get_state(ec.m, &sc); v90m_get_state(ea.m, &sa);
+    v90m_get_diag(ec.m, &d);
+    printf("  our caller with V.8 to offer: moving at %.2f s, %s %d/%d (V.8 %d), the answerer %s; caller's diag %s\n", k / 8000.0,
+           v90m_conn_name(sc.modulation), sc.tx_bps, sc.rx_bps, sc.used_v8, v90m_conn_name(sa.modulation), v90m_conn_name(d.selected));
+    CHECK(k > 0);
+    CHECK_EQ_I(sc.used_v8, 1); CHECK_EQ_I(sa.used_v8, 1);
+    CHECK_EQ_I(sc.modulation, V90M_CONN_V34); CHECK_EQ_I(sa.modulation, V90M_CONN_V34);
+    CHECK_EQ_I(d.selected, V90M_CONN_V34);
+    close_ends();
+    ec_rx = ea_rx = 0;
+    open_end(&ec, V90M_ROLE_ORIGINATE, V90M_MOD_VFC); open_end(&ea, V90M_ROLE_ANSWER, mods | V90M_MOD_VFC);
+    if (!ec.m || !ea.m) return;
+    k = to_data();
+    v90m_get_state(ec.m, &sc); v90m_get_state(ea.m, &sa);
+    printf("  our caller with V.FC alone: moving at %.2f s, %s %d/%d (V.8 %d), the answerer %s\n", k / 8000.0,
+           v90m_conn_name(sc.modulation), sc.tx_bps, sc.rx_bps, sc.used_v8, v90m_conn_name(sa.modulation));
+    CHECK(k > 0);
+    CHECK_EQ_I(sc.modulation, V90M_CONN_VFC); CHECK_EQ_I(sa.modulation, V90M_CONN_VFC);
+    CHECK_EQ_I(sc.tx_bps, 14400); CHECK_EQ_I(sc.used_v8, 0);
     close_ends();
 }
 
@@ -378,7 +423,7 @@ static void levels(void)
     close_ends();
     ec_rx = ea_rx = 0;
     open_end(&ec, V90M_ROLE_ORIGINATE, V90M_MOD_V34 | V90M_MOD_VFC);
-    open_end(&ea, V90M_ROLE_ANSWER, V90M_MOD_V34 | V90M_MOD_VFC);
+    open_end(&ea, V90M_ROLE_ANSWER, FORCED_VFC);
     end_level = 0;
     if (!ec.m || !ea.m) return;
     k = to_data();
@@ -462,7 +507,7 @@ static int cd_open(void)
 {
     ec_rx = ea_rx = 0;
     open_end(&ec, V90M_ROLE_ORIGINATE, V90M_MOD_V34 | V90M_MOD_VFC);
-    open_end(&ea, V90M_ROLE_ANSWER, V90M_MOD_V34 | V90M_MOD_VFC);
+    open_end(&ea, V90M_ROLE_ANSWER, FORCED_VFC);
     if (!ec.m || !ea.m) return 0;
     CHECK_EQ_I(v90m_cleardown(ec.m), V90M_ESTATE);
     CHECK_EQ_I(v90m_cleardown(ea.m), V90M_ESTATE);
@@ -574,7 +619,7 @@ static void sup_one(int caller_hears)
     printf("  the %s's receiver\n", caller_hears ? "caller" : "answerer");
     ec_rx = ea_rx = 0;
     open_end(&ec, V90M_ROLE_ORIGINATE, V90M_MOD_V34 | V90M_MOD_VFC);
-    open_end(&ea, V90M_ROLE_ANSWER, V90M_MOD_V34 | V90M_MOD_VFC);
+    open_end(&ea, V90M_ROLE_ANSWER, FORCED_VFC);
     if (!ec.m || !ea.m) return;
     CHECK(to_data() > 0);
     step2n(8000L * 3, us, 0);
@@ -621,6 +666,7 @@ int main(void)
     test_cfg();
     test_call();
     both_vfc();
+    ansam_answerer();
     caller_others();
     levels();
     hangup();

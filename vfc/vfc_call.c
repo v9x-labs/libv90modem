@@ -54,10 +54,18 @@
 #define RX2_KNOWN   (VFC_TWO_LEN + VFC_ABS_LEN)     /* its sequence 2's known symbols after S-bar */
 /* our 01010101 at its R heard + 10.6 ms (row 9), R timed from its
  * 01010101's first bit, the first 0 after its message's ones: R 4 symbols
- * later, our receiver's delay 70-75 samples. Z_TO_RE symbols after that 0
- * is out here gives c12's ones before it: 410 410 404 404 410 (c12-1..5),
- * as v90d sent in c12-1 and c12-2 (sample for sample) */
-#define Z_TO_RE     5
+ * later, our receiver's delay 70-75 samples. Z_TO_RE samples after that 0
+ * is out here. The Courier times its 01010101 from the caller's signal: it
+ * came 4412-4414 samples after the caller's sequence 2's S in all ten
+ * bench calls (c12-1..5, v90d calling; vfc3/vfc75/vfcbye-we-call, ours),
+ * while in c12, where v90d's training 1 began 74-81 samples after the
+ * Courier's switch heard (v90d sent on a 10 ms grid), it spread over 10
+ * samples from that switch (#70). v90d sent 410 ones in each; 7 gives 410
+ * from 4412 to 4414 (5 gave 408 at 4412-4413: our 01010101 a symbol early
+ * in four of our five calls). Replayed, our training 1 starts where the
+ * switch puts it, not where v90d's did, so c12 gives 412 410 404 406 410
+ * (test_replay checks each 01010101 within a symbol of v90d's) */
+#define Z_TO_RE     7
 #define SEQ2_SYMS_MAX 27000    /* our ones waiting for its R, 7.9 s (the Courier's, spec 9) */
 #define ZEROS_MAX   (VFC_T1_ZEROS_MAX / 2)  /* our zeros: 0.96 s (the Courier's, 5.2) */
 #define E_WAIT      1200        /* our data symbols without its E: none */
@@ -100,6 +108,7 @@ void vfc_call_init(vfc_call_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn
 {
     unsigned i;
     v->state = VFCC_WATCH; v->err = VFCC_OK;
+    v->v8_too = 0; v->ansam = 0;
     v->id_ok = 0; v->rx_stage = RXS_OFF; v->clr = 0; v->clr_sym = 0;
     v->clr_ext = 0; v->far_cd = 0; v->quiet = 0; v->hold = -1; v->gone = -1;
     memset(&v->note, 0, sizeof v->note);
@@ -337,6 +346,21 @@ static void id_rx(vfc_call_t *v, int16_t rx)
     }
     e = id_path(v, &v->id, &v->f8, x, (const int32_t (*)[2])cs, (int)now);
     id_drift(v, e, (const int32_t (*)[2])cs);
+}
+
+/* ANSam (V.8 5.2.1: 2100 Hz under 15 Hz AM, 20 % deep: side tones each a
+ * tenth of the tone) or plain ANS, from the canceller's weights: the side
+ * tones' power over 1/200 of the tone's (V.8's 1/50 and the plain tone's
+ * residue each 6 dB from it). The Courier's tone with the ID
+ * at its defaults (es69): 1/49; forced to V.FC (S54=128 S56=64: c12 and
+ * our 16 calls of 2026-12-09): plain, 1/770-1/830 (#70) */
+static int id_ansam(const vfc_call_t *v)
+{
+    int64_t p[VFCC_ID_NT];
+    unsigned k;
+    for (k = 0; k < VFCC_ID_NT; k++)
+        p[k] = ((int64_t)v->id.w[k][0] * v->id.w[k][0] + (int64_t)v->id.w[k][1] * v->id.w[k][1]) >> 8;
+    return (p[1] + p[2]) * 200 > p[0];
 }
 
 static void watch(vfc_call_t *v, int16_t rx)
@@ -798,7 +822,11 @@ static int16_t tick_state(vfc_call_t *v, int16_t rx)
     case VFCC_WATCH:
         watch(v, rx);
         if (v->state != VFCC_WATCH || v->onset < 0 || v->n != v->onset + VFC_C_ONSET_TO_800) break;
-        if (!v->id_ok) { enter(v, VFCC_NONE); break; }
+        /* V.FC only for an answerer that offers nothing else: one that
+         * offers V.8 too (ANSam: the Courier at its defaults) is left to
+         * V.8 when the host has V.8 to offer (#70) */
+        v->ansam = (uint8_t)id_ansam(v);
+        if (!v->id_ok || (v->ansam && v->v8_too)) { enter(v, VFCC_NONE); break; }
         enter(v, VFCC_800);
         v->t = 0;
         /* fall through */
