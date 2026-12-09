@@ -11,6 +11,7 @@
 #define LD_CONST1   2
 #define LD_RETRY    4
 #define LD_USER   255
+#define MNP_TEST_LT1_TWICE 1   /* BENCH TEST BUILD ONLY (#66 ring test D) */
 
 /* a timer in ms: 1 when it runs out on this tick */
 static int timer_run(int *t, int ms)
@@ -720,9 +721,23 @@ int mnp_tx_frame(mnp_t *m, uint8_t *f)
          * channel: for any LT taken, before our next LT (MNP_HST_BACK_N401;
          * while the far end's LTs keep coming ours waits for a gap, as a
          * Courier's does there) */
+        if (MNP_TEST_LT1_TWICE && m->ring_dup == 1) {
+            /* bench test D (#66): our first LT again, the next frame after
+             * it, byte for byte (same N(S), slot and form); counted as a
+             * resend, N(S) order and T401 as for any go-back */
+            uint8_t nxt = m->nxt;
+            int n;
+            m->ring_dup = 0;
+            m->nxt = 1;
+            n = send_lt(m, f);
+            m->nxt = nxt;
+            return n;
+        }
         if (!m->brk_wait && (m->la_due || (m->rx_unacked > 0 && (!ready || hst_slow(m) || m->rx_unacked >= half))
                              || (m->adv_credit == 0 && credit_now(m) > 0)))
             return send_la(m, f);
+        if (ready && MNP_TEST_LT1_TWICE && m->ring_dup < 0 && m->xid && m->vh == 1 && m->nxt == 1 && hst_slow(m))
+            m->ring_dup = 1;                     /* test D: our first LT, sent again next */
         if (ready) return send_lt(m, f);
     }
     return 0;
@@ -904,6 +919,7 @@ void mnp_start_xid(mnp_t *m, const mnp_cfg_t *c, const mnp_xid_t *x, const hst_l
     m->rate_lna = 0;
     m->la_due = 1;
     m->stopped = 1;
+    m->ring_dup = -1;                    /* bench test D (#66) */
 }
 
 void mnp_hst_offer(mnp_t *m, const hst_link_t *L)
