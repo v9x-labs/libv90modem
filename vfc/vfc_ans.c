@@ -17,16 +17,30 @@
 #define E_SETTLE        800     /* our echo's level from 100 ms into training 1 */
 #define E_FLOOR         (78000LL * E_BLOCK)     /* a block's energy at -35 dBm0 */
 #define SBAR_MAX        MS8(400)    /* the caller's S-bar within this of its S */
-/* the receiver's symbols: 0 is the caller's first 2-point symbol */
+/* the receiver's symbols: 0 is the caller's first 2-point symbol. Known
+ * through its absolute segment, where every caller's training 1 agrees;
+ * then 4-point decisions (training on them is training on the known
+ * symbols while they are right), for a WebTV's absolute segment is a
+ * symbol longer than a Courier's and its zeros begin 255 symbols sooner:
+ * a receiver trained on a Courier's "ones" over them collapses (-1 dB) */
 #define RX_PRE          (VFC_S1_LEN + VFC_SBAR_LEN)     /* 437 */
-#define RX_SWITCH       (T1_SWITCH - RX_PRE)            /* 8191 */
-#define RX_SEQ2         (RX_SWITCH + 56)    /* our sequence 2's S at the switch heard + 24.0 ms,
-                                               where vfc_p8, p9 and p10 sent it (6.1 gives 24.3): decided on
-                                               symbol k, S leaves about 26 symbols (7.7 ms) after
-                                               k's centre (receiver and modulator delays) */
-#define RX_KNOWN_END    (RX_SWITCH + 100)   /* known symbols up to here: the caller's zeros run
-                                               until our sequence 2 reaches it */
-#define RX_E_MAX        (RX_KNOWN_END + 2600)   /* its sequence 2 (1991 symbols) and E by then */
+#define RX_KNOWN        (VFC_TWO_LEN + VFC_ABS_LEN)     /* 1279: known symbols */
+#define RX_SWITCH       (T1_SWITCH - RX_PRE)            /* 8191: a Courier's switch */
+/* its switch heard (rx_sw, its first zero symbol): SW_ZEROS zero bits in a
+ * row after SW_ONES ones. A wrong decision costs at most 3 bits (the
+ * descrambler's taps), so the ones cannot fake it; the 16th zero is the
+ * second bit of symbol rx_sw + 7, or with the last one bit wrong the
+ * first */
+#define SW_ONES         1000
+#define SW_ZEROS        16
+#define SW_LATE         (RX_SWITCH + 500)   /* none by then (a Courier's + 146 ms): VFCA_ERR_NO_SWITCH */
+#define SEQ2_AFTER_SW   56      /* our sequence 2's S at the switch heard + 24.0 ms,
+                                   where vfc_p8, p9 and p10 sent it (6.1 gives 24.3): decided on
+                                   symbol k, S leaves about 26 symbols (7.7 ms) after
+                                   k's centre (receiver and modulator delays) */
+#define E_AFTER_SW      3700    /* its zeros until our sequence 2 reaches it, its
+                                   sequence 2 (1991 symbols) and E by then: a Courier's
+                                   2700, and 1000 for a caller slower to start */
 #define R_REPS          36      /* our R at least this often (6.2) */
 /* the start-up's estimate of the line (vfc_line_db10): our echo's residue
  * from this far into training 1 (the canceller settled: ec_mu) to its
@@ -101,6 +115,7 @@ void vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn p
     v->res_acc = v->far_acc = 0; v->res_n = v->far_n = 0;
     v->max_bps = 0; v->line_db10 = -1; v->r_ours = VFC_RATE_14400; v->rate = VFC_R14400;
     v->win = 0; v->nbits = 0; v->r_far = v->e_far = 0;
+    v->rx_sw = -1; v->sw_ones = 0; v->sw_zeros = 0;
     v->rx_data_at = -1; v->known_bad = 0;
     /* our sequence 2 (6.2): 506 ones, the message, 36 ones, 01010101,
      * R x 36 and on (our rates: set when it begins), E x 4 (the caller's
@@ -179,15 +194,31 @@ static void cd_push(vfc_ans_t *v)
 static void rx_symbol(vfc_ans_t *v)
 {
     int32_t k = v->rx.q.nsym - 1;
-    if (k < RX_KNOWN_END) {
-        /* the caller's training 1, known: its ones, then its zeros */
-        unsigned q = vfc_trn_next(&v->known, (unsigned)(k + RX_PRE) < T1_SWITCH ? 3u : 0u);
+    if (k < RX_KNOWN) {
+        /* the caller's training 1, known: its 2-point and absolute
+         * segments, a Courier's and a WebTV's alike */
+        unsigned q = vfc_trn_next(&v->known, 3u);
         if (k >= 600) {
             unsigned d = v->rx.q.zr >= 0 ? (v->rx.q.zi >= 0 ? 0u : 3u) : (v->rx.q.zi >= 0 ? 1u : 2u);
             v->known_bad += d != q;
         }
         vfc_rx_known(&v->rx, q, QRX_EQ | QRX_CARRIER | (k > 300 ? QRX_TIMING : 0), k < 600 ? 10 : 11);
-        if (k == RX_SEQ2 && v->state == VFCA_WAIT) {
+        if (k == RX_KNOWN - 1) vfc_tdem_init(&v->tdem, V34_GPC, q);
+        return;
+    }
+    if (v->rx_data_at < 0) {
+        /* the rest of its training 1 and its sequence 2 on 4-point
+         * decisions: its switch, then its R and E (6.3, 7.7) */
+        unsigned q = vfc_rx_dec4(&v->rx, QRX_EQ | QRX_CARRIER | QRX_TIMING, 11), b = vfc_tdem_put(&v->tdem, q), i;
+        for (i = 0; i < 2; i++) {
+            unsigned bit = (b >> i) & 1u;
+            v->win = (v->win >> 1) | ((uint64_t)bit << 63);
+            if (v->rx_sw >= 0) continue;
+            if (bit) { if (v->sw_ones < SW_ONES) v->sw_ones++; v->sw_zeros = 0; }
+            else if (v->sw_ones >= SW_ONES && ++v->sw_zeros == SW_ZEROS) v->rx_sw = k - 7;
+        }
+        v->nbits += 2;
+        if (v->rx_sw >= 0 && k == v->rx_sw + SEQ2_AFTER_SW && v->state == VFCA_WAIT) {
             /* our R: the rates the line carries, from the receiver's error
              * on the caller's training 1 (we silent) and our echo's residue */
             v->line_db10 = (int16_t)vfc_line_db10(v->rx.q.mse, v->res_n ? v->res_acc / v->res_n : -1,
@@ -197,14 +228,6 @@ static void rx_symbol(vfc_ans_t *v)
             tx_begin(v, VFC_S2_LEN);
             enter(v, VFCA_SEQ2);
         }
-        if (k == RX_KNOWN_END - 1) vfc_tdem_init(&v->tdem, V34_GPC, q);
-        return;
-    }
-    if (v->rx_data_at < 0) {
-        /* its sequence 2 on 4-point decisions: R and E (6.3, 7.7) */
-        unsigned q = vfc_rx_dec4(&v->rx, QRX_EQ | QRX_CARRIER | QRX_TIMING, 11), b = vfc_tdem_put(&v->tdem, q), i;
-        for (i = 0; i < 2; i++) v->win = (v->win >> 1) | ((uint64_t)((b >> i) & 1u) << 63);
-        v->nbits += 2;
         if (v->nbits >= 32) {
             unsigned a = (unsigned)(v->win >> 32) & 0xFFFFu, c = (unsigned)(v->win >> 48);
             if (a == c && vfc_rate_ok(c)) v->r_far = (uint16_t)c;
@@ -231,7 +254,8 @@ static void rx_symbol(vfc_ans_t *v)
                 return;
             }
         }
-        if (k > RX_E_MAX) fail(v, VFCA_ERR_NO_E);
+        if (v->rx_sw < 0 && k > SW_LATE) fail(v, VFCA_ERR_NO_SWITCH);
+        else if (v->rx_sw >= 0 && k > v->rx_sw + E_AFTER_SW) fail(v, VFCA_ERR_NO_E);
         return;
     }
     /* the far's cleardown heard: nothing more to decode; our carrier held
@@ -423,7 +447,7 @@ static int16_t tick_state(vfc_ans_t *v, int16_t rx)
             uint32_t i = 2u * (v->sym >= vfc_trn_pre(VFC_S2_LEN) ? v->sym - vfc_trn_pre(VFC_S2_LEN) : 0u);
             int b1, b2;
             /* our R on, a block at a time, until the caller's E is heard
-             * (its rate then ours: rx_symbol); RX_E_MAX bounds it */
+             * (its rate then ours: rx_symbol); E_AFTER_SW bounds it */
             if (!v->e_far && v->seq2.r_reps < UINT16_MAX
                 && i == (uint32_t)v->seq2.ones1 + VFC_MSG_BITS + v->seq2.ones2 + 8u + 16u * v->seq2.r_reps)
                 v->seq2.r_reps++;
