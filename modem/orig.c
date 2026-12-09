@@ -947,7 +947,10 @@ int orig_cleardown(orig_t *o)
 {
     if (o->phase == ORIG_V90) return o->connected ? v90a_cleardown(&o->e.v90) : -1;
     /* V.FC: 80 ms more of the host's bits, then our cleardown as a Courier
-     * sends its own, 451 ms in all, then ORIG_END_HANGUP (vfc/vfc.h VFC_CD_*) */
+     * sends its own, 451 ms in all (more while the far's, heard, goes on),
+     * then ORIG_END_HANGUP (vfc/vfc.h VFC_CD_*, VFC_HOLD_MS); once the
+     * far's has been heard first, nothing changes: ORIG_END_CLEARDOWN once
+     * its carrier has gone and VFC_HOLD_TAIL_MS more */
     if (o->phase == ORIG_VFC && o->connected) { vfc_call_cleardown(&o->vfc); return 0; }
     return o->phase == ORIG_V34 && o->connected ? v34orig_cleardown(&o->e.v34) : -1;
 }

@@ -81,7 +81,9 @@
  * some 1.44 s later than it would have gone. With nothing else on offer,
  * ORIG_END_NO_COMMON then. ORIG_VFC ends ORIG_END_NO_CARRIER when its
  * start-up fails, ORIG_END_LOST once the carrier has gone 1 s in data mode,
- * ORIG_END_CLEARDOWN on the answerer's cleardown (vfc_rx_data); ours
+ * ORIG_END_CLEARDOWN on the answerer's cleardown (vfc_rx_data), our
+ * carrier held until its has gone and 100 ms more (vfc/vfc.h
+ * VFC_HOLD_MS, VFC_HOLD_TAIL_MS); ours
  * (orig_cleardown) sends a Courier's own (vfc/vfc.h VFC_CD_*), then
  * ORIG_END_HANGUP.
  * No retrain or rate change (vfc/README.md).

@@ -8,7 +8,9 @@
  * with V.FC against an answerer without it (the same modulation as
  * without V.FC, CM 1.44 s later), and with V.FC alone (V90M_END_NO_COMMON).
  * Then the levels: the ID under our answer tone, each end's data under
- * tx_level. Last our cleardown, either role: our carrier held 700 ms.
+ * tx_level. Then the cleardowns, either role: ours (a Courier's), and the
+ * hearing end's carrier held until the far one has gone (700 ms at most).
+ * Last the link supervisor.
  * Linked with the development archive (sim/vfccall). */
 #include <stdio.h>
 #include <string.h>
@@ -391,54 +393,130 @@ static void levels(void)
     close_ends();
 }
 
-/* our cleardown (v90m_cleardown) in data mode, either role: V90M_OK, 80 ms
- * more of the host's bits, then a Courier's own cleardown (vfc/vfc.h
- * VFC_CD_*: a pattern, its reversal, R with no rate 150 times), our
- * carrier on to its end, then V90M_END_CLEARDOWN_OURS (VFC_CD_END
- * symbols, 451 ms); the far end hears it (vfc_rx_data) and ends
- * V90M_END_CLEARDOWN_FAR first. Before data mode, V90M_ESTATE */
+/* Cleardowns in data mode, either role, our two ends on a clean 4-wire
+ * line (vfc/vfc.h VFC_CD_*, VFC_HOLD_MS):
+ * - one end's v90m_cleardown: V90M_OK, 80 ms more of the host's bits, then
+ *   a Courier's own cleardown (a pattern, its reversal, R with no rate 150
+ *   times), its carrier on to the end, then V90M_END_CLEARDOWN_OURS
+ *   (VFC_CD_END symbols, 451 ms). The other hears it (vfc_rx_data) and
+ *   holds its carrier, the host's bits, until that carrier has gone (its
+ *   20 ms blocks) and VFC_HOLD_TAIL_MS more, then ends
+ *   V90M_END_CLEARDOWN_FAR; its own
+ *   v90m_cleardown in the hold is V90M_OK and changes nothing.
+ * - the far end's carrier on after its cleardown (noise on the line once
+ *   it has ended): the hold's cap, VFC_HOLD_MS from the hearing.
+ * - both ends' cleardowns, the second 20 ms after the first: each hears
+ *   the other's while its own goes, and its R goes on while the other's
+ *   carrier is on, so neither lets go before the cap: both end
+ *   V90M_END_CLEARDOWN_OURS, the later hearer at its cap, the other within
+ *   two blocks of it.
+ * Before data mode, V90M_ESTATE */
 #define CD_END_SAMPLES (VFC_CD_END * 7 / 3)
-static void hangup_one(int caller_clears)
+#define CD_R_SAMPLES   ((VFC_CD_DATA + VFC_CD_PRE + VFC_CD_REV) * 7 / 3)  /* our R's first sample */
+#define CD_HEARD_MIN   (CD_R_SAMPLES + 39 * 7 / 3)     /* the far's R heard (vfc_rx_data): 3 Rs and the line, */
+#define CD_HEARD_MAX   (CD_R_SAMPLES + 100 * 7 / 3)    /* within 100 symbols of its start */
+#define CD_HOLD        (8L * VFC_HOLD_MS)
+#define CD_BLOCKS      (2 * 160 + 40)                  /* the quiet seen: two 20 ms blocks and the line */
+#define CD_TAIL        (8L * VFC_HOLD_TAIL_MS)         /* then this much more */
+typedef struct { long loud_to, end_at; int end; } cd_seen_t;
+static uint32_t cd_lcg = 777u;
+static double cd_noise(void)
 {
-    end_t *us = caller_clears ? &ec : &ea, *them = caller_clears ? &ea : &ec;
-    v90m_state st, sf;
-    long k, quiet_at = -1, end_at = -1, far_at = -1;
-    int rc;
-    ec_rx = ea_rx = 0;
-    open_end(&ec, V90M_ROLE_ORIGINATE, V90M_MOD_V34 | V90M_MOD_VFC);
-    open_end(&ea, V90M_ROLE_ANSWER, V90M_MOD_V34 | V90M_MOD_VFC);
-    if (!ec.m || !ea.m) return;
-    CHECK_EQ_I(v90m_cleardown(us->m), V90M_ESTATE);
-    CHECK(to_data() > 0);
-    step2(8000);
-    rc = v90m_cleardown(us->m);
-    sf.end = 0;
-    for (k = 0; k < 8000L * 2 && end_at < 0; k++) {
-        int16_t ct, at, mine;
+    double s = 0;
+    int i;
+    for (i = 0; i < 12; i++) { cd_lcg = cd_lcg * 1103515245u + 12345u; s += (cd_lcg >> 8) / 16777216.0; }
+    return s - 6.0;
+}
+/* from data mode: the first end's v90m_cleardown at sample 0, the
+ * second's at b_at (-1 never; its result in *b_rc), both ends run sample
+ * by sample until both have ended (2 s at most); once the first has
+ * ended, noise of rms sigma into the second (0 none). Each end's last
+ * sample over 200 and its end */
+static void cd_run(int caller_first, long b_at, int *b_rc, double sigma, cd_seen_t *sa, cd_seen_t *sb)
+{
+    end_t *a = caller_first ? &ec : &ea, *b = caller_first ? &ea : &ec;
+    int16_t *b_rx = b == &ec ? &ec_rx : &ea_rx;
+    v90m_state st;
+    long k;
+    sa->loud_to = sb->loud_to = sa->end_at = sb->end_at = -1;
+    sa->end = sb->end = 0;
+    CHECK_EQ_I(v90m_cleardown(a->m), V90M_OK);
+    for (k = 0; k < 8000L * 2 && (sa->end_at < 0 || sb->end_at < 0); k++) {
+        int16_t ct, at, xa, xb;
+        if (k == b_at) *b_rc = v90m_cleardown(b->m);
         v90m_process_linear(ec.m, &ec_rx, &ct, 1);
         v90m_process_linear(ea.m, &ea_rx, &at, 1);
         ea_rx = ct; ec_rx = at;
-        mine = caller_clears ? ct : at;
-        if (mine > 200 || mine < -200) quiet_at = -1; else if (quiet_at < 0) quiet_at = k;
-        v90m_get_state(us->m, &st);
-        if (far_at < 0) { v90m_get_state(them->m, &sf); if (sf.end) far_at = k; }
-        if (st.end) end_at = k;
+        xa = caller_first ? ct : at; xb = caller_first ? at : ct;
+        if (xa > 200 || xa < -200) sa->loud_to = k;
+        if (xb > 200 || xb < -200) sb->loud_to = k;
+        if (sigma > 0 && sa->end_at >= 0) {
+            double x = *b_rx + sigma * cd_noise();
+            *b_rx = (int16_t)(x > 32767 ? 32767 : x < -32768 ? -32768 : x);
+        }
+        if (sa->end_at < 0) { v90m_get_state(a->m, &st); if (st.end) { sa->end_at = k; sa->end = st.end; } }
+        if (sb->end_at < 0) { v90m_get_state(b->m, &st); if (st.end) { sb->end_at = k; sb->end = st.end; } }
     }
-    printf("  the %s's cleardown: %d; its carrier until %.3f s, ended at %.3f s (%d samples), %d; the far end's at %.3f s, %d\n",
-           caller_clears ? "caller" : "answerer", rc, quiet_at / 8000.0, end_at / 8000.0, (int)end_at, st.end, far_at / 8000.0, sf.end);
-    CHECK_EQ_I(rc, V90M_OK);
-    CHECK_EQ_I(st.end, V90M_END_CLEARDOWN_OURS);
-    CHECK(end_at >= CD_END_SAMPLES - 8 && end_at <= CD_END_SAMPLES + 8);
-    CHECK(quiet_at < 0 || quiet_at >= CD_END_SAMPLES - 8 * VFC_CD_TAIL * 7 / 3);  /* our carrier on to the tail */
-    CHECK_EQ_I(sf.end, V90M_END_CLEARDOWN_FAR);
-    /* heard within 100 symbols of our R's start (the detection, our modulator, the
-     * line and its receiver), our data and pattern before it */
-    CHECK(far_at > (VFC_CD_DATA + VFC_CD_PRE + VFC_CD_REV) * 7 / 3 && far_at < (VFC_CD_DATA + VFC_CD_PRE + VFC_CD_REV + 100) * 7 / 3);
+}
+static int cd_open(void)
+{
+    ec_rx = ea_rx = 0;
+    open_end(&ec, V90M_ROLE_ORIGINATE, V90M_MOD_V34 | V90M_MOD_VFC);
+    open_end(&ea, V90M_ROLE_ANSWER, V90M_MOD_V34 | V90M_MOD_VFC);
+    if (!ec.m || !ea.m) return 0;
+    CHECK_EQ_I(v90m_cleardown(ec.m), V90M_ESTATE);
+    CHECK_EQ_I(v90m_cleardown(ea.m), V90M_ESTATE);
+    CHECK(to_data() > 0);
+    step2(8000);
+    return 1;
+}
+static void cd_print(const char *what, int caller_first, const cd_seen_t *sa, const cd_seen_t *sb)
+{
+    printf("  %s, the %s first: its carrier to %.4f s, ended at %.4f s, %d; the %s's to %.4f s, ended at %.4f s, %d\n",
+           what, caller_first ? "caller" : "answerer", sa->loud_to / 8000.0, sa->end_at / 8000.0, sa->end,
+           caller_first ? "answerer" : "caller", sb->loud_to / 8000.0, sb->end_at / 8000.0, sb->end);
+}
+static void hangup_one(int caller_first)
+{
+    cd_seen_t sa, sb;
+    int b_rc = -99;
+    /* ours, and the far end's hold */
+    if (!cd_open()) return;
+    cd_run(caller_first, 8L * 300, &b_rc, 0, &sa, &sb);
+    cd_print("one cleardown", caller_first, &sa, &sb);
+    CHECK_EQ_I(sa.end, V90M_END_CLEARDOWN_OURS);
+    CHECK(sa.end_at >= CD_END_SAMPLES - 8 && sa.end_at <= CD_END_SAMPLES + 8);
+    CHECK(sa.loud_to >= CD_END_SAMPLES - 8 * VFC_CD_TAIL * 7 / 3);    /* its carrier on to the tail */
+    CHECK_EQ_I(b_rc, V90M_OK);                                        /* in the hold: changes nothing */
+    CHECK_EQ_I(sb.end, V90M_END_CLEARDOWN_FAR);
+    CHECK(sb.loud_to >= sa.loud_to);                                  /* held to the other's end */
+    CHECK(sb.end_at > sa.loud_to + CD_TAIL && sb.end_at <= sa.loud_to + CD_BLOCKS + CD_TAIL);
+    close_ends();
+    /* the far carrier on after its cleardown: the cap */
+    if (!cd_open()) return;
+    cd_run(caller_first, -1, &b_rc, 2000.0, &sa, &sb);
+    cd_print("its carrier on", caller_first, &sa, &sb);
+    CHECK_EQ_I(sa.end, V90M_END_CLEARDOWN_OURS);
+    CHECK_EQ_I(sb.end, V90M_END_CLEARDOWN_FAR);
+    CHECK(sb.end_at >= CD_HEARD_MIN + CD_HOLD && sb.end_at <= CD_HEARD_MAX + CD_HOLD);
+    CHECK(sb.loud_to >= sb.end_at - 8);
+    close_ends();
+    /* both, 20 ms apart */
+    if (!cd_open()) return;
+    cd_run(caller_first, 8L * 20, &b_rc, 0, &sa, &sb);
+    cd_print("both, 20 ms apart", caller_first, &sa, &sb);
+    CHECK_EQ_I(b_rc, V90M_OK);
+    CHECK_EQ_I(sa.end, V90M_END_CLEARDOWN_OURS);
+    CHECK_EQ_I(sb.end, V90M_END_CLEARDOWN_OURS);
+    /* the second hears the first's R first, and lets go at its cap */
+    CHECK(sb.end_at >= CD_HEARD_MIN + CD_HOLD && sb.end_at <= CD_HEARD_MAX + CD_HOLD);
+    CHECK(sa.end_at > sb.end_at && sa.end_at <= sb.end_at + CD_BLOCKS);
+    CHECK(sa.loud_to >= sb.loud_to && sb.loud_to >= sb.end_at - 8);
     close_ends();
 }
 static void hangup(void)
 {
-    printf("our cleardown\n");
+    printf("cleardowns\n");
     hangup_one(0);
     hangup_one(1);
 }

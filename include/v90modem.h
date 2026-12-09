@@ -273,7 +273,8 @@ typedef enum {
  * on recordings of v90d calling a Courier; no live call yet.
  * In data mode v90m_state.modulation is V90M_CONN_VFC, tx_bps and rx_bps
  * 14400. Either role, the far modem's cleardown in data mode (a Courier's
- * rate sequence with no rate) ends V90M_END_CLEARDOWN_FAR. (0x4000 is also V90M_OPT_HST_FWD_FULL, by chance: an option of
+ * rate sequence with no rate) ends V90M_END_CLEARDOWN_FAR, our carrier
+ * (the host's bits) held until its has gone and 100 ms more, 700 ms at most. (0x4000 is also V90M_OPT_HST_FWD_FULL, by chance: an option of
  * .options, not of .modulations; the two words are never mixed. 0x2000
  * stays invalid in .modulations: V90M_OPT_DECISION_EVENTS's.) */
 #define V90M_MOD_VFC      0x4000u
@@ -833,7 +834,11 @@ int      v90m_renegotiate(v90m_t *m);
  * the host's bits (V.42's UA gets out), then the cleardown a Courier sends
  * (DG898 Function 75: R with no rate), 451 ms in all (a Courier that
  * heard our line go silent instead counted BLERs), then V90M_EV_ENDED
- * with V90M_END_CLEARDOWN_OURS; V90M_OK. x2 and K56flex (answering,
+ * with V90M_END_CLEARDOWN_OURS; V90M_OK. If the far modem's cleardown is
+ * heard meanwhile, our R goes on until its carrier has gone and 100 ms
+ * more (700 ms at most from the hearing); if it was heard before this call, V90M_OK and
+ * nothing changes: the call ends V90M_END_CLEARDOWN_FAR 100 ms after the
+ * far carrier has gone. x2 and K56flex (answering,
  * in data mode or a rate change): V90M_OK, and the call ends at once with
  * nothing sent. */
 int      v90m_cleardown(v90m_t *m);

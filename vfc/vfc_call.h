@@ -70,7 +70,12 @@ typedef struct {
     uint8_t  rx_stage;              /* RXS_* (vfc_call.c) */
     uint8_t  clr;                   /* the host's cleardown (modem/orig.c): ours sent (vfc.h VFC_CD_*) */
     uint16_t clr_sym;               /* its symbols sent, VFC_CD_END at the end */
-    supnote_t note;                 /* the engine's last decision (the call ended: SUPR_VFC_LOST) */
+    uint8_t  clr_ext;               /* its R's symbols sent past VFC_CD_LEN (mod 8) while far_cd holds */
+    uint8_t  far_cd;                /* the far's cleardown heard (vfc.h VFC_HOLD_MS): 1 before ours, 2 during */
+    uint8_t  quiet;                 /* lost_watch's last 20 ms block under its floor */
+    int32_t  hold;                  /* samples since far_cd (-1 none) */
+    int32_t  gone;                  /* the far carrier gone: samples of VFC_HOLD_TAIL_MS left (-1 not yet) */
+    supnote_t note;                /* the engine's last decision (the call ended: SUPR_VFC_LOST) */
     int16_t  gain;                  /* our transmit level, Q12 of the spec's */
     int32_t  n;                     /* samples since vfc_call_init: rx[n] in, tx[n] out */
     int32_t  t;                     /* samples since our 800 Hz began */
@@ -155,8 +160,10 @@ int16_t vfc_call_tick(vfc_call_t *v, int16_t rx);
 /* 1 once the call is V.FC's: our 800 Hz is going out */
 static inline int vfc_call_on(const vfc_call_t *v) { return v->state != VFCC_WATCH && v->state != VFCC_NONE; }
 static inline int vfc_call_data(const vfc_call_t *v) { return v->state == VFCC_DATA && v->rx_data_at >= 0; }
-/* our cleardown, from data mode (vfc.h VFC_CD_*): 1 once it has all gone */
-static inline void vfc_call_cleardown(vfc_call_t *v) { v->clr = 1; }
+/* our cleardown, from data mode (vfc.h VFC_CD_*): 1 once it has all gone.
+ * Once the far's has been heard (far_cd 1), none: the hold goes on and
+ * the call ends as the far's (vfc.h VFC_HOLD_MS) */
+static inline void vfc_call_cleardown(vfc_call_t *v) { if (!v->far_cd) v->clr = 1; }
 static inline int vfc_call_cleared(const vfc_call_t *v) { return v->clr && v->clr_sym >= VFC_CD_END; }
 int     vfc_call_snr_db10(const vfc_call_t *v);
 

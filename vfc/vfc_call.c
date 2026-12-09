@@ -101,6 +101,7 @@ void vfc_call_init(vfc_call_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn
     unsigned i;
     v->state = VFCC_WATCH; v->err = VFCC_OK;
     v->id_ok = 0; v->rx_stage = RXS_OFF; v->clr = 0; v->clr_sym = 0;
+    v->clr_ext = 0; v->far_cd = 0; v->quiet = 0; v->hold = -1; v->gone = -1;
     memset(&v->note, 0, sizeof v->note);
     v->gain = clip_gain(gain_q12);
     v->n = 0; v->t = 0;
@@ -497,7 +498,13 @@ static void rx_symbol(vfc_call_t *v)
         }
         return;
     }
-    if (vfc_rx_data(&v->rx, QRX_EQ | QRX_CARRIER | QRX_TIMING, 12)) fail(v, VFCC_ERR_CLEARDOWN);
+    /* the far's cleardown heard: nothing more to decode; our carrier held
+     * (tick_state, vfc.h VFC_HOLD_MS) */
+    if (v->far_cd) return;
+    if (vfc_rx_data(&v->rx, QRX_EQ | QRX_CARRIER | QRX_TIMING, 12)) {
+        v->far_cd = v->clr ? 2 : 1;
+        v->quiet = 0; v->hold = 0; v->gone = -1;
+    }
 }
 
 static void rx_sample(vfc_call_t *v, int16_t rx)
@@ -549,11 +556,15 @@ static void s2_watch(vfc_call_t *v, int16_t rx)
     v->e_acc = 0; v->e_n = 0;
 }
 
+/* the answerer's carrier gone in data mode (as vfc_ans.c's): 20 ms blocks
+ * under -43 dBm0 (our echo cancelled) for LOST_MS; quiet: the last block
+ * under the floor (the hold's end, vfc.h VFC_HOLD_MS) */
 static void lost_watch(vfc_call_t *v, int16_t rx)
 {
     v->e_acc += (int32_t)rx * rx;
     if (++v->e_n < LOST_BLOCK) return;
-    if (v->e_acc >= LOST_FLOOR) v->e_blocks = 0;
+    v->quiet = v->e_acc < LOST_FLOOR;
+    if (!v->quiet) v->e_blocks = 0;
     else if (++v->e_blocks >= LOST_MS / 20) {
         supnote(&v->note, SUPR_VFC_LOST, SUPA_GIVE_UP, CEV_OF(WHY_RX_LOST), 0);
         fail(v, VFCC_ERR_LOST);
@@ -589,14 +600,21 @@ static int seq2_push(vfc_call_t *v)
 }
 
 /* once the host has cleared down (vfc.h VFC_CD_*): the rest of its data,
- * our cleardown, then silence */
+ * our cleardown, then silence; the far's heard (VFC_HOLD_MS), our R on
+ * past its end until tick_state ends the hold */
 static void cd_push(vfc_call_t *v)
 {
     if (v->clr_sym < VFC_CD_DATA)
         vfc_mod_push_pt(&v->mod, vfc_enc_symbol(&v->enc), (v->trn.q + 2u) & 3u);
     else if (v->clr_sym < VFC_CD_DATA + VFC_CD_LEN)
         vfc_mod_push_q(&v->mod, vfc_cd_q(&v->trn, v->clr_sym - VFC_CD_DATA, 0));
-    else
+    else if (v->far_cd && v->clr_sym == VFC_CD_DATA + VFC_CD_LEN) {
+        /* straight on from the R (not once the tail has begun): its last 8
+         * symbols over again, unbroken */
+        vfc_mod_push_q(&v->mod, vfc_cd_q(&v->trn, VFC_CD_LEN - 8u + (v->clr_ext & 7u), 0));
+        v->clr_ext++;
+        return;
+    } else
         vfc_mod_push(&v->mod, 0, 0);
     if (v->clr_sym < VFC_CD_END) v->clr_sym++;
 }
@@ -693,7 +711,16 @@ static int16_t tick_state(vfc_call_t *v, int16_t rx)
         data_push(v);
         y = vfc_mod_out(&v->mod);
         if (v->rx_data_at < 0 && v->sym > E_WAIT) fail(v, VFCC_ERR_NO_E);
-        else if (v->rx_data_at >= 0) lost_watch(v, rx);
+        else if (v->rx_data_at >= 0) {
+            lost_watch(v, rx);
+            /* the far's cleardown heard: our carrier until its has gone and
+             * VFC_HOLD_TAIL_MS more, VFC_HOLD_MS from the hearing at most (vfc.h) */
+            if (v->far_cd && v->state == VFCC_DATA) {
+                if (v->gone < 0 && v->quiet) v->gone = MS8(VFC_HOLD_TAIL_MS);
+                else if (v->gone > 0) v->gone--;
+                if (v->gone == 0 || ++v->hold >= MS8(VFC_HOLD_MS)) fail(v, VFCC_ERR_CLEARDOWN);
+            }
+        }
         break;
     default:
         break;

@@ -52,7 +52,13 @@ yet tried live against a real V.FC modem in either role. From our own spec of th
   `V90M_END_CLEARDOWN_FAR`. A Courier hanging up sends R with no rate
   (DG898 Function 75) for 330 to 385 ms before it drops its carrier; we
   read it as data and ended `V90M_END_LOST` a second later
-  (`vfc/README.md`, "The far modem's cleardown").
+  (`vfc/README.md`, "The far modem's cleardown"). Once it is heard, our
+  carrier stays on (the host's bits; or ours, its R repeated) until the
+  far carrier has gone (a 20 ms block under -43 dBm0) and 100 ms more
+  (`VFC_HOLD_TAIL_MS`), 700 ms at most (`VFC_HOLD_MS`), then the call ends; a `v90m_cleardown` in that hold is
+  V90M_OK and changes nothing. Ended at the hearing, our carrier went 0.31 s
+  before the Courier's and it counted 2 and 3 BLERs (`vfc75-courier-calls`);
+  ended 30 to 40 ms after it, 1 BLER in one call of four (`vfcbye-*`).
 - `v90m_get_vfc` and `v90m_status.vfc` (`v90m_vfc`, appended after
   `echo`, versioned by size): the caller's frames and ours, for the call
   log; `v90m-replay -C` offers V.FC and prints them. ABI: `v90m_status`

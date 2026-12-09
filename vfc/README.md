@@ -211,8 +211,50 @@ apart) and `VFC_CD_REV` (8) of it reversed; R with no rate 150 times
 (1200 symbols, 350 ms) through our start-up scrambler; 8 silent symbols.
 451 ms in all, at the data's level as the Courier's (66.7 dB on the
 bench's line, its data and its cleardown alike). Our own receiver hears
-it 72 symbols into the R (`test/api/test_vfc_api`, "our cleardown") and
-ends `V90M_END_CLEARDOWN_FAR`. Not yet tried against a live Courier.
+it, holds its carrier until ours has gone (below) and ends
+`V90M_END_CLEARDOWN_FAR` (`test/api/test_vfc_api`, "cleardowns"). Not
+yet sent whole to a live Courier (below).
+
+### The hold: the far modem's cleardown heard
+
+Once the far modem's cleardown is heard in data mode (`vfc_rx_data`,
+below), either role, our carrier stays on until the far carrier has gone
+and `VFC_HOLD_TAIL_MS` (100 ms) more, then the call ends (`VFC_HOLD_MS`): the receiver stops decoding, and we
+send the host's bits, or, if our own cleardown was under way, the rest of
+it with its R repeated past its end. The far carrier has gone at the end
+of the lost watch's first 20 ms block under -43 dBm0 (our echo
+cancelled), 700 ms from the hearing at most. A `v90m_cleardown` in the
+hold is `V90M_OK` and changes nothing: the call ends
+`V90M_END_CLEARDOWN_FAR`. One heard while ours goes ends it
+`V90M_END_CLEARDOWN_OURS`.
+
+Why, from the bench (2026-12-09, `vfc75-*`, 0dffc9f, which ended the call
+at the hearing). Calling us, the Courier hung up first: heard at 62.2625
+and 62.4012 s, our carrier gone there, its own at 62.5755 and 62.7145 s,
+0.31 s later; it counted 2 and 3 BLERs. Called by us, our
+`v90m_cleardown` came first, but the Courier's cleardown crossed it: our
+pattern (its 1950 Hz alone) was on the line from about 42.725 s when its
+R was heard, at 42.7439 and 42.7506 s, so our R never went out; its
+carrier went at 43.1175 and 43.1265 s, 0.37 s after ours, and it counted
+0 and 0. In `vfc3-*` (#67's 700 ms hold of the host's bits) our carrier
+outlasted the Courier's in all four calls: 0 BLERs. Through the hold
+(`make -C vfc replay`, "its cleardown") the four `vfc75-*` calls end
+62.6141, 62.7369, 43.1505 and 43.1526 s: 39, 22, 33 and 26 ms after
+the Courier's carrier as heard, 0.35 to 0.41 s after the hearing (before
+the tail; the recordings stop inside it now).
+
+Live, that hold with no tail (540b87e, `vfcbye-*`): our carrier went 30
+to 40 ms after the Courier's; BLERs 0 and 0 calling us, 1 and 0 called
+by us. #67's hold (`vfc3-*`) had ended ours 100 to 115 ms after its, 0 in
+all four, so the hold now runs `VFC_HOLD_TAIL_MS` past the far carrier's
+end. Replayed, the `vfcbye-*` calls end 132, 129, 137 and 138 ms after
+it.
+
+Our two ends hanging up together (the second 20 ms after the first:
+`test_vfc_api`, "both") each hear the other's while their own goes and
+hold for the other, so the hold's cap ends both, about 0.82 s and 0.84 s
+in. A Courier does not wait for us: it drops its carrier after its R
+whatever we send ("The Courier's own cleardown").
 
 The first fix (#67) held our carrier `VFC_CLEAR_MS` (700 ms) with the
 host's bits; live, it took the Courier's BLERs from 4 to 7 a call to 0

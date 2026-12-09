@@ -44,7 +44,11 @@ static int16_t tick(answer_t *a, int16_t rx)
 
 /* in data mode: 80 ms more of the host's bits (V.42's UA reaches the far
  * modem), then our cleardown as a Courier sends its own (vfc.h VFC_CD_*),
- * 451 ms in all, then ANS_END_CLEARDOWN_OURS; before it, -1 */
+ * 451 ms in all (more while the far's, heard, goes on: VFC_HOLD_MS), then
+ * ANS_END_CLEARDOWN_OURS. Once the far's has been heard first, nothing
+ * changes: our carrier is held until its has gone and VFC_HOLD_TAIL_MS
+ * more, then
+ * ANS_END_CLEARDOWN_FAR. Before data mode, -1 */
 static int cleardown(answer_t *a)
 {
     vfc_ans_t *v = &a->u.vfc;
