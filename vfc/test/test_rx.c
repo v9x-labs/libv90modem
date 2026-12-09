@@ -198,7 +198,7 @@ static void test_line(const line_case *lc)
     sink_t s;
     uint32_t lfsr = 0x1234567u;
     int i, n, synced = 0, nsym, bad = 0, cmp, snr = 0, heard = -1;
-    uint32_t viol = 0;
+    uint32_t viol = 0, shell_bad = 0;
     const int r_at = N_KNOWN + N_DATA + CD_PRE + 1;       /* the receiver's symbol of its first R */
     int total = (N_S + N_SBAR + N_KNOWN + N_DATA + N_CD + 600) * 7 / 3;
     printf("line %s: %.0f dBm0 noise, %.1f Hz, %.0f ppm, %s\n", lc->name, lc->noise, lc->foff, lc->ppm, lc->mulaw ? "mu-law" : "linear");
@@ -233,7 +233,7 @@ static void test_line(const line_case *lc)
             }
         } else {
             if (vfc_rx_data(&r, QRX_EQ | QRX_CARRIER | QRX_TIMING, 12) && heard < 0) heard = nsym;
-            if (nsym == N_KNOWN + N_DATA - 50) { snr = vfc_rx_data_snr_db10(&r); viol = r.viol; }
+            if (nsym == N_KNOWN + N_DATA - 50) { snr = vfc_rx_data_snr_db10(&r); viol = r.viol; shell_bad = r.shell_bad; }
         }
     }
     CHECK(synced);
@@ -241,7 +241,7 @@ static void test_line(const line_case *lc)
     CHECK(s.n >= cmp);
     for (i = 64; i < cmp && i < s.n; i++) bad += got[i] != tx_bits[i];
     printf("  data: %.1f dB, %d of %d bits wrong, %u trellis violations, %u shell errors\n",
-           snr / 10.0, bad, cmp - 64, (unsigned)viol, (unsigned)r.shell_bad);
+           snr / 10.0, bad, cmp - 64, (unsigned)viol, (unsigned)shell_bad);
     CHECK(bad <= lc->max_bad);
     printf("  the cleardown heard %d symbols into its R\n", heard - r_at);
     CHECK(heard >= r_at && heard < r_at + CD_HEAR);

@@ -119,7 +119,7 @@ static inline long br_good_permille(const br_res_t *r)
     long good = r->bits - r->errs;
     if (r->expect <= 0) return 0;
     if (good > r->expect) good = r->expect;
-    return good * 1000 / r->expect;
+    return (long)((long long)good * 1000 / r->expect);  /* 64-bit: good * 1000 overflows a 32-bit long */
 }
 
 static inline void br_print(const br_mod_t *m, const char *profile, const br_res_t *r)
