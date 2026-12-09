@@ -58,7 +58,8 @@
  * and rev_code after the last bit of the closing flag of an LNA that
  * grants a 0x1R, rev_lna_rx and rev_code when our 0x1R's LNA arrives,
  * rate_order for a 0x2R or 0x3R (by role, below), far_ld on the far end's
- * LD, ep_idle after every bit, and rx_bad, tx_lt, tx_retx and recover at every poll. It
+ * LD, ep_idle after every bit, rx_bad and recover at every poll, and
+ * holding forward tx_lt and tx_retx at each frame it builds. It
  * takes ln_req when no LN of its own is outstanding (and clears it), and
  * from an attention it sends or grants sends no LT until epoch changes (at
  * most 12 s); it reads role, cap_up_code and fwd_code at every poll and
@@ -137,8 +138,9 @@ typedef struct {
     unsigned long rx_bad;     /* frames received broken (bad FCS, too long, not parsed), counting
                                  up: the rate policy's frame errors */
     unsigned long tx_lt, tx_retx;   /* (0.9.0, #51) holding forward, our LTs sent new, and sent
-                                 again, counting up (written only while we hold forward): how
-                                 the far end takes our frames (V90M_OPT_HST_ADAPT) */
+                                 again, counting up (written at each frame built holding
+                                 forward): how the far end takes our frames
+                                 (V90M_OPT_HST_ADAPT) */
     int      recover;         /* holding forward: LTs out, credit given, and nothing acknowledged
                                  for 2 x T401 (the line not stopped); once per 2 x T401. The pump
                                  clears it (recovery, spec "Rate changes") */

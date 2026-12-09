@@ -216,7 +216,7 @@ static void role(void)
 static void fbegin(const char *name, int code, int cap)
 {
     begin(name, code, ALL_RATES, 6, 0);
-    h.ad = 1;
+    h.ad = HST_AD_CAP;
     h.link.cap_fwd_code = (uint8_t)cap;
 }
 
@@ -314,13 +314,13 @@ static void level(void)
     CHECK_EQ_I(suphst_level_db(2000, 9), 710);
 
     begin("level: from 6 dB under; clean windows leave it", 4, ALL_RATES, 6, 0);
-    h.lv = 1;
+    h.ad = HST_AD_LVL;
     CHECK_EQ_I(h.lv_db, 6);
     CHECK_EQ_I(lrun(MS(70000), 80, 0, NULL), 0);
     CHECK_EQ_I(h.lv_db, 6);
 
     begin("level: 4.8 % again, a step quieter at 20 s", 4, ALL_RATES, 6, 0);
-    h.lv = 1;
+    h.ad = HST_AD_LVL;
     CHECK_EQ_I(lrun(MS(25000), 80, 20, &at), SUPHST_QUIETER);
     CHECK_EQ_I(at, MS(HST_LV_MS) + 1);
     CHECK_EQ_I(h.lv_db, 9);
@@ -349,7 +349,7 @@ static void level(void)
     CHECK_EQ_I(h.lv_len, MS(HST_LV_MS));
 
     begin("level: under 20 LTs the window goes on; a change begins it again", 4, ALL_RATES, 6, 0);
-    h.lv = 1;
+    h.ad = HST_AD_LVL;
     CHECK_EQ_I(lrun(MS(20000) + 1, 17000, 1, NULL), 0);            /* 20 s, 9 LTs each again: 18 sent ... */
     CHECK_EQ_I(lrun(MS(5000), 17000, 1, &at), SUPHST_QUIETER);     /* ... judged at 20 */
     CHECK_EQ_I(at, 17000);

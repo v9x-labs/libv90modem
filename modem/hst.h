@@ -919,6 +919,9 @@ enum { HST_XS_NONE = 0, HST_XS_CUT, HST_XS_GAP, HST_XS_WAIT };
 #define HST_AD_FALL_PCT        10
 #define HST_AD_HOLD_MS      60000
 #define HST_AD_HOLD_MAX_MS 960000
+/* hst_t.ad: which of the two rules run (ans_start_hst) */
+#define HST_AD_CAP 1    /* the forward ceiling's (suphst_fwd) */
+#define HST_AD_LVL 2    /* the level's (suphst_lvl) */
 /* (0.9.0, #51) with ANS_OPT_HST_ADAPT and not ANS_OPT_HST_FULL_LEVEL
  * (suphst.c suphst_lvl): our level, holding forward, between
  * HST_LV_MIN_DB and HST_LV_MAX_DB under the configured one in
@@ -975,9 +978,9 @@ enum {
 
 typedef struct {
     hst_link_t    link;               /* the mailbox: zeroed at ANS_HST_WAIT, never again in the call */
-    int32_t       ad, lv;             /* (#51) the forward ceiling's rule on (ANS_OPT_HST_ADAPT, not
-                                         _FWD_FULL), the level's (not _FULL_LEVEL): near the top,
-                                         where each sample's test of them is cheap (cost) */
+    int32_t       ad;                 /* (#51) HST_AD_*: the forward ceiling's rule on (ANS_OPT_HST_ADAPT,
+                                         not _FWD_FULL), the level's (not _FULL_LEVEL); 0 both off.
+                                         Not 0: ANS_HST runs the scheme ans_hst_ad (tick_ad) */
     hst_det_t     det;                /* ANS_HST_WAIT's detector; its receivers are the back channel's */
     hst_btx_t     btx;                /* holding the back channel (a reversal, Task 21) */
     hst_ftx_t     ftx;                /* the forward transmitter */
@@ -1039,7 +1042,7 @@ typedef struct {
     uint32_t      ad_epoch;           /* link.epoch then: a change begins a new one */
     int32_t       ad_hold;            /* samples before a lift may come */
     int32_t       ad_hold_len;        /* the next fall's hold, samples */
-    /* (0.9.0, #51) our level (ANS_OPT_HST_ADAPT; suphst.c suphst_lvl; lv, on: at the top) */
+    /* (0.9.0, #51) our level (ANS_OPT_HST_ADAPT; suphst.c suphst_lvl; HST_AD_LVL, on: at the top) */
     int32_t       lv_db;              /* dB under the configured level now */
     int32_t       lv_dir;             /* +1 the last step quieter, -1 louder */
     int32_t       lv_moved;           /* the window now judged follows a step */

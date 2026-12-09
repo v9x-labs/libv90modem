@@ -1365,8 +1365,10 @@ ours or the far end's is under way. Holding back it does not run.
 
 The counts are the endpoint's own (`v90m_ec_status.tx_i`, `tx_i_retx`),
 which it gives the modem through the HST mailbox: no host report is
-needed. Off, every call goes exactly as before (two tests a sample while
-we hold forward); `v90m_mem_size()` unchanged.
+needed. Off, every call goes exactly as before, at no cost: the rules
+run in a tick of their own (`modem/ans_hst.c` `tick_ad`), which only the
+option selects, and the endpoint gives its counts once per frame it
+builds; `v90m_mem_size()` unchanged.
 
 
 ### The training watch

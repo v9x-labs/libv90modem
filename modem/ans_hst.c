@@ -227,6 +227,15 @@ static int cut_getbit(void *u)
     return b;
 }
 
+/* hst_t.ad (HST_AD_*): with ANS_OPT_HST_ADAPT, the forward ceiling's rule
+ * unless ANS_OPT_HST_FWD_FULL, the level's unless ANS_OPT_HST_FULL_LEVEL */
+static int ad_rules(const answer_t *a)
+{
+    unsigned o = a->cfg.v8_opts;
+    if (!(o & ANS_OPT_HST_ADAPT)) return 0;
+    return (o & ANS_OPT_HST_FWD_FULL ? 0 : HST_AD_CAP) | (o & ANS_OPT_HST_FULL_LEVEL ? 0 : HST_AD_LVL);
+}
+
 void ans_start_hst_xid(answer_t *a)
 {
     hst_t *h = &a->u.hst;
@@ -234,8 +243,7 @@ void ans_start_hst_xid(answer_t *a)
     h->xs = HST_XS_CUT; h->xt = 0;
     h->code = h->next = HST_XID_OPEN_CODE;
     h->lane = h->link.back300 ? 1 : 0;
-    h->ad = (a->cfg.v8_opts & (ANS_OPT_HST_ADAPT | ANS_OPT_HST_FWD_FULL)) == ANS_OPT_HST_ADAPT;
-    h->lv = (a->cfg.v8_opts & (ANS_OPT_HST_ADAPT | ANS_OPT_HST_FULL_LEVEL)) == ANS_OPT_HST_ADAPT;
+    h->ad = ad_rules(a);
     suphst_start(h);                      /* the rules' state (suphst.c) */
     h->la_seen = 1;                       /* no post-LA retrain: the XID agreed the rates */
     h->cut = 0;
@@ -251,8 +259,7 @@ void ans_start_hst(answer_t *a, int det)
     int cap;
     h->code = h->next = HST_OPEN_CODE;
     h->lane = det == HST_DET_300 ? 1 : 0;
-    h->ad = (a->cfg.v8_opts & (ANS_OPT_HST_ADAPT | ANS_OPT_HST_FWD_FULL)) == ANS_OPT_HST_ADAPT;
-    h->lv = (a->cfg.v8_opts & (ANS_OPT_HST_ADAPT | ANS_OPT_HST_FULL_LEVEL)) == ANS_OPT_HST_ADAPT;
+    h->ad = ad_rules(a);
     suphst_start(h);                      /* the rules' state (suphst.c) */
     h->link.offer_rates = rates_under(a->max_down);       /* decision 20 */
     cap = best_code(rates_under(a->max_up));
@@ -265,6 +272,7 @@ void ans_start_hst(answer_t *a, int det)
     hst_ftx_init(&h->ftx, hst_level(a), fwd_getbit, a);
     hst_ftx_train(&h->ftx, h->code, 1);
     ans_enter(a, ANS_HST); a->t = 0;
+    if (h->ad) a->s = &ans_hst_ad;        /* V90M_OPT_HST_ADAPT's rules: their own tick (tick_ad) */
 }
 
 static int16_t tick_wait(answer_t *a, int16_t rx)
@@ -911,7 +919,7 @@ static int16_t tick_xid(answer_t *a, int16_t rx)
         h->link.fwd_code = h->code;
         a->retraining = 0;                /* RATES, then DATA_MOVING */
         h->xs = HST_XS_NONE;
-        a->s = &ans_hst;                  /* the switch done: ANS_HST's own scheme */
+        a->s = h->ad ? &ans_hst_ad : &ans_hst;   /* the switch done: ANS_HST's own scheme */
     }
     return tx;
 }
@@ -978,7 +986,6 @@ static int16_t tick_hst(answer_t *a, int16_t rx)
                 a->bitrate = h->link.tx_bps = 2400 * h->code;
                 h->link.fwd_code = h->code;
             }
-            if (h->ad && h->rev == HST_REV_NONE && h->link.agreed_rates) fwd_ceiling(a);
             if (h->rev == HST_REV_NONE && h->link.agreed_rates) rate_fwd(a);
             /* the back channel is continuous: 5 s without it is a caller gone.
              * Its carrier is a receiver's lock, not the carrier detect: the
@@ -986,7 +993,6 @@ static int16_t tick_hst(answer_t *a, int16_t rx)
              * back channel at all (the Task 13 review), and never locks one */
             if (hst_brx_locked(&h->det.rx[0]) || hst_brx_locked(&h->det.rx[1])) h->quiet = 0;
             else if (++h->quiet > MS(HST_LOST_MS)) { ans_fail(a, ANS_END_LOST); return 0; }
-            if (h->lv && h->rev == HST_REV_NONE && h->link.agreed_rates) level_watch(a);
         } else if (h->rev == HST_REV_NONE) {
             back_watch(a);
             if (h->link.role == HST_ROLE_BACK && h->link.agreed_rates) rate_back(a);
@@ -1006,6 +1012,25 @@ static int16_t tick_hst(answer_t *a, int16_t rx)
 static int16_t tick(answer_t *a, int16_t rx)
 {
     return a->phase == ANS_HST_WAIT ? tick_wait(a, rx) : tick_hst(a, rx);
+}
+
+/* ANS_HST's tick with V90M_OPT_HST_ADAPT (hst_t.ad; the scheme
+ * ans_hst_ad, which ans_start_hst and the XID switch set in place of the
+ * phase's own): the sample as without the option, then, holding forward,
+ * connected, no reversal in progress, the ceiling's rule and the level's
+ * (which waits while a change of ours or the far end's is under way).
+ * Without the option tick_hst tests nothing for them: a test there, each
+ * sample, cost more than main's +0.1 % allows */
+static int16_t tick_ad(answer_t *a, int16_t rx)
+{
+    hst_t *h = &a->u.hst;
+    int16_t tx = tick_hst(a, rx);
+    if (a->phase == ANS_HST && a->connected && h->link.role == HST_ROLE_FWD && h->rev == HST_REV_NONE
+        && h->link.agreed_rates) {
+        if (h->ad & HST_AD_CAP) fwd_ceiling(a);
+        if (h->ad & HST_AD_LVL) level_watch(a);
+    }
+    return tx;
 }
 
 /* ours (the host has had the endpoint release first and waited for its
@@ -1061,3 +1086,5 @@ const ans_scheme_t ans_hst = { tick, cleardown, retrain, NULL, snr_den, NULL, NU
  * tick_xid): the same scheme but its tick, so that tick_hst, at every sample
  * of every HST call, tests nothing for the switch */
 const ans_scheme_t ans_hst_switch = { tick_xid, cleardown, retrain, NULL, snr_den, NULL, NULL, 0 };
+/* ANS_HST with V90M_OPT_HST_ADAPT: the same scheme but its tick (tick_ad) */
+const ans_scheme_t ans_hst_ad = { tick_ad, cleardown, retrain, NULL, snr_den, NULL, NULL, 0 };

@@ -141,6 +141,13 @@ void v42ec__mnp_next(v42ec_t *e)
     if (e->state == V42EC_CONNECTED) feed_mnp(e);
     n = mnp_tx_frame(m, f);
     if (n <= 0) return;
+    if (m->hst_role == HST_ROLE_FWD && e->link_get && !e->link_none) {
+        /* (#51) holding HST forward: our LTs sent new and again, to the
+         * mailbox at each frame, where they change (none at a bit: cost) */
+        int st = HST_LINK_NONE;
+        hst_link_t *L = e->link_get(e->link_ctx, &st);
+        if (L && st == HST_LINK_ON) { L->tx_lt = m->tx_lt; L->tx_retx = m->tx_retx; }
+    }
     if (m->tx_framing == 3) {
         if (!e->hdlc_tx_on) { e->hdlc_tx_on = 1; v42hdlc_tx_flags(&e->htx, 2); }
         (void)v42hdlc_tx_frame(&e->htx, f, n, 0);
