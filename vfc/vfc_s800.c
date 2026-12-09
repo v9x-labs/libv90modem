@@ -206,12 +206,11 @@ static int f8_bit(vfc_f8rx_t *r, int b)
     return 1;
 }
 
-int vfc_f8rx_tick(vfc_f8rx_t *r, int16_t x)
+void vfc_f8rx_lp(vfc_f8rx_t *r, int16_t x, int32_t *yr, int32_t *yi)
 {
     int32_t c = sintab[((r->ph >> 22) + SIN_N / 4) & SIN_MASK], s = sintab[(r->ph >> 22) & SIN_MASK];
     int32_t ar = 0, ai = 0;
-    unsigned i, j, p;
-    int got = 0;
+    unsigned i, j;
     r->ph += r->dph;
     /* x e^{-j wt}, then the lowpass */
     r->zr[r->pos] = (int16_t)(((int32_t)x * c) >> 15);
@@ -220,15 +219,22 @@ int vfc_f8rx_tick(vfc_f8rx_t *r, int16_t x)
     for (i = 0, j = r->pos; i < VFC_F8_TAPS; i++, j = j + 1 == VFC_F8_TAPS ? 0 : j + 1) {
         ar += vfc_f8_lp[i] * r->zr[j]; ai += vfc_f8_lp[i] * r->zi[j];
     }
-    ar >>= 14; ai >>= 14;
+    *yr = ar >> 14; *yi = ai >> 14;
+}
+
+int vfc_f8rx_dec(vfc_f8rx_t *r, int32_t ar, int32_t ai, int pick)
+{
+    unsigned i, p = r->p;
+    int got = 0;
     /* the symbol phase: the most energy over the last 64 symbols or so,
      * moved only for 20 % more (a move costs one decision) */
-    p = r->p;
-    r->e[p] += (int64_t)ar * ar + (int64_t)ai * ai - (r->e[p] >> 6);
-    if (p == 9) {
-        unsigned b = 0;
-        for (i = 1; i < 10; i++) if (r->e[i] > r->e[b]) b = i;
-        if (5 * r->e[b] > 6 * r->e[r->best]) r->best = (uint8_t)b;
+    if (pick) {
+        r->e[p] += (int64_t)ar * ar + (int64_t)ai * ai - (r->e[p] >> 6);
+        if (p == 9) {
+            unsigned b = 0;
+            for (i = 1; i < 10; i++) if (r->e[i] > r->e[b]) b = i;
+            if (5 * r->e[b] > 6 * r->e[r->best]) r->best = (uint8_t)b;
+        }
     }
     if (p == r->best) {
         if (r->have) {
@@ -243,4 +249,11 @@ int vfc_f8rx_tick(vfc_f8rx_t *r, int16_t x)
     }
     r->p = (uint8_t)(p == 9 ? 0 : p + 1);
     return got;
+}
+
+int vfc_f8rx_tick(vfc_f8rx_t *r, int16_t x)
+{
+    int32_t ar, ai;
+    vfc_f8rx_lp(r, x, &ar, &ai);
+    return vfc_f8rx_dec(r, ar, ai, 1);
 }

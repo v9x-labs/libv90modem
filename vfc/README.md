@@ -57,7 +57,8 @@ Integer only, no allocation, no globals.
                      test_rx (the decoder on vfc_p9's and vfc_p7's points,
                      and the whole receiver over sim/v32line), test_ans
                      (vfc_ans in whole calls against sim/vfccall), test_call
-                     (vfc_call in whole calls against vfc_ans), and
+                     (vfc_call in whole calls against vfc_ans), test_id
+                     (vfc_call's ID receiver under the answer tone), and
                      test_replay (`make replay`: vfc_ans on the three recorded
                      Courier calls, vfc_call on the five c12 calls, not part
                      of `make test`; with
@@ -97,8 +98,9 @@ and `test/api/test_vfc_api.c`.
 | the same against what the bench sent live in vfc_p10 (CONNECT 14400/VFC) | test_replay: the capture's sent mu-law, sample by sample; the ID with the 2100 Hz tone fitted out of both in 10 ms blocks; the start-up placed by its marker, n_idle searched (242) | ID 26.2 dB at gain 1.001 from the tone's first sample; start-up 37.8 dB at gain 0.999: the mu-law limit |
 | the caller's frames C0-C4 | test_s800: a 1025 Hz channel from the spec's rules, clean, with our own echo at its level plus noise, and with the 3429-off frames; test_replay: p8, p9, p10 | every frame, every copy |
 | the answerer on real Courier calls | test_replay: vfc-p8-call1, vfc-p9-call1 and vfc-p10-call1 (bench captures, 2026-12-08), the 800 Hz found, its C frames decoded, training, sequence 2, the Courier's R FFC5 and E 004A, then its data | C0-C4 x7, x4, x4, x4, x10 each; 576, 575 and 578 ODP characters (the Courier's PPP); a second before each call's end 18868, 12357 and 12410 frames, 0 shell errors, 0 trellis violations, 21.8, 23.0 and 21.9 dB |
-| the caller, whole calls | test_call: vfc_call against vfc_ans over sim/v32line, the same three lines (our hybrid 12 dB down), and the ID under V.8's ANSam; an answer tone without the ID; api test_vfc_api: our caller and our answerer through the API, and our caller against an answerer without V.FC | the 800 Hz 11,540 samples after the onset found (within a sample of the tone's first heard); records zero; 60000 bits each way, 0 wrong; no ID: VFCC_NONE, nothing sent |
+| the caller, whole calls | test_call: vfc_call against vfc_ans over sim/v32line, the same three lines (our hybrid 12 dB down), and the ID under V.8's ANSam; ANSam and the plain tone reversing every 475 ms (the third at 1.425 s); an answer tone without the ID; api test_vfc_api: our caller and our answerer through the API, and our caller against an answerer without V.FC | the 800 Hz 11,540 samples after the onset found (within a sample of the tone's first heard); records zero; 60000 bits each way, 0 wrong; no ID: VFCC_NONE, nothing sent |
 | the caller on real calls | test_replay: vfc-c12-1..5 (v90d calling the Courier, 5 of 5 CONNECT 14400/VFC): the heard side through vfc_call, what it sends against what v90d sent | onset at the bench's sample, 800 Hz +11540; A0-A6 x4 (A6 x1), the Courier's six records zero, R FFC5, E 004A, data reached; 800 Hz, marker, probe, channel, training 1, sequence 2 to its 01010101: 36.2-39.6 dB each |
+| the ID under the tone | test_id: vfc_ans's ID under ANSam and the plain tone into vfc_call, the third reversal swept from 1.225 s to 1.45 s at several ID alignments; the tone 6, 11 and 16 dB over the ID, 2 and 4.5 Hz off; any tone phase; no ID | the ID heard every time, each reversal caught once, none without; no ID: not heard |
 | through answer.c and the API | test_answer_vfc, api test_vfc_api: 800 Hz under ANSam (and plain ANS), data both ways, the caller gone (`ANS_END_LOST` after 1.04 s); other callers with the option on | 0 bits wrong; V.8 + V.32bis, AA + V.32bis, V.22bis unchanged |
 
 ## The caller (vfc_call)
@@ -106,8 +108,8 @@ and `test/api/test_vfc_api.c`.
 States, as `vfc_call.h` lists them: `VFCC_WATCH` (a 2100 Hz tone held, its
 onset is found back in a ring of the last 1024 samples, the first above an
 eighth of its peak after 8 quiet ones; the ring replayed into the ID
-receiver, 2000 Hz GPA under the tone after a 2100 Hz canceller; "ROCK"
-after 32 ones is the ID), then 11,540 samples after the onset, to the
+receiver, 2000 Hz GPA under the tone after the tone is cancelled; "ROCK"
+after 32 ones is the ID; see "The ID under the tone"), then 11,540 samples after the onset, to the
 sample (spec 10 row 2): `VFCC_800` with the ID, `VFCC_NONE` without (we
 send nothing). `VFCC_S800`: our 800 Hz, 16 ms silence, marker, probe, then
 the 1025 Hz channel (pulse 800c, GPC, register 0x555555): 85 alternation
@@ -130,11 +132,35 @@ the Courier's A2 differed in each c12 call (none spec 4.2's), the rest were
 c12-2 sample for sample there; in c12-3..5 ours and v90d's part within a
 few symbols of the 01010101, whatever our count (not yet explained).
 
-**The ID under ANSam.** The ID receiver's 2100 Hz canceller steps 1/2:
-at 1/16 the 15 Hz AM of V.8's ANSam left errors in "ROCK" itself (our
-own answerer's tone with V.8 on). Its bits are wrong for some 25 after
-each reversal, so a third reversal later than about 1.36 s after the
-onset would cost the ID (V.25 allows 450 +- 25 ms; ours are 450).
+**The ID under the tone** (issue #70). The tone is cancelled against
+three references, 2100 Hz and the 2085 and 2115 Hz side tones of ANSam's
+15 Hz AM, each a cos and sin weight learned at 2^-11 a sample: a notch
+narrow enough to keep the ID round 2100 Hz, with weights that stay the
+tone's. A tone off 2100 Hz is followed by turning the references (the
+weights' drift integrated, to 5 Hz). The reversals (V.25: 450 +- 25 ms,
+ANSam's too) are caught, not learned: the samples go through 9 late, and
+a sample is a reversal's first when the received samples from it sum
+under zero against the tone as estimated over each of its first three,
+and under minus half the tone's power over eight. The weights turn over
+there. The ID can hide the tone at that sample, so the reversal can be
+caught a sample or two off; four more paths run for 80 ms, the reversal 2
+and 1 samples earlier and 1 and 2 later, and any path's "ROCK" is the
+ID. The frame receiver's symbol phase is picked by how close each
+phase's steps fall to the quadrants, not by energy (past the notch the
+energy's peak sits at the eye's edge).
+
+Before #70 one weight pair stepped 1/4 a sample and took the ID round
+2100 Hz with the tone, each reversal was learned through (bits wrong for
+some 25 after it), and the symbol phase went by energy. test_id, the
+third reversal swept from 1.225 s to 1.45 s at five alignments of the ID
+against the tone: 303 of 475 watches under ANSam lost the ID then (311
+of 475 under the plain tone, and 26 of 64 with no reversal near the ID),
+0 now; the same at the 6 dB of test_call's answerer, 16 dB, and 2 and 4.5
+Hz off. The c12 replays heard the ID before and after. A reversal in the
+answer tone's last 10 ms also cost the 800-baud part: its tail set the
+alternation detector's reference over the marker; the reference now waits
+40 ms after the tone, not 30 (test_call's "ANSam late", reversals every
+475 ms, failed there before).
 
 **Limits.** As the answerer's. The caller has no bench call yet: replayed
 c12 only.

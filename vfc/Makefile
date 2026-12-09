@@ -19,7 +19,7 @@ LIB_HDR := vfc.h vfc_priv.h vfc_s800.h vfc_ans.h vfc_call.h ../modem/ec.h ../mod
 SIM_SRC := ../sim/v32line.c ../sim/g711.c ../sim/noise.c ../sim/filt.c ../sim/resamp.c ../sim/channel.c ../sim/vfccall.c
 TST_HDR := test/tv.h ../test/test.h
 DATA    := -DVFC_DATA_DIR="\"$(CURDIR)/test/data\""
-TESTS   := test_code test_mod test_trn test_rx test_s800 test_ans test_call
+TESTS   := test_code test_mod test_trn test_rx test_s800 test_ans test_call test_id
 
 .PHONY: all test test-arm tables clean build-tests build-tests-arm print-tests print-tests-arm replay cost
 all: test

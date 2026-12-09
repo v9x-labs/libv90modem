@@ -49,7 +49,7 @@ static int compare(const uint8_t *got, uint32_t n_got, uint32_t seed, uint32_t n
     return bad;
 }
 
-typedef struct { const char *name; double echo_db, c_echo_db, noise, foff, ppm; int mulaw, delay, no_id, ansam; } call_case;
+typedef struct { const char *name; double echo_db, c_echo_db, noise, foff, ppm; int mulaw, delay, no_id, ansam, rev; } call_case;
 
 static void test_call(const call_case *cc)
 {
@@ -68,6 +68,7 @@ static void test_call(const call_case *cc)
     printf("call %s: echo %.0f / %.0f dB, noise %.0f dBm0, %.1f Hz, %.0f ppm, %s, delay %d%s\n",
            cc->name, cc->echo_db, cc->c_echo_db, cc->noise, cc->foff, cc->ppm, cc->mulaw ? "mu-law" : "linear", cc->delay,
            cc->no_id ? ", no ID" : "");
+    if (cc->rev) printf("  the tone reversed every %d ms\n", cc->rev * 1000 / FS);
     cio.g.s = 0xCA11u; cio.g.n = 0; cio.s.b = got_c; cio.s.n = 0; cio.s.max = NBITS;
     vfc_call_init(&c, 4096, io_get, io_put, &cio);
     io.g.s = 0x5EED1u; io.g.n = 0; io.s.b = got_a; io.s.n = 0; io.s.max = NBITS;
@@ -80,6 +81,7 @@ static void test_call(const call_case *cc)
     v32line_init(&line, &cfg);
     ansam_init(&ans, FS, 4000, 1);
     if (!cc->ansam) ansam_plain(&ans);
+    if (cc->rev) ans.rev_period = cc->rev;
     for (n = 0; n < end; n++) {
         int16_t a_rx;
         /* the answerer: 0.5 s of silence, then its tone (and the ID) */
@@ -111,8 +113,9 @@ static void test_call(const call_case *cc)
         int32_t k, pk = 0, first = -1;
         for (k = 0; k < HEARD; k++) if (abs(cs.heard[k]) > pk) pk = abs(cs.heard[k]);
         for (k = 0; k < HEARD && first < 0; k++) if (abs(cs.heard[k]) > pk / 10) first = k;
-        printf("  caller: state %d err %d; onset %d (the tone sent at %d, heard from %d), 800 Hz at %d (+%d)\n",
-               c.state, c.err, (int)c.onset, tone_at, first, cs.at800, cs.at800 - (int)c.onset);
+        printf("  caller: state %d err %d; onset %d (the tone sent at %d, heard from %d), 800 Hz at %d (+%d); reversals %d\n",
+               c.state, c.err, (int)c.onset, tone_at, first, cs.at800, cs.at800 - (int)c.onset, c.rev_n);
+        CHECK_EQ_I(c.rev_n, 3);     /* the third before our 800 Hz, at 1.35 s or 1.425 s */
         CHECK_EQ_I(cs.at800 - c.onset, VFC_C_ONSET_TO_800);
         CHECK(c.onset - first >= -1 && c.onset - first <= 1);
     }
@@ -146,11 +149,13 @@ static void test_call(const call_case *cc)
 int main(void)
 {
     static const call_case calls[] = {
-        { "clean",   300, 300, -70, 0.0,   0, 0,  40, 0, 0 },
-        { "a line",   25,  25, -50, 2.0, -20, 1, 120, 0, 0 },
-        { "echo",     25,  12, -50, 0.0,   0, 1, 120, 0, 0 },     /* our hybrid only 12 dB down */
-        { "no ID",   300, 300, -70, 0.0,   0, 0,  40, 1, 0 },
-        { "ANSam",    25,  25, -50, 0.0,   0, 1, 120, 0, 1 },  /* V.8's tone: its AM and reversals over the ID */
+        { "clean",   300, 300, -70, 0.0,   0, 0,  40, 0, 0, 0 },
+        { "a line",   25,  25, -50, 2.0, -20, 1, 120, 0, 0, 0 },
+        { "echo",     25,  12, -50, 0.0,   0, 1, 120, 0, 0, 0 },     /* our hybrid only 12 dB down */
+        { "no ID",   300, 300, -70, 0.0,   0, 0,  40, 1, 0, 0 },
+        { "ANSam",    25,  25, -50, 0.0,   0, 1, 120, 0, 1, 0 },  /* V.8's tone: its AM and reversals over the ID */
+        { "ANSam late", 25, 25, -50, 0.0,  0, 1, 120, 0, 1, 3800 },  /* V.25's slowest reversals: the third at 1.425 s (issue #70) */
+        { "ANS late", 25,  25, -50, 1.0,  20, 1, 120, 0, 0, 3800 },
     };
     unsigned i;
     for (i = 0; i < sizeof calls / sizeof calls[0]; i++) test_call(&calls[i]);
