@@ -652,8 +652,10 @@ default; #51). Holding HST's forward channel, our ceiling follows how
 the far end takes our frames instead of staying at 9600: 30 s (and 50
 LTs sent) with under 2 % of them resends lifts it to 14400, so that
 the far end's next 0x3R takes us up; above 9600, 10 s (and 20 LTs) with
-10 % or more sent again puts it back at 9600 for the far end's next
-request, with no lift for a minute, doubled at each such fall up to 16
+10 % or more sent again puts it back at 9600 and we step down to it
+ourselves, as holder (our LN 0x2R, then our short training; the
+endpoint hands our own 0x2R back once its LN is out, `hst_link_t.ln_own`,
+new), with no lift for a minute, doubled at each such fall up to 16
 minutes. Each is a decision record: new rule `V90M_RULE_HST_CAP`
 (`hst_cap`), new cause `V90M_CAUSE_TX_AGAIN` (`tx_again`) for the fall,
 `rx_bps_to` the ceiling. `V90M_OPT_HST_FWD_FULL` still wins. The counts
@@ -672,12 +674,15 @@ and `V90M_RULE_HST_LOUDER` (`hst_louder`), action repair, cause
 `level` (the steps, back when worse, the bounds, the longer windows),
 `test_answer_hst`
 `courier_lift` (case 59: a Courier-like caller's 0x36 left at 9600, the
-lift 30 s on, its next 0x36 by marks to 14400, the data intact), and
+lift 30 s on, its next 0x36 by marks to 14400, the data intact),
 `courier_level` (case 60: a caller that loses every 10th of our LTs, sim
 `hstcall_cfg.lose_all` and `mnppeer_cfg.rx_lose_every`, new: a step
 quieter to 9 dB under, then back at the bound, each by our short
-training; the data intact). Whether a Courier V.Everything takes our
-level steps well is not yet known.
+training; the data intact) and `courier_fall` (case 61: a caller that
+loses every 5th of our LTs above 9600, sim `hstcall_cfg.lose_above`, new:
+the fall, our 0x24 and our training at 9600, its receiver following; the
+data intact). Whether a Courier V.Everything takes our level steps well,
+or follows a holder's 0x2R, is not yet known.
 
 ### Changed, answering: HST under the supervisor (the link supervisor's stage 6)
 

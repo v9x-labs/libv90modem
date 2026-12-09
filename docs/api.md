@@ -1351,9 +1351,12 @@ which a rate change or a reversal starts afresh (`modem/suphst.c`
   sent again puts it back at 9600 (`hst_cap`, `V90M_ACT_RATE_DOWN`, cause
   `tx_again`, `rx_bps_to` 9600), and no lift comes for a minute, doubled
   at each such fall up to 16 minutes and halved (not under a minute) at
-  each window above 9600 with under 2 % sent again. The rate in force
-  stays until the far end next asks for one, which is then carried out at
-  9600 at most.
+  each window above 9600 with under 2 % sent again. We then change rate
+  ourselves, as holder: our LN 0x2R at 9600 (the endpoint holds our LTs
+  from it), and once it is out our short training there, the far end's
+  receiver following it as it follows a retrain of ours (a retrain counted
+  ours, `v90m_get_restarts`). In simulation only: whether a Courier
+  V.Everything follows a holder's 0x2R is for the bench to show.
 
 Our level follows the same share, holding forward, unless
 `V90M_OPT_HST_FULL_LEVEL` is also set (`suphst_lvl`, `HST_LV_*`). Without

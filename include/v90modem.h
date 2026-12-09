@@ -602,9 +602,10 @@ typedef enum {
  * with rule V90M_RULE_HST_CAP, action V90M_ACT_RATE_UP), so that the far
  * end's next 0x3R takes us up. Above 9600, 10 s and 20 LTs sent at 10 %
  * or more: the ceiling back at 9600 (action V90M_ACT_RATE_DOWN, cause
- * V90M_CAUSE_TX_AGAIN) for the far end's next request; not lifted again
- * for 1 min, doubled at each such fall up to 16 min, halved at each
- * window above 9600 under 2 %.
+ * V90M_CAUSE_TX_AGAIN), and our own 0x2R at 9600 as holder: our LN, then
+ * our short training there (a retrain counted ours; simulation only,
+ * untried on a real modem); not lifted again for 1 min, doubled at each
+ * such fall up to 16 min, halved at each window above 9600 under 2 %.
  * Our level too, holding forward, unless V90M_OPT_HST_FULL_LEVEL: from 6
  * dB under the configured one, 3 to 9 dB under in 3 dB steps; a window of
  * 20 s and 20 LTs sent with 2 % or more of them resends tries a step (the
