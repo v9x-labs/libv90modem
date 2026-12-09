@@ -164,7 +164,11 @@ static void test_out_of_step(void)
             vfc_rx_data_begin(&r, rt);
             for (n = 0; n < 6000; n++) {
                 if (kind == 0) {
-                    vfc_rx_put_point(&r, (int32_t)lround(rng_gauss(&g) * sd * 256), (int32_t)lround(rng_gauss(&g) * sd * 256));
+                    /* y drawn first, then x, in their own statements: as two
+                     * arguments of one call the order was the compiler's (gcc
+                     * on x86-64 drew y first, clang x; the golden is gcc's) */
+                    double gy = rng_gauss(&g), gx = rng_gauss(&g);
+                    vfc_rx_put_point(&r, (int32_t)lround(gx * sd * 256), (int32_t)lround(gy * sd * 256));
                 } else {
                     vfc_pt_t p = vfc_enc_symbol(&e), q;
                     cs = cs * 1103515245u + 12345u;

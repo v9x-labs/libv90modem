@@ -322,7 +322,7 @@ static void id_drift(vfc_call_t *v, int32_t e, const int32_t cs[VFCC_ID_NT][2])
     int64_t pw = ((int64_t)wc * wc + (int64_t)ws * ws) >> 12;
     int64_t q = ((int64_t)cs[0][0] * ws - (int64_t)cs[0][1] * wc) >> 15;
     if (pw <= ((int64_t)1 << 30)) return;          /* no tone learned yet */
-    v->id_df += (int32_t)(((((int64_t)e * q) << 16) / pw) >> ID_DF_SH);
+    v->id_df += (int32_t)((((int64_t)e * q * 65536) / pw) >> ID_DF_SH);   /* * 65536, not << 16: e * q is often negative */
     if (v->id_df > ID_DF_MAX) v->id_df = ID_DF_MAX; else if (v->id_df < -ID_DF_MAX) v->id_df = -ID_DF_MAX;
 }
 
