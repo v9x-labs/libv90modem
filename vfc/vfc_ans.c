@@ -18,8 +18,10 @@
 /* the receiver's symbols: 0 is the caller's first 2-point symbol */
 #define RX_PRE          (VFC_S1_LEN + VFC_SBAR_LEN)     /* 437 */
 #define RX_SWITCH       (T1_SWITCH - RX_PRE)            /* 8191 */
-#define RX_SEQ2         (RX_SWITCH + 71)    /* our sequence 2: the switch heard + 24.3 ms (6.1);
-                                               a symbol is out 12 symbols after its centre */
+#define RX_SEQ2         (RX_SWITCH + 56)    /* our sequence 2's S at the switch heard + 24.0 ms,
+                                               where vfc_p8, p9 and p10 sent it (6.1 gives 24.3): decided on
+                                               symbol k, S leaves about 26 symbols (7.7 ms) after
+                                               k's centre (receiver and modulator delays) */
 #define RX_KNOWN_END    (RX_SWITCH + 100)   /* known symbols up to here: the caller's zeros run
                                                until our sequence 2 reaches it */
 #define RX_E_MAX        (RX_KNOWN_END + 2600)   /* its sequence 2 (1991 symbols) and E by then */

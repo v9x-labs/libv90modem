@@ -220,7 +220,7 @@ found by its line at 1425 Hz, sets A0 298 ms after its onset; our frames
 are fixed, the caller's decoded for the log;
 training 1 starts A0 + 5628 samples), `VFCA_T1` (our training
 1: ones, then zeros from symbol 8628, cut 20.7 ms after the caller's S is
-heard), `VFCA_WAIT`, `VFCA_SEQ2` (from the caller's switch + 24.3 ms) and
+heard), `VFCA_WAIT`, `VFCA_SEQ2` (from the caller's switch + 24.0 ms, where vfc_p10 sent it) and
 `VFCA_DATA`. The receiver is synchronised on the caller's S / S-bar,
 trained on its training 1 (known symbol by symbol), follows its sequence 2
 on 4-point decisions and latches R and E (four equal copies of a valid E),

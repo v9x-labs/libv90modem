@@ -14,7 +14,7 @@
  *   VFCA_WAIT  silent while the caller trains; our receiver trains on its
  *              training 1 (GPC, known symbol by symbol)
  *   VFCA_SEQ2  our sequence 2, R and E (spec 6), from the caller's ones ->
- *              zeros switch + 24.3 ms; the receiver follows the caller's
+ *              zeros switch + 24.0 ms (as vfc_p10); the receiver follows the caller's
  *              sequence 2 on 4-point decisions and finds its R and E
  *   VFCA_DATA  14400 bit/s both ways (spec 7): ours from our symbol 2267,
  *              the caller's from the symbol after its E

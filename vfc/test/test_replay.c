@@ -5,7 +5,8 @@
  * recording's own answerer having sent what the caller replied to; our
  * transmit side runs too, but nothing hears it. The receiver must find the
  * caller's data: V.42's ODP (DC1 with even parity, DC1 with odd parity) as
- * 8N1 after its E (spec 7.7). Our start-up's receive side runs on it too:
+ * 8N1 after its E (spec 7.7); our sequence 2's S must start where the
+ * bench's did, to 2 samples. Our start-up's receive side runs on it too:
  * the caller's 1025 Hz onset and its frames C0-C4, printed (the call log's
  * lines). The recordings are kept out of the tree: VFC_CAPS names their
  * directory; a missing one is skipped.
@@ -238,13 +239,28 @@ static void p10_sent(const char *dir, const char *name)
     free(x);
 }
 
+/* replay(): our sequence 2's S, its first sample over 40, against the
+ * recording's (its first after 1 s or more of quiet) */
+static int sent_seq2(const char *dir, const char *name, int from)
+{
+    double *x;
+    int n, i, q = 0, at = -1;
+    if (!(x = load_sent(dir, name, &n))) return -1;
+    for (i = from; i < n && at < 0; i++) {
+        if (fabs(x[i]) <= 40) q++;
+        else { if (q >= 8000) at = i; q = 0; }
+    }
+    free(x);
+    return at;
+}
+
 static void replay(const char *dir, const char *name, int min_odp)
 {
     static vfc_ans_t v;
     static uint8_t bits[2000000];
     sink_t s = { bits, 0, sizeof bits };
     ansam_t ans;
-    int n, i, started = 0, at800 = -1, odp = 0, chars = 0, data_at = -1, snap_snr = 0;
+    int n, i, started = 0, at800 = -1, odp = 0, chars = 0, data_at = -1, snap_snr = 0, s2_ours = -1, s2_sent;
     uint32_t snap_viol = 0, snap_bad = 0, snap_frames = 0;
     uint32_t j;
     int16_t *x = load(dir, name, &n);
@@ -257,7 +273,10 @@ static void replay(const char *dir, const char *name, int min_odp)
             if (vfc_ans_watch(&v, x[i])) { vfc_ans_start(&v, &ans); started = 1; at800 = i; }
             continue;
         }
-        (void)vfc_ans_tick(&v, x[i]);
+        {
+            int16_t y = vfc_ans_tick(&v, x[i]);
+            if (s2_ours < 0 && v.state == VFCA_SEQ2 && (y > 40 || y < -40)) s2_ours = i;
+        }
         if (data_at < 0 && vfc_ans_data(&v)) data_at = i;
         if (i == n - 8000) {
             /* a second before the recording ends (its caller hangs up there) */
@@ -289,6 +308,12 @@ static void replay(const char *dir, const char *name, int min_odp)
     CHECK_EQ_I(snap_viol, 0);
     CHECK(snap_snr >= 200);
     CHECK(snap_frames > 10000);
+    /* our sequence 2 against the bench's: p8, p9 and p10 sent its S at
+     * the caller's switch heard + 24.0 ms, and ours goes there */
+    s2_sent = sent_seq2(dir, name, at800);
+    printf("  our sequence 2's S at %d, the bench's at %d (%+d samples)\n", s2_ours, s2_sent, s2_ours - s2_sent);
+    CHECK(s2_ours > 0 && s2_sent > 0);
+    CHECK(abs(s2_ours - s2_sent) <= 2);
     free(x);
 }
 

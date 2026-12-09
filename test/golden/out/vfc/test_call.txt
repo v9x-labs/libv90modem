@@ -1,27 +1,27 @@
 call clean: echo 300 / 300 dB, noise -70 dBm0, 0.0 Hz, 0 ppm, linear, delay 40
   caller: state 6 err 0; onset 4042 (the tone sent at 4000, heard from 4042), 800 Hz at 15582 (+11540)
   frames sent C0-C4 x 7 4 4 4 11; heard A0-A6 x 4 4 4 4 4 4 2, other 0
-  its records 6: 500000 900000 100000 400000 800000 000000; its R 88C5 E 004A; ours ones 398
-  data at 9.64 s; caller 37.8 dB, answerer 37.7 dB; shell errors 0 / 0, violations 0 / 0
+  its records 6: 500000 900000 100000 400000 800000 000000; its R 88C5 E 004A; ours ones 402
+  data at 9.63 s; caller 37.8 dB, answerer 37.7 dB; shell errors 0 / 0, violations 0 / 0
   caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
 call a line: echo 25 / 25 dB, noise -50 dBm0, 2.0 Hz, -20 ppm, mu-law, delay 120
   caller: state 6 err 0; onset 4153 (the tone sent at 4000, heard from 4152), 800 Hz at 15693 (+11540)
   frames sent C0-C4 x 7 4 4 4 11; heard A0-A6 x 4 4 4 4 4 4 1, other 0
-  its records 6: 500000 900000 100000 400000 800000 000000; its R 88C5 E 004A; ours ones 418
-  data at 9.73 s; caller 21.9 dB, answerer 21.5 dB; shell errors 0 / 0, violations 0 / 0
+  its records 6: 500000 900000 100000 400000 800000 000000; its R 88C5 E 004A; ours ones 422
+  data at 9.73 s; caller 21.4 dB, answerer 21.7 dB; shell errors 0 / 0, violations 0 / 0
   caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
 call echo: echo 25 / 12 dB, noise -50 dBm0, 0.0 Hz, 0 ppm, mu-law, delay 120
   caller: state 6 err 0; onset 4122 (the tone sent at 4000, heard from 4122), 800 Hz at 15662 (+11540)
   frames sent C0-C4 x 7 4 4 4 11; heard A0-A6 x 4 4 4 4 4 4 1, other 0
-  its records 6: 500000 900000 100000 400000 800000 000000; its R 88C5 E 004A; ours ones 398
-  data at 9.71 s; caller 21.4 dB, answerer 21.9 dB; shell errors 0 / 0, violations 0 / 0
+  its records 6: 500000 900000 100000 400000 800000 000000; its R 88C5 E 004A; ours ones 402
+  data at 9.70 s; caller 21.4 dB, answerer 22.1 dB; shell errors 0 / 0, violations 0 / 0
   caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
 call no ID: echo 300 / 300 dB, noise -70 dBm0, 0.0 Hz, 0 ppm, linear, delay 40, no ID
   caller: state 7, onset 4042, ID 0; the answerer heard no 800 Hz: 1
 call ANSam: echo 25 / 25 dB, noise -50 dBm0, 0.0 Hz, 0 ppm, mu-law, delay 120
   caller: state 6 err 0; onset 4122 (the tone sent at 4000, heard from 4122), 800 Hz at 15662 (+11540)
   frames sent C0-C4 x 7 4 4 4 11; heard A0-A6 x 4 4 4 4 4 4 1, other 0
-  its records 6: 500000 900000 100000 400000 800000 000000; its R 88C5 E 004A; ours ones 398
-  data at 9.71 s; caller 22.1 dB, answerer 21.9 dB; shell errors 0 / 0, violations 0 / 0
+  its records 6: 500000 900000 100000 400000 800000 000000; its R 88C5 E 004A; ours ones 402
+  data at 9.70 s; caller 22.1 dB, answerer 22.1 dB; shell errors 0 / 0, violations 0 / 0
   caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
 vfc test_call: 207 checks, 0 failures

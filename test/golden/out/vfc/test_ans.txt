@@ -1,5 +1,5 @@
 call clean: echo 300 / 300 dB, noise -70 dBm0, 0.0 Hz, 0 ppm, linear, delay 40
-  answerer: state 5 err 0, caller's R 88C5 E 004A, data at 9.12 s, 37.7 dB; 0 shell errors, 0 trellis violations
+  answerer: state 5 err 0, caller's R 88C5 E 004A, data at 9.12 s, 37.8 dB; 0 shell errors, 0 trellis violations
   onset at 3680, A0 at 6063 (n_idle 178), training 1 at 11691; frames with another step 0
   C0 0000111101111100100000111 x8
   C1 1010101001111010010001111 x4
@@ -8,7 +8,7 @@ call clean: echo 300 / 300 dB, noise -70 dBm0, 0.0 Hz, 0 ppm, linear, delay 40
   C4 1110111101111110000001001 x10
   caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
 call a line: echo 25 / 25 dB, noise -50 dBm0, 2.0 Hz, -20 ppm, mu-law, delay 120
-  answerer: state 5 err 0, caller's R 88C5 E 004A, data at 9.16 s, 21.6 dB; 0 shell errors, 0 trellis violations
+  answerer: state 5 err 0, caller's R 88C5 E 004A, data at 9.15 s, 21.3 dB; 0 shell errors, 0 trellis violations
   onset at 3520, A0 at 5903 (n_idle 146), training 1 at 11531; frames with another step 0
   C0 0000111101111100100000111 x8
   C1 1010101001111010010001111 x4
@@ -17,7 +17,7 @@ call a line: echo 25 / 25 dB, noise -50 dBm0, 2.0 Hz, -20 ppm, mu-law, delay 120
   C4 1110111101111110000001001 x10
   caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
 call echo: echo 12 / 25 dB, noise -50 dBm0, 0.0 Hz, 0 ppm, mu-law, delay 120
-  answerer: state 5 err 0, caller's R 88C5 E 004A, data at 9.16 s, 20.8 dB; 0 shell errors, 0 trellis violations
+  answerer: state 5 err 0, caller's R 88C5 E 004A, data at 9.16 s, 21.5 dB; 0 shell errors, 0 trellis violations
   onset at 3680, A0 at 6063 (n_idle 178), training 1 at 11691; frames with another step 0
   C0 0000111101111000100001111 x9
   C1 1010101001111010010001111 x4
