@@ -195,8 +195,8 @@ typedef struct {
     uint16_t   up_at, up_raise_at;  /* units of 8192 samples (1.024 s, 16 bits): since when data
                                        mode has measured room (our last move of the rate, or the
                                        last check without room), and the last raise's landing */
-    supnote_t  note;                /* the supervisor's decisions for this engine (with
-                                       cfg.rate_up only: none without it) */
+    supnote_t  note;                /* the supervisor's decisions for this engine (modem/sup92d.c;
+                                       every one since the V.92 stage, #71) */
     uint32_t   t_cpd;
     uint32_t   t_clear;             /* sample our cleardown began */
     /* design */

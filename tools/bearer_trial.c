@@ -15,7 +15,8 @@
  *   -f FIRST  the first events this many seconds into the call (15)
  *   -o N      v90m_cfg.options for both ends, decimal (1024: V90M_OPT_ECHO_SEARCH;
  *             4096: V90M_OPT_V32_SLIP_REPAIR; 64: V90M_OPT_RETRAIN_CLEAN;
- *             32: V90M_OPT_V92_RATE_UP)
+ *             32: V90M_OPT_V92_RATE_UP; 512: V90M_OPT_V90_SLIP_REPAIR;
+ *             8: V90M_OPT_CLICK_RENEG)
  *   -g N      a pass needs the call up at the end and at least N per
  *             thousand of the data delivered right (900)
  *   -n RMS    (0.9.0, #31) a burst of noise heard by the answerer, RMS in

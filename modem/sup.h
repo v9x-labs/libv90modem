@@ -12,6 +12,7 @@
 #include "../v32/v32.h"
 #include "supnote.h"
 #include "../vfc/vfc.h"
+#include "../v92/v92_p34d.h"
 
 #define SUP_NA         (-32768)     /* a figure the pump in force does not measure */
 #define SUP_NONE_MS    0xFFFFu      /* since_hole_ms, hole_ms: none */
@@ -187,10 +188,12 @@ void sup_tick(sup_t *s, const sup_meas_t *raw, uint32_t n, unsigned gaps, unsign
 /* raw with no figures (every one SUP_NA, none of the evidence) */
 void sup_raw_clear(sup_meas_t *m);
 /* the fillers: V.34's receiver (v34dx, p34d, x2d, k56d), V.32bis's, the
- * V.90 / V.92 caller's PCM downstream */
+ * V.90 / V.92 caller's PCM downstream, the V.92 answerer's PCM upstream
+ * (its margin: modem/sup92.h) */
 void sup_from_v34up(sup_meas_t *m, const v34up_t *u, int sym_rate);
 void sup_from_v32(sup_meas_t *m, const v32_t *v);
 void sup_from_v90a(sup_meas_t *m, const v90a_t *a);
+void sup_from_v92d(sup_meas_t *m, const v92d_t *p);
 /* V.FC's receiver (vfc/vfc_rx, either role), once in data mode (data):
  * the decoded path's SNR now and its mean (err_m), the margin over
  * VFC_LIMIT_DB10, SUP_EV_DEAD under VFC_DEAD_DB10; gone_ms: how long the

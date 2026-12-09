@@ -59,6 +59,7 @@
  * its thresholds are the supervisor's rules, sup90a.c) */
 #define RT_FORGET_FRAMES 80000      /* a minute of data mode forgets a retrain */
 #define AUTO_GRACE   6667           /* still degraded within 5 s of a renegotiation for the line: retrain */
+#define T_HUNT_MS    500            /* the click renegotiation: Rd found within (about 90 ms measured), or retrain */
 #define T_SCR_MS     2000           /* 9.6.2.1.2: SCR for no more than 2000 ms */
 
 enum { U_SIL, U_S1, U_SB1, U_MD, U_S2, U_SB2, U_PP, U_TRN, U_JA, U_QUIET, U_SJ, U_SBJ, U_DILQ, U_S4, U_SB4,
@@ -115,6 +116,7 @@ void    v90a__jdp_check(v90a_t *a);
 /* modem/v90a_watch.c */
 int     v90a__renegotiate(v90a_t *a, int kind);
 void    v90a__line_watch(v90a_t *a);
+void    v90a__click_watch(v90a_t *a);
 void    v90a__watch(v90a_t *a);
 void    v90a__begin_retrain(v90a_t *a, int ours);      /* ours: 0, or why (WHY_*) */
 

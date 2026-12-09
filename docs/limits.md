@@ -200,10 +200,16 @@ Each item names where it is recorded.
   peak in a -10 dB hybrid echo) did the same. The receiver's watch then
   retrains (12 dB over for 250 ms). A clipped sample cannot be repaired at
   the sample: replacing it by 0 or keeping it leaves an error of thousands
-  of units against the 20 to 50 the decisions survive. Recovering without
-  a retrain (re-seeding the feedback after a runaway, or a feedback design
-  that cannot run away, or spectral shaping, V.90 Appendix I) is a design
-  item after the audit. (`docs/history/audit-0.6.md`, T21.9.)
+  of units against the 20 to 50 the decisions survive. (`docs/history/audit-0.6.md`, T21.9.)
+  With `V90M_OPT_CLICK_RENEG` (0.9.0, #29; off by default) the collapse
+  renegotiates at the same rates instead and the receiver refills its
+  feedback from the digital modem's Rd: data again some 1.2 s after the
+  click on V.90 and 2.7 to 5.5 s on V.92, at the rate it had (docs/api.md,
+  "The click renegotiation"). The runaway itself is unchanged: a feedback
+  design that cannot run away, or spectral shaping (V.90 Appendix I), is
+  still open, and a second click within 5 s, or one in the renegotiation,
+  still retrains. Simulation and own answerer only: Rd as a real server
+  sends it is untried.
 
 - **The V.92 answering side's own rate drop in data mode** (T21.10, done
   in 0.8.0; simulation only). Three watches ask for it. The modulus

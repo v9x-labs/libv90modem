@@ -141,7 +141,8 @@ struct v90m {
 /* options valid in .options only (0.9.0: bits 16 and up being all taken, so one below them that no modulation uses) */
 #define V90M_OPTS_FIELD (V90M_OPT_NO_V8 | V90M_OPT_HST_FWD_FULL | V90M_OPT_HST_FULL_LEVEL | V90M_OPT_DECISION_EVENTS \
                          | V90M_OPT_ECHO_SEARCH | V90M_OPT_V32_SLIP_REPAIR | V90M_OPT_RETRAIN_CLEAN \
-                         | V90M_OPT_V92_RATE_UP | V90M_OPT_V90_SLIP_REPAIR | V90M_OPT_HST_ADAPT)
+                         | V90M_OPT_V92_RATE_UP | V90M_OPT_V90_SLIP_REPAIR | V90M_OPT_HST_ADAPT \
+                         | V90M_OPT_CLICK_RENEG)
 /* the option bits (bits 16 and up) */
 #define V90M_OPTS (V90M_OPT_V34_TX_CAP | V90M_OPT_K56_V2_ONLY | V90M_OPT_K56_V1 | V90M_OPT_NO_QC \
                    | V90M_OPT_NEG_EVENTS | V90M_OPT_X2_SERVER_RETRAIN | V90M_OPT_X2_ALAW | V90M_OPT_X2_UP31200 \
@@ -257,6 +258,7 @@ typedef char v90m_check_opts_field[(V90M_OPTS_FIELD & ~0xFFFFu) == 0 && (V90M_OP
                                    && (V90M_OPT_V92_RATE_UP & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_V92_RATE_UP))) == 0
                                    && (V90M_OPT_V90_SLIP_REPAIR & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_V90_SLIP_REPAIR))) == 0
                                    && (V90M_OPT_HST_ADAPT & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_HST_ADAPT))) == 0
+                                   && (V90M_OPT_CLICK_RENEG & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_CLICK_RENEG))) == 0
                                    ? 1 : -1];
 /* answer_cfg.level is an int16_t (0.9.0, #31: its other half became
  * v8_opts' upper eight bits), and the configuration's check holds tx_level
@@ -325,6 +327,7 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
         if (cfg->options & V90M_OPT_RETRAIN_CLEAN) oc.opts |= ORIG_OPT_RETRAIN_CLEAN;
         if (cfg->modulations & V90M_MOD_VFC) oc.opts |= ORIG_OPT_VFC;
         if (cfg->options & V90M_OPT_V90_SLIP_REPAIR) oc.opts |= ORIG_OPT_V90_SLIP;
+        if (cfg->options & V90M_OPT_CLICK_RENEG) oc.opts |= ORIG_OPT_CLICK_RENEG;
         oc.getbit = cfg->getbit;
         oc.putbit = cfg->putbit;
         oc.user = cfg->user;
@@ -506,7 +509,8 @@ static void keep_measures(v90m_t *m, int orig)
  * shadow (stage 2) for every pump but V.34, V.90 / V.92 and V.32bis /
  * V.32terbo, whose rules are the supervisor's own from stage 3
  * (modem/sup34.c, #26), stage 4 (modem/sup90d.c, sup90a.c, #27) and
- * stage 5 (modem/sup32.c, #28) */
+ * stage 5 (modem/sup32.c, #28), and the V.92 answerer's PCM upstream,
+ * whose are the supervisor's from the V.92 stage (modem/sup92d.c, #71) */
 #define RUNGS_V34 (SUP_RUNG_RENEG_SAME | SUP_RUNG_RATE_DOWN | SUP_RUNG_RETRAIN | SUP_RUNG_RATE_UP | SUP_RUNG_GIVE_UP)
 /* V.FC (#52, stage 7): giving up only. 14400 is its one rate, and below it
  * V.FC falls back by hanging up; no retrain or rate renegotiation with a
@@ -514,6 +518,10 @@ static void keep_measures(v90m_t *m, int orig)
  * policy shadows it (what it would have done: give up), and the engine's
  * own decision, the far carrier gone 1 s, is its note */
 #define RUNGS_VFC SUP_RUNG_GIVE_UP
+/* the V.92 answerer's PCM upstream: a step down, a retrain from the
+ * lowest rate, the end of the call with the signal gone; and the rate-up
+ * with V90M_OPT_V92_RATE_UP (#31) */
+#define RUNGS_V92 (SUP_RUNG_RATE_DOWN | SUP_RUNG_RETRAIN | SUP_RUNG_GIVE_UP)
 /* HST is not measured: its rules are the supervisor's own from stage 6
  * (modem/suphst.c, #51), asked by the engine, so there is nothing to
  * shadow; and the second of means over its receiver, which gives no more
@@ -547,6 +555,8 @@ static void sup_measure(v90m_t *m, int orig, int moving, uint32_t n)
         case ANS_X2:  sup_from_v34up(&r, &a->u.x2.up, a->u.x2.sym_rate); r.rungs = SUP_RUNG_RETRAIN | SUP_RUNG_GIVE_UP; break;
         case ANS_K56: sup_from_v34up(&r, &a->u.k56.up, K56D_SYM_RATE); break;
         case ANS_V32: sup_from_v32(&r, &a->u.v32); r.rungs = RUNGS_V34; policy = 0; break;
+        case ANS_V92: sup_from_v92d(&r, &a->u.v92);
+                      r.rungs = (uint8_t)(RUNGS_V92 | (a->u.v92.cfg.rate_up ? SUP_RUNG_RATE_UP : 0)); policy = 0; break;
         case ANS_VFC: sup_from_vfc(&r, &a->u.vfc.rx, a->u.vfc.rx_data_at >= 0, a->u.vfc.e_blocks * 20); r.rungs = RUNGS_VFC; break;
         default: break;
         }
@@ -683,10 +693,12 @@ static const supnote_t *note_of(const v90m_t *m, uint8_t *src)
         case ANS_MOD_X2:     return &a->u.x2.note;
         case ANS_MOD_V32BIS: return &a->u.v32.note;
         case ANS_MOD_HST:    return &a->u.hst.note;
-        case ANS_MOD_V92:    /* (0.9.0, #31) the engine, and the 70 ms of silence after
-                                its retrain (a drop at the lowest rate, noted as it began):
-                                then Phase 2, and the next engine may take the union */
-            if (a->phase == ANS_V92 || a->phase == ANS_RETRAIN) return &a->u.v92.note;
+        case ANS_MOD_V92:    /* (0.9.0, #31; the V.92 stage) the engine; the 70 ms of
+                                silence after its retrain (a drop at the lowest rate, noted
+                                as it began), and the end of the call (the signal gone, noted
+                                as it ended): no other engine takes the union in either.
+                                Then Phase 2, where the next engine may: none (taken as seen) */
+            if (a->phase == ANS_V92 || a->phase == ANS_RETRAIN || a->phase == ANS_FAILED) return &a->u.v92.note;
             break;
         case ANS_MOD_VFC:    return &a->u.vfc.note;
         default: break;

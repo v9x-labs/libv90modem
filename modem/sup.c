@@ -3,6 +3,7 @@
 #include "sup.h"
 #include "probe.h"
 #include "callev.h"
+#include "sup92.h"
 
 static int16_t db16(int v) { return (int16_t)(v < -32767 ? -32767 : v > 32767 ? 32767 : v); }
 /* probe_log2q8_32 of a positive power, halved to fit 32 bits (shift: how
@@ -92,6 +93,26 @@ void sup_from_v90a(sup_meas_t *m, const v90a_t *a)
     m->margin_db10 = db16(probe_db10_q8(ld + (kd << 8) + (1 << 8) - le - (ke << 8)));
     if (e > 16 * d) m->evid |= SUP_EV_COLLAPSE;
     if (a->mse_ref && (p > 2 * a->mse_ref || 2 * p < a->mse_ref)) m->evid |= SUP_EV_LEVEL;
+}
+
+/* (0.9.0, the V.92 stage) in data mode, once data mode has measured the
+ * noise: the margin is the noise the rate was designed for over that
+ * (sup92.h), each SUP92_NOISE_FLOOR at least; collapsed when the decisions
+ * are off their points enough for a drop (on_win's bits 27:31: v92d_t),
+ * lost while the carrier watch hears no caller */
+void sup_from_v92d(sup_meas_t *m, const v92d_t *p)
+{
+    uint32_t dn, ref;
+    int kd, kr;
+    int32_t ld, lr;
+    if (p->state != V92D_DATA || !p->rx_ready || !(dn = v92d__dn_noise(p))) return;
+    ref = p->dsn.cfg.noise;
+    if (dn < SUP92_NOISE_FLOOR) dn = SUP92_NOISE_FLOOR;
+    if (ref < SUP92_NOISE_FLOOR) ref = SUP92_NOISE_FLOOR;
+    ld = lg32(dn, &kd); lr = lg32(ref, &kr);
+    m->margin_db10 = db16(probe_db10_q8(lr + (kr << 8) - ld - (kd << 8)));
+    if ((int)(p->on_win >> 27) >= SUP92_ON_BAD) m->evid |= SUP_EV_COLLAPSE;
+    if (p->cd_quiet) m->evid |= SUP_EV_LOST;
 }
 
 /* ---- stage 2 (#25): the policy, in shadow (sup.h) ----

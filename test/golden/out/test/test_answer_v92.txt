@@ -37,4 +37,4 @@ the rate-up after a burst (#31)
   noise RMS 80, +5 dB for 800 ms from 2 s into data, 50 s: 32000 bit/s up, 1 drop(s), first to 26666, back at -1.00 s; 1 reneg(s), 0 retrain(s), phase 12, PCM upstream 1; 26666 bit/s up at the end, 47.4 s under; 1283496 bits (3 bad), the last 5 s 133320 (0 bad)
   noise RMS 80, +5 dB for 800 ms from 2 s into data, 50 s, the rate-up on: 32000 bit/s up, 1 drop(s), first to 26666, back at -1.00 s; 2 reneg(s), 0 retrain(s), phase 12, PCM upstream 1; 30666 bit/s up at the end, 47.4 s under; 1350450 bits (6 bad), the last 5 s 153318 (0 bad)
   noise RMS 60, +5 dB for 800 ms every 20000 ms from 2 s into data, 90 s, the rate-up on: 32000 bit/s up, 2 drop(s), first to 28000, back at 12.82 s; 3 reneg(s), 0 retrain(s), phase 12, PCM upstream 1; 28000 bit/s up at the end, 78.2 s under; 2395206 bits (10 bad), the last 5 s 139986 (0 bad)
-answer_v92: 386 checks, 0 failures
+answer_v92: 387 checks, 0 failures

@@ -16,7 +16,7 @@ LIB_HDR := v92.h v92_mod.h v92_enc.h v92_dec.h v92_seq.h v92_info.h v92_sig.h v9
 # pieces of the tree this library calls: the V.34 scrambler (v90_scr), the
 # CRC and the V.90 DIL descriptor types (v90_seq), Figure 9 / Table 13 and the
 # convolutional encoders of V.34 (v34_core, which needs v34_constel to link),
-# the sine table (tonedet), the link supervisor's rate-up (sup92d, 0.9.0 #31)
+# the sine table (tonedet), the link supervisor's V.92 rules (sup92d, 0.9.0 #31, #71)
 EXT_SRC := ../v90/v90_scr.c ../v90/v90_seq.c ../v34/v34_core.c ../v34/v34_constel.c \
            ../v90/v90_tx.c ../v90/v90_enc.c ../modem/ec.c ../modem/ecdly.c ../modem/tonedet.c ../modem/sintab.c \
            ../modem/sup92d.c

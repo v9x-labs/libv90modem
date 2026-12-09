@@ -110,7 +110,7 @@ void v90arx_fill_auto(v90arx_t *r, int on)
 
 void v90arx_hold(v90arx_t *r, int on)
 {
-    r->hold = on != 0;
+    r->hold = on != 0 || r->hunt_on;    /* (#29: the hunt forms its sums on the held taps) */
     if (r->hold) r->slew = 0;   /* the timing loop's phase correction is per block: none while it waits */
 }
 
@@ -898,6 +898,7 @@ void v90arx_slip_watch(v90arx_t *r, int on)
 {
     int i;
     r->sw_on = (int16_t)(on != 0);
+    r->tail_on = (int16_t)(r->sw_on | r->hunt_on);
     r->sw_n = 0; r->sw_c = 0; r->sw_self = 0; r->sw_gref = 0; r->sw_g0 = r->gmse;
     for (i = 0; i < V90ARX_SLIP_HIST; i++) r->kl[i] = V90ARX_KL_UNSEEN;
 }
@@ -1048,9 +1049,10 @@ static void slip_count(v90arx_t *r, int32_t e, int32_t lev, int known, int fill)
  * outside a hold or a fill (one under way in the equaliser's span
  * included). sw_g0 is the gate before this decision adapted it: as the last
  * one left it (slip_restore and the training's start set it too). All of
- * it here, out of line, so the equaliser has one test of the watch */
-static V90M_NOINLINE void sw_decided(v90arx_t *r, int32_t m, int slot, int uc, int pos, int known,
-                                     int32_t y, int32_t e, int slip, int fill)
+ * it out of line (tail_decided), so the equaliser has one test of it and
+ * of the hunt */
+static void sw_decided(v90arx_t *r, int32_t m, int slot, int uc, int pos, int known,
+                       int32_t y, int32_t e, int slip, int fill)
 {
     int32_t lev = y - e;
     if (r->nout < 2) {
@@ -1063,6 +1065,92 @@ static V90M_NOINLINE void sw_decided(v90arx_t *r, int32_t m, int slot, int uc, i
     if (r->state != V90ARX_DD || slip || fill || r->slip_hold > 0 || r->fill_left > 0) r->sw_n = 0;
     else sw_watch(r, e, r->sw_g0);
     r->sw_g0 = r->gmse;
+}
+
+/* ---- the hunt for Rd (v90arx.h, v90arx_hunt) ------------------------------------ */
+
+#define HUNT_RUN 12                 /* symbols in a row that one polarity fits: found */
+
+void v90arx_hunt(v90arx_t *r, int on, int f0, v90arx_hunt_t *hs)
+{
+    if (on) {
+        memset(hs->hd, 0, sizeof hs->hd);
+        hs->hen[0] = hs->hen[1] = INT64_MAX >> 8;   /* (nothing fits until the lines have filled) */
+        hs->f0 = (int16_t)(((f0 % 6) + 6) % 6);
+        hs->run = 0; hs->e2 = 0;
+        r->hs = hs; r->hunt_got = 0;
+        r->hunt_on = 1; r->hold = 1;
+    } else if (r->hunt_on) {
+        r->hunt_on = 0; r->hold = 0;
+    }
+    r->tail_on = (int16_t)(r->sw_on | r->hunt_on);
+}
+
+/* Rd's level for symbol m under polarity p: the largest point of its
+ * interval, + + + - - - from the frame's first symbol (p = 0) or the inverse */
+static int32_t hunt_level(const v90arx_t *r, int32_t m, int slot, int p)
+{
+    int n = r->cons.n[slot];
+    int32_t top = n ? r->cons.lv[slot][n - 1] : 0;
+    int k = (int)(((m - r->hs->f0) % 6 + 6) % 6);
+    return ((k < 3) ^ p) ? top : -top;
+}
+
+/* one symbol of the hunt, after d[] has taken the decision (at dpos): each
+ * polarity's output, the forward taps' sum (formed again: the hunt holds
+ * the taps, and the line is the one the equaliser summed) less its own
+ * line's feedback, against its level; then the lines take this symbol's
+ * levels */
+static void hunt_step(v90arx_t *r, int32_t m, int slot)
+{
+    v90arx_hunt_t *hs = r->hs;
+    const int16_t *x = &r->x[r->xpos];
+    int p, i, best;
+    int n = r->cons.n[slot];
+    int64_t top = n ? r->cons.lv[slot][n - 1] : 0, e2[2], a1 = 0;
+    int32_t yf;
+    for (i = 0; i < V90ARX_NF; i++) a1 += (int64_t)r->f[i] * x[i];
+    yf = asr64(a1, 20);
+    for (p = 0; p < 2; p++) {
+        const int16_t *dl = &hs->hd[p][r->dpos + 1];    /* the line before this symbol */
+        int64_t a2 = 0;
+        int32_t lev = hunt_level(r, m, slot, p), e;
+        for (i = 0; i < V90ARX_NB; i++) a2 += (int64_t)r->b[i] * dl[i];
+        e = yf - asr64(a2, 16 - V90ARX_YF) - lev;
+        e2[p] = (int64_t)e * e;
+        hs->hen[p] += (e2[p] - hs->hen[p]) >> 4;
+        hs->hd[p][r->dpos] = hs->hd[p][r->dpos + V90ARX_NB] = (int16_t)(lev >> V90ARX_YF);
+    }
+    best = hs->hen[1] < hs->hen[0];
+    if (hs->hen[best] * 16 < hs->hen[!best] && hs->hen[best] * 64 < top * top) { hs->run++; hs->e2 += e2[best]; }
+    else { hs->run = 0; hs->e2 = 0; }
+    if (hs->run < HUNT_RUN) return;
+    /* found: its line is the feedback's, and the estimate's symbols; the
+     * error the mean of the run that found it (the lost decisions' would
+     * take some 0.3 s to fade from the smoothed error the owner watches;
+     * hen[], smoothed from before Rd came, about as long) */
+    memcpy(r->d, hs->hd[best], sizeof r->d);
+    r->mse = (uint64_t)(hs->e2 / HUNT_RUN);
+    for (i = 0; i < 6; i++) r->mse_slot[i] = r->mse;
+    for (i = 0; i < V90ARX_NB; i++) r->sb[(m - i) & 255] = hs->hd[best][r->dpos + i];
+    r->hunt_got = (int16_t)(1 + best);
+    r->hunt_on = 0; r->hold = 0; r->eqnext_m = -1;
+    r->tail_on = r->sw_on;
+}
+
+/* the equaliser's tail with the slip watch or the hunt on (tail_on), out of
+ * line: the hunt's symbol first, then the watch's tail or base's */
+static V90M_NOINLINE void tail_decided(v90arx_t *r, int32_t m, int slot, int uc, int pos, int known,
+                                       int32_t y, int32_t e, int slip, int fill)
+{
+    if (r->hunt_on) hunt_step(r, m, slot);
+    if (r->sw_on) { sw_decided(r, m, slot, uc, pos, known, y, e, slip, fill); return; }
+    if (slip) slip_count(r, e, 0, 0, fill);
+    if (r->nout < 2) {
+        v90arx_dec_t *o = &r->out[r->nout++];
+        o->m = m; o->slot = (uint8_t)slot; o->ucode = (uint8_t)uc; o->sign = (uint8_t)pos;
+        o->known = (uint8_t)known; o->y = y; o->e = e;
+    }
 }
 
 /* ---- the equaliser ---------------------------------------------------------- */
@@ -1267,7 +1355,7 @@ static void equalise(v90arx_t *r, int32_t k, int16_t q)
     /* the slip watch (v90arx_slip_watch): the decision given first, then
      * the hold's confirmation and the watch (lev == y - e), out of line;
      * off, this one test and the tail as it always was */
-    if (r->sw_on) { sw_decided(r, m, slot, uc, pos, known, y, e, slip, fill0); return; }
+    if (r->tail_on) { tail_decided(r, m, slot, uc, pos, known, y, e, slip, fill0); return; }
     if (slip) slip_count(r, e, 0, 0, fill0);
 
     if (r->nout >= 2) return;

@@ -297,7 +297,7 @@ static void api_call(unsigned mods, v90m_conn conn, const char *name, int db)
     v90m_cfg c;
     v90m_decision r;
     long k;
-    int nsh = 0, npump = 0, i;
+    int nsh = 0, npump = 0, nv92 = 0, i;
     printf("through the API: a %s call, the noise raised %d dB\n", name, db);
     bearer_cfg_clear(&bc);
     bc.noise_a = bc.noise_b = 20;
@@ -314,7 +314,15 @@ static void api_call(unsigned mods, v90m_conn conn, const char *name, int db)
         if (i) p.line.c.noise_a *= db >= 30 ? 30 : 10;         /* (V.32bis: +30 dB, its own noise is low, as test_decision) */
         while (p.k < k && cp_step(&p)) {
             while (v90m_get_decision(p.a.m, &r, sizeof r) > 0) {
-                if (!r.shadow) { npump++; continue; }
+                if (!r.shadow) {
+                    /* (the V.92 stage) the V.92 answerer's: its rules, a margin */
+                    if (conn == V90M_CONN_V92) {
+                        printf("  record %u: %s, %s, rx %d -> %d, margin %.1f dB\n", (unsigned)r.seq, v90m_rule_name(r.rule),
+                               v90m_action_name(r.action), r.rx_bps, r.rx_bps_to, r.margin_db10 == V90M_NA ? 0.0 : r.margin_db10 / 10.0);
+                        if (r.rule >= V90M_RULE_V92_OFF && r.rule <= V90M_RULE_V92_FRAMES && r.margin_db10 != V90M_NA) nv92++;
+                    }
+                    npump++; continue;
+                }
                 printf("  shadow %u at %.2f s: %s, %s (%s)\n", (unsigned)r.seq, r.ms / 1000.0,
                        v90m_rule_name(r.rule), v90m_action_name(r.action), v90m_cause_name(r.cause));
                 nsh++;
@@ -325,6 +333,7 @@ static void api_call(unsigned mods, v90m_conn conn, const char *name, int db)
     printf("  %d shadow records, %d of the modem's, %ld events\n", nsh, npump, events);
     CHECK(npump >= 1); CHECK_EQ_I(events, (long)(nsh + npump));
     CHECK_EQ_I(nsh, 0);
+    if (conn == V90M_CONN_V92) CHECK(nv92 >= 1);
     cp_free(&p);
 }
 
@@ -379,6 +388,7 @@ int main(void)
     api_call(V90M_MOD_V32BIS, V90M_CONN_V32BIS, "V.32bis", 30);
     api_call(V90M_MOD_V34, V90M_CONN_V34, "V.34", 20);
     api_call(V90M_MOD_V90 | V90M_MOD_V34, V90M_CONN_V90, "V.90", 20);
+    api_call(V90M_MOD_V92 | V90M_MOD_V90 | V90M_MOD_V34, V90M_CONN_V92, "V.92", 20);
     api_rule_names();
     T_REPORT("sup_shadow");
 }

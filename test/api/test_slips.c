@@ -481,7 +481,7 @@ static void v92_rate_up(int nz, int burst_ms, int on)
         if (p.a.s.moving) rate = p.a.s.rx_bps;
         if (rate < r0 && !low) low = rate;
         if (low && back_at < 0 && rate >= r0) back_at = p.k;
-        while (on && v90m_get_decision(p.a.m, &d, sizeof d) > 0) {
+        while (v90m_get_decision(p.a.m, &d, sizeof d) > 0) {     /* (with the option or without: #71) */
             if (d.shadow) continue;
             if (d.rule == V90M_RULE_V92_OFF || d.rule == V90M_RULE_V92_MILD || d.rule == V90M_RULE_V92_FRAMES) {
                 drops++;
@@ -503,6 +503,7 @@ static void v92_rate_up(int nz, int burst_ms, int on)
         CHECK(drops >= 1); CHECK_EQ_I(drops_bad, 0); CHECK(ups >= 1); CHECK_EQ_I(ups_bad, 0); CHECK_EQ_I(other, 0);
     } else {
         CHECK(rate < r0); CHECK(back_at < 0);
+        CHECK(drops >= 1); CHECK_EQ_I(drops_bad, 0); CHECK_EQ_I(ups, 0); CHECK_EQ_I(other, 0);
     }
     cp_free(&p);
 }

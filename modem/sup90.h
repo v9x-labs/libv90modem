@@ -34,5 +34,12 @@ void sup90d_trained(p34d_t *p);
  * receiver's error summed over the six intervals, d the noise CP was
  * designed for over them (d > 0) */
 void sup90a_frame(v90a_t *a, uint64_t e, uint64_t d);
+/* (0.9.0, #29) the click renegotiation, once a data frame from TRN2d on
+ * (its hunt over): the collapse rule as in data mode */
+void sup90a_click_frame(v90a_t *a, uint64_t e, uint64_t d);
+/* ... failed (its hunt found no Rd in T_HUNT_MS, or the receiver lost again
+ * for 250 ms): the retrain after all, as the collapse would have had it, or,
+ * the retrains spent, the cleardown */
+void sup90a_click_lost(v90a_t *a);
 
 #endif

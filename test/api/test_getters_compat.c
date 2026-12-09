@@ -276,7 +276,8 @@ static void options_field(void)
                                      V90M_OPT_NO_QC, V90M_OPT_NEG_EVENTS, V90M_OPT_X2_SERVER_RETRAIN, V90M_OPT_X2_ALAW,
                                      V90M_OPT_X2_UP31200, V90M_OPT_K56_REAL, V90M_OPT_K56_V1_NO_TRN1B, V90M_OPT_K56_ALAW,
                                      V90M_OPT_V23_HALF, V90M_OPT_V23_CALLER_FWD, V90M_OPT_DECISION_EVENTS,
-                                     V90M_OPT_V32_SLIP_REPAIR, V90M_OPT_RETRAIN_CLEAN, V90M_OPT_V92_RATE_UP };
+                                     V90M_OPT_V32_SLIP_REPAIR, V90M_OPT_RETRAIN_CLEAN, V90M_OPT_V92_RATE_UP,
+                                     V90M_OPT_V90_SLIP_REPAIR, V90M_OPT_CLICK_RENEG };
     size_t i;
     int ok = 1;
     uint32_t h0, h1;
