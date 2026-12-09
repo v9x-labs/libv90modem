@@ -20,7 +20,9 @@
  * The caller (vfc_call) on vfc_c12 (v90d calling the Courier, 5 of 5
  * CONNECT: spec 10): the heard side through it from the dial on; what it
  * sends against what v90d sent, piece by piece, and its reading of the
- * answerer (its start-up, A frames, sequence 2's records, R and E). */
+ * answerer (its start-up, A frames, sequence 2's records, R and E); it
+ * sends v90d's data, as our answerer reads it off what v90d sent, so where
+ * its ones are v90d's the comparison runs on through data mode. */
 #include "test.h"
 #include "vfc_ans.h"
 #include "vfc_call.h"
@@ -339,27 +341,59 @@ static double seg_db(const double *s, int ns, const double *y, int a, int len, i
     return best;
 }
 
+/* v90d's data in c12 (its text, start-stop framed), read off what it sent
+ * by our answerer: our caller sends it too, so the two can be compared
+ * through data mode; the caller's one pointer holds what it hears (first,
+ * for put_bit) and what it sends */
+typedef struct { sink_t rx; const uint8_t *b; uint32_t n, at; } src_t;
+static int get_src(void *u) { src_t *s = u; return s->at < s->n ? s->b[s->at++] : 1; }
+static uint32_t sent_data(const double *s, int ns, uint8_t *bits, uint32_t max)
+{
+    static vfc_ans_t a;
+    sink_t sk = { bits, 0, max };
+    ansam_t ans;
+    int i, started = 0;
+    vfc_ans_init(&a, 4096, get_one, put_bit, &sk);
+    ansam_init(&ans, 8000, 4000, 1);
+    for (i = 0; i < ns; i++) {
+        int16_t v = (int16_t)s[i];
+        if (!started) { if (vfc_ans_watch(&a, v)) { vfc_ans_start(&a, &ans); started = 1; } }
+        else (void)vfc_ans_tick(&a, v);
+    }
+    CHECK_EQ_I(a.r_far, VFC_RATE_14400); CHECK_EQ_I(a.e_far, VFC_E_14400);
+    return sk.n < max ? sk.n : max;
+}
+
+/* v90d's ones before its 01010101 in each c12 call: its sent side decoded
+ * bit by bit (#70: 34 ones, the message, 410 ones, 01010101, R 88C5 x8, E
+ * 004A x4, then its data, in all five) */
+#define C12_ONES 410
+
 /* vfc_c12: v90d's caller, the 800 Hz at the tone's onset + 11,540 samples */
 static void c12_call(const char *dir, const char *name)
 {
     static vfc_call_t c;
-    static uint8_t bits[400000];
-    sink_t sk = { bits, 0, sizeof bits };
+    static uint8_t bits[400000], data[400000];
+    src_t src = { { bits, 0, sizeof bits }, data, 0, 0 };
     int16_t *x;
     double *s, *y;
-    int n, ns, i, t0 = -1, sh = 0, sh800 = 0, on = -1;
-    int32_t s2_at = -1, re_at = -1, end_at = -1, heard_at = -1;
+    int n, ns, i, t0 = -1, sh = 0, sh800 = 0, sh2 = 0, on = -1;
+    int32_t s2_at = -1, re_at = -1, z_at = -1, end_at = -1, heard_at = -1;
     x = load(dir, name, &n);
     printf("%s (our caller)\n", name);
     if (!x || !(s = load_sent(dir, name, &ns))) { printf("  not found in %s: skipped\n", dir); free(x); return; }
     y = calloc((size_t)n, sizeof *y);
-    vfc_call_init(&c, 4096, get_one, put_bit, &sk);
+    src.n = sent_data(s, ns, data, sizeof data);
+    vfc_call_init(&c, 4096, get_src, put_bit, &src);
+    c.v8_too = 1;       /* as the bench's callers: V.8 on offer too; the Courier forced to V.FC sends plain ANS (#70) */
     for (i = 0; i < n; i++) {
         int st = c.state;
         uint16_t o2 = c.seq2.ones2;
+        int32_t due = c.due;
         y[i] = vfc_call_tick(&c, x[i]);
         if (st != VFCC_800 && c.state == VFCC_800) t0 = i;
         if (st != VFCC_SEQ2 && c.state == VFCC_SEQ2) s2_at = i;
+        if (z_at < 0 && c.state == VFCC_SEQ2 && due < 0 && c.due >= 0 && c.r_far == 0) z_at = i;
         if (o2 == 0xFFFFu && c.seq2.ones2 != 0xFFFFu) re_at = i;
         if (heard_at < 0 && c.far_cd) heard_at = i;
         if (end_at < 0 && c.state == VFCC_FAILED) end_at = i;
@@ -367,17 +401,19 @@ static void c12_call(const char *dir, const char *name)
     /* the tone's onset as the bench took it: the first |x| over 1000, here
      * within 100 samples of ours */
     for (i = c.onset - 100; c.onset >= 100 && i < c.onset + 100 && on < 0; i++) if (abs(x[i]) > 1000) on = i;
-    printf("  onset %d (the bench's %d), ID %d, 800 Hz at %d (+%d); state %d err %d\n",
-           (int)c.onset, on, c.id_ok, t0, t0 - (int)c.onset, c.state, c.err);
+    printf("  onset %d (the bench's %d), ID %d, ANSam %d, 800 Hz at %d (+%d); state %d err %d\n",
+           (int)c.onset, on, c.id_ok, c.ansam, t0, t0 - (int)c.onset, c.state, c.err);
     CHECK(c.onset >= on - 1 && c.onset <= on + 1);
     CHECK_EQ_I(t0 - c.onset, VFC_C_ONSET_TO_800);
+    CHECK_EQ_I(c.ansam, 0);     /* forced to V.FC: plain ANS */
     printf("  frames sent C0-C4 x %d %d %d %d %d; heard A0-A6 x", c.c_sent[0], c.c_sent[1], c.c_sent[2], c.c_sent[3], c.c_sent[4]);
     for (i = 0; i < 7; i++) printf(" %d", c.af_n[i]);
     printf(", other %d\n", c.af_other);
     for (i = 0; i < 7; i++) { printf("  A%d ", i); print_bits(c.af[i]); printf("%s\n", c.af[i] == vfc_a8_fixed[i] ? "" : " (not spec 4.2's)"); }
     printf("  records %d:", c.n_rec);
     for (i = 0; i < c.n_rec; i++) printf(" %06X", (unsigned)c.rec[i]);
-    printf("; its R %04X E %04X; our ones %u\n", (unsigned)c.r_far, (unsigned)c.e_far, (unsigned)c.seq2.ones2);
+    printf("; its R %04X E %04X; our ones %u (v90d's %d), its 01010101 heard %d samples after our sequence 2's S; v90d's data %u bits\n",
+           (unsigned)c.r_far, (unsigned)c.e_far, (unsigned)c.seq2.ones2, C12_ONES, (int)(z_at - s2_at), (unsigned)src.n);
     CHECK_EQ_I(c.c_sent[0], 7); CHECK_EQ_I(c.c_sent[4], 11);
     for (i = 0; i < 6; i++) CHECK(c.af_n[i] >= 4);
     CHECK_EQ_I(c.n_rec, 6);
@@ -390,27 +426,78 @@ static void c12_call(const char *dir, const char *name)
                               heard_at / 8000.0, (n - heard_at) / 8000.0, end_at < 0 ? -1.0 : end_at / 8000.0);
     CHECK(heard_at < 0 ? c.state == VFCC_DATA : heard_at >= n - 8000 && (c.state == VFCC_DATA || c.err == VFCC_ERR_CLEARDOWN));
     CHECK(c.rx_data_at > 0);
+    CHECK(src.n > 200000);
     if (t0 < 0 || s2_at < 0 || re_at < 0) { free(x); free(s); free(y); return; }
     {
         /* what we send against what v90d sent (a sample or two later in
-         * its recording), each piece at its own best shift */
-        struct { const char *what; int a, len, m; } p[6];
-        int k, np = 0;
+         * its recording), each piece at its own best shift; where our
+         * ones are v90d's, the rest too: 01010101, R, E and its data, to
+         * its cleardown */
+        struct { const char *what; int a, len, m; } p[7];
+        int k, np = 0, end = (heard_at >= 0 ? heard_at : n) - 400;
+        double lead;
         p[np].what = "800 Hz"; p[np].a = t0; p[np].len = 2400; p[np++].m = 4;
         p[np].what = "marker"; p[np].a = t0 + 2528; p[np].len = 768; p[np++].m = 4;
         p[np].what = "probe";  p[np].a = t0 + 3296; p[np].len = 2400; p[np++].m = 4;
         p[np].what = "channel"; p[np].a = t0 + c.ch_at; p[np].len = c.quiet_at - c.ch_at - 40; p[np++].m = 32;
         p[np].what = "training 1"; p[np].a = t0 + c.t1_at; p[np].len = 16000; p[np++].m = 8;
         p[np].what = "sequence 2"; p[np].a = s2_at; p[np].len = re_at - s2_at - 20; p[np++].m = 8;
+        if (c.seq2.ones2 == C12_ONES) { p[np].what = "on, data"; p[np].a = re_at - 20; p[np].len = end - (re_at - 20); p[np++].m = 8; }
         for (k = 0; k < np; k++) {
             double db = seg_db(s, ns, y, p[k].a, p[k].len, p[k].m, &sh);
             if (k == 0) sh800 = sh;
+            if (k == 5) sh2 = sh;
             printf("  %-10s %6d samples from %6d: %.1f dB at %+d\n", p[k].what, p[k].len, p[k].a, db, sh);
             CHECK(db > 30);
+            if (k == 6) CHECK_EQ_I(sh, sh2);
         }
         CHECK(sh800 >= 1 && sh800 <= 2);
+        /* our 01010101 against v90d's, samples (7/3 a symbol): v90d's
+         * sequence 2 sh2 samples later than ours, its ones C12_ONES. Within
+         * a symbol: replayed, ours starts where the Courier's switch puts
+         * it, not where v90d's did, and the Courier timed its 01010101
+         * from v90d's (vfc_call.c Z_TO_RE) */
+        lead = (c.seq2.ones2 - C12_ONES) * 7.0 / 6.0 - sh2;
+        printf("  our 01010101 %+.2f samples against v90d's\n", lead);
+        CHECK(lead > -7.0 / 3 && lead < 7.0 / 3);
     }
     free(x); free(s); free(y);
+}
+
+/* Our caller's choice at the onset + 11540 (VFCC_WATCH's end), with and
+ * without V.8 to offer. The Courier at its defaults (ansam 1; es69,
+ * 2026-12-09) sends ANSam with the ID under it, V.8 offered as well as
+ * V.FC: with V.8 to offer we leave it to V.8 (VFCC_NONE: es69-we-call-best
+ * went V.FC at 14400 live; es69-we-call-v34, where main missed the ID,
+ * went V.8 then V.34 33600); with nothing else to offer, V.FC (#70). A
+ * forced V.FC Courier (S54=128 S56=64, ansam 0) sends plain ANS with the
+ * ID: V.FC either way. The vfc70 calls (5b93566 on the bench) are the
+ * Courier's side only: v90d's calling mask had HST in it, which our
+ * caller does not take (v90m_create: V90M_ENOTSUP), so no caller ran and
+ * v90d sent busy tone (480 + 620 Hz) from 1.3 s; what the Courier sent
+ * before it gave up on us (its ANS or ANSam and the ID) is what we hear
+ * on any call to it, and decides here as on a call that runs */
+static void decide_call(const char *dir, const char *name, int ansam)
+{
+    static vfc_call_t c;
+    sink_t s = { NULL, 0, 0 };
+    int16_t *x;
+    int n, i, k, st[2] = { -1, -1 };
+    x = load(dir, name, &n);
+    printf("%s (the Courier %s, to our caller)\n", name, ansam ? "at its defaults" : "forced to V.FC");
+    if (!x) { printf("  not found in %s: skipped\n", dir); return; }
+    for (k = 0; k < 2; k++) {
+        vfc_call_init(&c, 4096, get_one, put_bit, &s);
+        c.v8_too = (uint8_t)k;
+        for (i = 0; i < n && c.state == VFCC_WATCH; i++) (void)vfc_call_tick(&c, x[i]);
+        st[k] = c.state;
+        printf("  V.8 to offer %d: onset %d, ID %d, ANSam %d, reversals %d; %s at %d (onset + %d)\n", k, (int)c.onset, c.id_ok, c.ansam,
+               c.rev_n, c.state == VFCC_800 ? "V.FC" : c.state == VFCC_NONE ? "not V.FC" : "?", i - 1, i - 1 - (int)c.onset);
+        CHECK_EQ_I(c.id_ok, 1); CHECK_EQ_I(c.ansam, ansam);
+        CHECK_EQ_I(i - 1 - c.onset, VFC_C_ONSET_TO_800);
+    }
+    CHECK_EQ_I(st[0], VFCC_800); CHECK_EQ_I(st[1], ansam ? VFCC_NONE : VFCC_800);
+    free(x);
 }
 
 /* The far modem's cleardown (vfc_rx_data): a Courier hanging up in data
@@ -429,15 +516,19 @@ static void cleardown(const char *dir, const char *name, int caller, double from
     static vfc_call_t c;
     sink_t s = { NULL, 0, 0 };
     ansam_t ans;
-    int n, i, started = 0, data_at = -1, heard_at = -1, end_at = -1, err = -1;
+    int n, i, started = 0, data_at = -1, heard_at = -1, end_at = -1, err = -1, s2_at = -1, z_at = -1;
     int16_t *x = load(dir, name, &n);
     printf("%s (its cleardown, to our %s)\n", name, caller ? "caller" : "answerer");
     if (!x) { printf("  not found in %s: skipped\n", dir); return; }
-    if (caller) vfc_call_init(&c, 4096, get_one, put_bit, &s);
+    if (caller) { vfc_call_init(&c, 4096, get_one, put_bit, &s); c.v8_too = 1; }
     else { vfc_ans_init(&a, 4096, get_one, put_bit, &s); ansam_init(&ans, 8000, 4000, 1); }
     for (i = 0; i < n && end_at < 0; i++) {
         if (caller) {
+            int st = c.state;
+            int32_t due = c.due;
             (void)vfc_call_tick(&c, x[i]);
+            if (st != VFCC_SEQ2 && c.state == VFCC_SEQ2) s2_at = i;
+            if (z_at < 0 && c.state == VFCC_SEQ2 && due < 0 && c.due >= 0 && c.r_far == 0) z_at = i;
             if (data_at < 0 && vfc_call_data(&c)) data_at = i;
             if (heard_at < 0 && c.far_cd) heard_at = i;
             if (c.state == VFCC_FAILED) { end_at = i; err = c.err; }
@@ -454,6 +545,15 @@ static void cleardown(const char *dir, const char *name, int caller, double from
            data_at / 8000.0, heard_at / 8000.0, end_at / 8000.0, err, from, gone);
     CHECK(data_at > 0);
     CHECK(heard_at >= (int)(from * 8000) && heard_at <= (int)(gone * 8000));
+    if (caller) {
+        /* our own calls: the Courier's 01010101 came where it came to
+         * v90d's (4412-4414 samples after the caller's sequence 2's S),
+         * so our ones are v90d's (vfc_call.c Z_TO_RE) */
+        printf("  ANSam %d; its 01010101 heard %d samples after our sequence 2's S; our ones %u\n", c.ansam, z_at - s2_at, (unsigned)c.seq2.ones2);
+        CHECK_EQ_I(c.ansam, 0);
+        CHECK(z_at - s2_at >= 4412 && z_at - s2_at <= 4414);
+        CHECK_EQ_I(c.seq2.ones2, C12_ONES);
+    }
     if (end_at < 0) {
         /* the recording stops first (at our hang-up, some 40 ms after its
          * carrier's end): still holding there */
@@ -482,6 +582,11 @@ int main(void)
     c12_call(dir, "vfc-c12-3-2026-12-08.cap");
     c12_call(dir, "vfc-c12-4-2026-12-08.cap");
     c12_call(dir, "vfc-c12-5-2026-12-08.cap");
+    decide_call(dir, "es69-we-call-best-2026-12-09.cap", 1);
+    decide_call(dir, "es69-we-call-v34-2026-12-09.cap", 1);
+    decide_call(dir, "vfc70-we-call-defaults-2026-12-09.cap", 1);
+    decide_call(dir, "vfc70-we-call-vfc-1-2026-12-09.cap", 0);
+    decide_call(dir, "vfc70-we-call-vfc-2-2026-12-09.cap", 0);
     cleardown(dir, "vfc2-courier-calls-1-2026-12-09.cap", 0, 62.257, 62.5825);
     cleardown(dir, "vfc3-we-call-1-2026-12-09.cap", 1, 42.734, 43.1200);
     /* the hold's calls (vfc.h VFC_HOLD_MS): the Courier's cleardown first,

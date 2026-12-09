@@ -110,6 +110,11 @@ typedef struct {
 void vfc_f8rx_init(vfc_f8rx_t *r, unsigned fc_hz, int poly);
 /* 1 when a frame ended with this sample (r->frame) */
 int  vfc_f8rx_tick(vfc_f8rx_t *r, int16_t x);
+/* vfc_f8rx_tick in two halves: the sample mixed down and lowpassed, then
+ * the decision at symbol phase r->p, the phase picked by energy when pick
+ * (else r->best is the caller's to set) */
+void vfc_f8rx_lp(vfc_f8rx_t *r, int16_t x, int32_t *yr, int32_t *yi);
+int  vfc_f8rx_dec(vfc_f8rx_t *r, int32_t yr, int32_t yi, int pick);
 /* a frame's step code, its bits 15-17 as a number, bit 15 the low bit:
  * C0 0, C1 5, C2 2, C3 3, C4 7 (spec 4.2, 10 row 5) */
 static inline unsigned vfc_f8_step(uint32_t bits) { return bits & 7u; }

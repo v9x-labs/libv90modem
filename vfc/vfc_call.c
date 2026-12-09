@@ -54,10 +54,18 @@
 #define RX2_KNOWN   (VFC_TWO_LEN + VFC_ABS_LEN)     /* its sequence 2's known symbols after S-bar */
 /* our 01010101 at its R heard + 10.6 ms (row 9), R timed from its
  * 01010101's first bit, the first 0 after its message's ones: R 4 symbols
- * later, our receiver's delay 70-75 samples. Z_TO_RE symbols after that 0
- * is out here gives c12's ones before it: 410 410 404 404 410 (c12-1..5),
- * as v90d sent in c12-1 and c12-2 (sample for sample) */
-#define Z_TO_RE     5
+ * later, our receiver's delay 70-75 samples. Z_TO_RE samples after that 0
+ * is out here. The Courier times its 01010101 from the caller's signal: it
+ * came 4412-4414 samples after the caller's sequence 2's S in all ten
+ * bench calls (c12-1..5, v90d calling; vfc3/vfc75/vfcbye-we-call, ours),
+ * while in c12, where v90d's training 1 began 74-81 samples after the
+ * Courier's switch heard (v90d sent on a 10 ms grid), it spread over 10
+ * samples from that switch (#70). v90d sent 410 ones in each; 7 gives 410
+ * from 4412 to 4414 (5 gave 408 at 4412-4413: our 01010101 a symbol early
+ * in four of our five calls). Replayed, our training 1 starts where the
+ * switch puts it, not where v90d's did, so c12 gives 412 410 404 406 410
+ * (test_replay checks each 01010101 within a symbol of v90d's) */
+#define Z_TO_RE     7
 #define SEQ2_SYMS_MAX 27000    /* our ones waiting for its R, 7.9 s (the Courier's, spec 9) */
 #define ZEROS_MAX   (VFC_T1_ZEROS_MAX / 2)  /* our zeros: 0.96 s (the Courier's, 5.2) */
 #define E_WAIT      1200        /* our data symbols without its E: none */
@@ -100,6 +108,7 @@ void vfc_call_init(vfc_call_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn
 {
     unsigned i;
     v->state = VFCC_WATCH; v->err = VFCC_OK;
+    v->v8_too = 0; v->ansam = 0;
     v->id_ok = 0; v->rx_stage = RXS_OFF; v->clr = 0; v->clr_sym = 0;
     v->clr_ext = 0; v->far_cd = 0; v->quiet = 0; v->hold = -1; v->gone = -1;
     memset(&v->note, 0, sizeof v->note);
@@ -108,7 +117,9 @@ void vfc_call_init(vfc_call_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn
     tonedet_init(&v->ans, TONEDET_2100);
     for (i = 0; i < VFCC_RING; i++) v->ring[i] = 0;
     v->onset = -1;
-    v->lms_c = v->lms_s = 0; v->lms_ph = 0;
+    memset(&v->id, 0, sizeof v->id); v->id_ph = 0; v->id_am = 0; v->id_df = 0;
+    memset(v->id_x, 0, sizeof v->id_x); v->id_have = 0; v->id_pend = 0; v->rev_n = 0;
+    memset(v->fork, 0, sizeof v->fork); v->fork_left = 0;
     vfc_f8rx_init(&v->f8, 2000, V34_GPA);
     v->id_ones = 0;
     v->alt_at = v->ch_at = v->a0_at = v->a6_at = v->quiet_at = v->mark_at = v->t1_at = -1;
@@ -176,27 +187,180 @@ static int32_t onset_back(const vfc_call_t *v)
     return -1;
 }
 
-/* the ID's receiver: the tone taken out by two LMS weights at 2100 Hz,
- * then the frame receiver at 2000 Hz with GPA: its descrambled bits are
- * the PN's ones, then "ROCK" at bit 2240 (1.40 s). The step, 1/2, follows
- * V.8's ANSam (its 15 Hz AM and its reversals every 450 ms): under it the
- * bits go wrong only in the 25 or so after each reversal (the last before
- * "ROCK" at bit 2160: its 32 ones from 2208 are clear); at 1/16 the AM
- * left errors in "ROCK" itself (test_call's ANSam call) */
+/* the ID's receiver. The ID is a 2000 Hz PN at 800 baud under the answer
+ * tone, some 11 dB down; the tone is taken out, then the frame receiver
+ * (2000 Hz, GPA) finds 32 ones and "ROCK" at bit 2240 (1.40 s).
+ *
+ * The tone: three references, 2100 Hz and the 2085 and 2115 Hz side tones
+ * of ANSam's 15 Hz AM, each with a cos and a sin weight learned slowly
+ * (2^-11 a sample): a narrow notch, so the ID round 2100 Hz is kept and
+ * the weights stay the tone's. One weight pair at 1/4 a sample (before
+ * issue #70) followed the AM but took the ID with it: the residual's
+ * error was the ID's own size. A tone off 2100 Hz (the far's clock) is
+ * followed by turning the references: the weights' drift, integrated,
+ * to 5 Hz either way.
+ *
+ * The tone's phase reversals (V.25: every 450 +- 25 ms, ANSam's too) are
+ * caught, not learned: the samples are cancelled VFCC_ID_LAG late, and
+ * the next one is a reversal's first when, against the tone as estimated,
+ * the received samples from it sum below zero over each of the first
+ * three and under minus half the tone's power over all eight. The weights
+ * turn over as it is cancelled. Where the ID hides the tone at that
+ * sample the reversal is caught a sample off, so two more paths run for
+ * VFCC_ID_FORK samples: the reversal a sample earlier, and a sample
+ * later. Any path's "ROCK" is the ID. Learned instead, a reversal put the
+ * residual at twice the tone for about two symbols: a third reversal late
+ * in the ID (from 1.27 s after the onset) cost it (issue #70).
+ *
+ * The frame receiver's symbol phase is picked by how close each phase's
+ * steps fall to the quadrants (the steps' margin over the boundaries, as
+ * a share of their size), not by energy: past the notch the energy's peak
+ * sits at the eye's edge, and at some sample alignments of the ID the
+ * energy's pick lost it. */
+#define ID_SH 11                    /* the weights' step: 2^-ID_SH */
+#define ID_DF_SH 5                  /* the offset's step */
+#define ID_DF_MAX 2684355           /* 5 Hz, Q32 of a turn a sample */
+#define ID_AM 8053064u              /* 15 Hz, Q32 of a turn a sample */
+#define ID_AHEAD 2                  /* the sample tested: id_x[2] */
+
+/* a sample's references, cos and sin, Q15: 2100 Hz, 2085, 2115 */
+static void id_ref(uint32_t ph, uint32_t am, int32_t cs[VFCC_ID_NT][2])
+{
+    unsigned k;
+    for (k = 0; k < VFCC_ID_NT; k++) {
+        uint32_t p = k == 0 ? ph : k == 1 ? ph - am : ph + am;
+        cs[k][0] = sintab[((p >> 22) + SIN_N / 4) & SIN_MASK];
+        cs[k][1] = sintab[(p >> 22) & SIN_MASK];
+    }
+}
+
+static int32_t id_est(const int32_t w[VFCC_ID_NT][2], const int32_t cs[VFCC_ID_NT][2])
+{
+    int64_t a = 0;
+    unsigned k;
+    for (k = 0; k < VFCC_ID_NT; k++) a += (int64_t)w[k][0] * cs[k][0] + (int64_t)w[k][1] * cs[k][1];
+    return (int32_t)(a >> 27);      /* Q12 x Q15 */
+}
+
+/* the frame receiver's sample: its symbol phase the one whose steps fall
+ * closest to the quadrants over the last 64 symbols or so, moved for a
+ * sixteenth more (a move costs one decision) */
+static void id_f8(vfc_idp_t *p, vfc_f8rx_t *f8, int16_t e)
+{
+    unsigned ph = f8->p, i, b = 0;
+    int32_t ar, ai;
+    int64_t dr, di, adr, adi, m;
+    vfc_f8rx_lp(f8, e, &ar, &ai);
+    dr = (int64_t)ar * p->yr[ph] + (int64_t)ai * p->yi[ph];
+    di = (int64_t)ai * p->yr[ph] - (int64_t)ar * p->yi[ph];
+    adr = dr < 0 ? -dr : dr; adi = di < 0 ? -di : di;
+    m = adr > adi ? adr - adi : adi - adr;
+    if (adr + adi > 0) m = (m << 15) / (adr + adi);         /* Q15 */
+    f8->e[ph] += m - (f8->e[ph] >> 6);
+    p->yr[ph] = ar; p->yi[ph] = ai;
+    if (ph == 9) {
+        for (i = 1; i < 10; i++) if (f8->e[i] > f8->e[b]) b = i;
+        if (f8->e[b] > f8->e[f8->best] + (f8->e[f8->best] >> 4)) f8->best = (uint8_t)b;
+    }
+    (void)vfc_f8rx_dec(f8, ar, ai, 0);
+}
+
+/* one path: its weights turned over or not, the sample cancelled and
+ * learned from, the frame receiver; the ID checked. The residual back */
+static int32_t id_path(vfc_call_t *v, vfc_idp_t *p, vfc_f8rx_t *f8, int16_t x, const int32_t cs[VFCC_ID_NT][2], int flip)
+{
+    int32_t e;
+    uint32_t nb = f8->nbits;
+    unsigned k;
+    if (flip) for (k = 0; k < VFCC_ID_NT; k++) { p->w[k][0] = -p->w[k][0]; p->w[k][1] = -p->w[k][1]; }
+    e = x - id_est((const int32_t (*)[2])p->w, cs);
+    if (e > 32767) e = 32767; else if (e < -32768) e = -32768;
+    for (k = 0; k < VFCC_ID_NT; k++) {
+        p->w[k][0] += (e * cs[k][0]) >> ID_SH;
+        p->w[k][1] += (e * cs[k][1]) >> ID_SH;
+    }
+    id_f8(p, f8, (int16_t)e);
+    /* a bit pair in: the window's newest bits */
+    if (f8->nbits != nb && (uint32_t)f8->win == ID_ROCK && (uint32_t)(f8->win >> 32) == 0xFFFFFFFFu) v->id_ok = 1;
+    return e;
+}
+
+/* the tone's offset: the weights' drift against the 2100 Hz reference
+ * (the residual against the tone a quarter turn on), integrated */
+static void id_drift(vfc_call_t *v, int32_t e, const int32_t cs[VFCC_ID_NT][2])
+{
+    int32_t wc = v->id.w[0][0], ws = v->id.w[0][1];
+    int64_t pw = ((int64_t)wc * wc + (int64_t)ws * ws) >> 12;
+    int64_t q = ((int64_t)cs[0][0] * ws - (int64_t)cs[0][1] * wc) >> 15;
+    if (pw <= ((int64_t)1 << 30)) return;          /* no tone learned yet */
+    v->id_df += (int32_t)(((((int64_t)e * q) << 16) / pw) >> ID_DF_SH);
+    if (v->id_df > ID_DF_MAX) v->id_df = ID_DF_MAX; else if (v->id_df < -ID_DF_MAX) v->id_df = -ID_DF_MAX;
+}
+
 static void id_rx(vfc_call_t *v, int16_t rx)
 {
-    int32_t c = sintab[((v->lms_ph >> 22) + SIN_N / 4) & SIN_MASK], s = sintab[(v->lms_ph >> 22) & SIN_MASK];
-    int32_t est = (int32_t)(((int64_t)v->lms_c * c + (int64_t)v->lms_s * s) >> 27);    /* Q12 x Q15 */
-    int32_t e = rx - est;
-    uint32_t nb = v->f8.nbits;
-    v->lms_ph += TONEDET_2100;
-    if (e > 32767) e = 32767; else if (e < -32768) e = -32768;
-    v->lms_c += (e * c) >> 4;
-    v->lms_s += (e * s) >> 4;
-    (void)vfc_f8rx_tick(&v->f8, (int16_t)e);
-    if (v->f8.nbits == nb) return;
-    /* a bit pair in: the window's newest bits */
-    if ((uint32_t)v->f8.win == ID_ROCK && (uint32_t)(v->f8.win >> 32) == 0xFFFFFFFFu) v->id_ok = 1;
+    static const int8_t fork_off[VFCC_ID_NFORK] = { -2, -1, 1, 2 };
+    uint32_t dph = TONEDET_2100 + (uint32_t)v->id_df;
+    int32_t cs[VFCC_ID_NT][2], ci[VFCC_ID_NT][2], e;
+    int64_t sum = 0, pw = 0;
+    int16_t x = v->id_x[0];
+    unsigned i, k, now, flipped = v->id_pend & 1u, next = 1;
+    if (v->id_have < VFCC_ID_LAG) { v->id_x[v->id_have++] = rx; return; }
+    id_ref(v->id_ph, v->id_am, cs);
+    /* id_x[ID_AHEAD] a reversal's first? Its window: it and the 7 after */
+    for (i = 1; i <= VFCC_ID_LAG; i++) {
+        int32_t est;
+        flipped ^= (v->id_pend >> i) & 1u;      /* ours turned over by then */
+        if (i < ID_AHEAD) continue;
+        id_ref(v->id_ph + i * dph, v->id_am + i * ID_AM, ci);
+        est = id_est((const int32_t (*)[2])v->id.w, (const int32_t (*)[2])ci);
+        if (flipped) est = -est;
+        sum += (int64_t)(i < VFCC_ID_LAG ? v->id_x[i] : rx) * est;
+        pw += (int64_t)est * est;
+        if (i < ID_AHEAD + 3 && sum >= 0) next = 0;
+    }
+    if (2 * sum > -pw) next = 0;
+    if (next) {
+        /* ours turns over at it; the forks, from ours as it stands, a
+         * sample or two either side */
+        v->id_pend |= 1u << ID_AHEAD;
+        for (k = 0; k < VFCC_ID_NFORK; k++) {
+            v->fork[k].p = v->id; v->fork[k].f8 = v->f8;
+            v->fork[k].at = (int8_t)(ID_AHEAD + fork_off[k]);
+        }
+        v->fork_left = VFCC_ID_FORK;
+    }
+    for (i = 0; i + 1 < VFCC_ID_LAG; i++) v->id_x[i] = v->id_x[i + 1];
+    v->id_x[VFCC_ID_LAG - 1] = rx;
+    v->id_ph += dph;
+    v->id_am += ID_AM;
+    now = v->id_pend & 1u;
+    v->id_pend >>= 1;
+    if (now && v->rev_n < 255) v->rev_n++;
+    if (v->fork_left) {
+        v->fork_left--;
+        for (k = 0; k < VFCC_ID_NFORK; k++) {
+            (void)id_path(v, &v->fork[k].p, &v->fork[k].f8, x, (const int32_t (*)[2])cs, v->fork[k].at == 0);
+            if (v->fork[k].at >= 0) v->fork[k].at--;
+        }
+    }
+    e = id_path(v, &v->id, &v->f8, x, (const int32_t (*)[2])cs, (int)now);
+    id_drift(v, e, (const int32_t (*)[2])cs);
+}
+
+/* ANSam (V.8 5.2.1: 2100 Hz under 15 Hz AM, 20 % deep: side tones each a
+ * tenth of the tone) or plain ANS, from the canceller's weights: the side
+ * tones' power over 1/200 of the tone's (V.8's 1/50 and the plain tone's
+ * residue each 6 dB from it). The Courier's tone with the ID
+ * at its defaults (es69): 1/49; forced to V.FC (S54=128 S56=64: c12 and
+ * our 16 calls of 2026-12-09): plain, 1/770-1/830 (#70) */
+static int id_ansam(const vfc_call_t *v)
+{
+    int64_t p[VFCC_ID_NT];
+    unsigned k;
+    for (k = 0; k < VFCC_ID_NT; k++)
+        p[k] = ((int64_t)v->id.w[k][0] * v->id.w[k][0] + (int64_t)v->id.w[k][1] * v->id.w[k][1]) >> 8;
+    return (p[1] + p[2]) * 200 > p[0];
 }
 
 static void watch(vfc_call_t *v, int16_t rx)
@@ -209,7 +373,7 @@ static void watch(vfc_call_t *v, int16_t rx)
             /* the ID's receiver from the onset: the samples since, again */
             {
                 int32_t i;
-                v->lms_ph = 0;
+                v->id_ph = 0; v->id_am = 0; v->id_df = 0;
                 for (i = v->onset; i <= v->n; i++) id_rx(v, v->ring[i & (VFCC_RING - 1)]);
             }
         }
@@ -249,8 +413,10 @@ static void alt_watch(vfc_call_t *v, int16_t rx)
     }
     if (++v->alt_n < 40) return;
     /* a block ends: the oldest of the last four joins the reference once
-     * the answer tone has been gone 30 ms */
-    if (v->ans_off >= 3) {
+     * the answer tone has been gone 40 ms (a reversal in its last 10 ms
+     * reads as gone a block early; at 30 ms its tail then set the
+     * reference over the marker, issue #70) */
+    if (v->ans_off >= 4) {
         if (v->alt_old[3] > v->alt_ref) v->alt_ref = v->alt_old[3];
         if (v->alt_ref == 0) v->alt_ref = 1;
     }
@@ -656,7 +822,11 @@ static int16_t tick_state(vfc_call_t *v, int16_t rx)
     case VFCC_WATCH:
         watch(v, rx);
         if (v->state != VFCC_WATCH || v->onset < 0 || v->n != v->onset + VFC_C_ONSET_TO_800) break;
-        if (!v->id_ok) { enter(v, VFCC_NONE); break; }
+        /* V.FC only for an answerer that offers nothing else: one that
+         * offers V.8 too (ANSam: the Courier at its defaults) is left to
+         * V.8 when the host has V.8 to offer (#70) */
+        v->ansam = (uint8_t)id_ansam(v);
+        if (!v->id_ok || (v->ansam && v->v8_too)) { enter(v, VFCC_NONE); break; }
         enter(v, VFCC_800);
         v->t = 0;
         /* fall through */

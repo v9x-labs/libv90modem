@@ -40,7 +40,8 @@
 #include "../modem/supnote.h"
 
 enum { VFCC_WATCH, VFCC_800, VFCC_S800, VFCC_QUIET, VFCC_T1, VFCC_SEQ2, VFCC_DATA,
-       VFCC_NONE,                       /* the answer tone without the ID: not V.FC */
+       VFCC_NONE,                       /* the answer tone without the ID, or ANSam with it
+                                           and v8_too: not V.FC */
        VFCC_FAILED };
 enum { VFCC_OK = 0,
        VFCC_ERR_NO_ALT,                 /* no answerer alternation 2 s into our probe */
@@ -63,10 +64,24 @@ enum { VFCC_OK = 0,
 extern const uint32_t vfc_c8_fixed[VFC_C8_FRAMES];
 
 #define VFCC_RING 1024              /* the onset's search back (tonedet's 60 ms and more) */
+/* the ID's receiver (vfc_call.c id_rx) */
+#define VFCC_ID_LAG 9               /* samples held back: a reversal 2 ahead, tested on the 8 from it */
+#define VFCC_ID_NT 3                /* the tone's references: 2100 Hz and ANSam's 15 Hz side tones */
+#define VFCC_ID_FORK 640            /* samples the forks run after a reversal */
+#define VFCC_ID_NFORK 4             /* the reversal 2 and 1 samples earlier than ours, 1 and 2 later */
+typedef struct {                    /* one path: the tone cancelled, the frame receiver's phase */
+    int32_t  w[VFCC_ID_NT][2];      /* the tone's weights: cos, sin; Q12 of amplitude */
+    int32_t  yr[10], yi[10];        /* the frame receiver's samples a symbol back, by phase */
+} vfc_idp_t;
 
 typedef struct {
     uint8_t  state, err;
     uint8_t  id_ok;                 /* the ID heard */
+    uint8_t  v8_too;                /* set by the host after vfc_call_init: it has V.8 to
+                                       offer, so an answerer that offers V.8 too (ANSam)
+                                       is left to V.8 (#70); 0: the ID decides */
+    uint8_t  ansam;                 /* the tone's 15 Hz AM (V.8's ANSam), told when the
+                                       watch decides */
     uint8_t  rx_stage;              /* RXS_* (vfc_call.c) */
     uint8_t  clr;                   /* the host's cleardown (modem/orig.c): ours sent (vfc.h VFC_CD_*) */
     uint16_t clr_sym;               /* its symbols sent, VFC_CD_END at the end */
@@ -80,14 +95,20 @@ typedef struct {
     int32_t  n;                     /* samples since vfc_call_init: rx[n] in, tx[n] out */
     int32_t  t;                     /* samples since our 800 Hz began */
     /* the watch: 2100 Hz in 10 ms blocks, the onset searched back in the
-     * ring; the tone cancelled (two LMS weights at 2100 Hz) before the
-     * ID's receiver */
+     * ring; the tone cancelled before the ID's receiver (id_rx) */
     tonedet_t ans;
     uint8_t  ans_off;               /* its blocks off in a row (2100 Hz gone: 3) */
     int16_t  ring[VFCC_RING];
     int32_t  onset;                 /* the tone's first sample (n); -1 none yet */
-    int32_t  lms_c, lms_s;          /* Q16 */
-    uint32_t lms_ph;
+    vfc_idp_t id;                   /* the ID's path (its frame receiver f8) */
+    struct { vfc_idp_t p; vfc_f8rx_t f8; int8_t at; } fork[VFCC_ID_NFORK];  /* at: samples to its reversal (-1 past) */
+    uint32_t id_ph, id_am;          /* the tone's phase, the AM's */
+    int32_t  id_df;                 /* the tone's offset from 2100 Hz, a sample (Q32 of a turn) */
+    int16_t  id_x[VFCC_ID_LAG];     /* the samples id_rx has yet to cancel, the oldest first */
+    uint8_t  id_have;               /* id_x holds this many */
+    uint16_t id_pend;               /* bit i: ours turns over at id_x[i] */
+    uint16_t fork_left;             /* samples the forks run on (0: none) */
+    uint8_t  rev_n;                 /* the tone's phase reversals caught (id_rx) */
     vfc_f8rx_t f8;                  /* the ID (2000 Hz, GPA), then the answerer's frames */
     uint32_t id_ones;               /* the ID's descrambled ones in a row */
     /* the 800-baud part, its events as t (-1 not yet) */
