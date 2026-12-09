@@ -10,8 +10,6 @@
 /* the engine's gain: our answer tone is at the configured level, and the
  * ID under it and everything after it sit under the tone as the spec's
  * (vfc/vfc.h VFC_ANS_RMS) */
-#define MS8_VFC(ms) ((int32_t)(ms) * 8)
-
 int ans_vfc_gain(const answer_t *a) { return vfc_gain_of_level(a->cfg.level); }
 
 void ans_start_vfc(answer_t *a)
@@ -32,8 +30,8 @@ static int16_t tick(answer_t *a, int16_t rx)
 {
     vfc_ans_t *v = &a->u.vfc;
     int16_t tx = vfc_ans_tick(v, rx);
-    /* our cleardown: VFC_CLEAR_MS more of our carrier, then the end */
-    if (v->clr && (a->t >= MS8_VFC(VFC_CLEAR_MS) || v->state == VFCA_FAILED)) { ans_fail(a, ANS_END_CLEARDOWN_OURS); return 0; }
+    /* our cleardown (vfc.h VFC_CD_*) gone, or the engine stopped: the end */
+    if (v->clr && (vfc_ans_cleared(v) || v->state == VFCA_FAILED)) { ans_fail(a, ANS_END_CLEARDOWN_OURS); return 0; }
     if (v->state == VFCA_FAILED) {
         ans_fail(a, v->err == VFCA_ERR_CLEARDOWN ? ANS_END_CLEARDOWN_FAR : ans_lost_or(a, ANS_END_FAILED));
         return 0;
@@ -44,14 +42,14 @@ static int16_t tick(answer_t *a, int16_t rx)
     return tx;
 }
 
-/* in data mode: our carrier held VFC_CLEAR_MS, the host's bits going on
- * (V.42's UA reaches the far modem, and its receiver hears our line until
- * it drops its own), then ANS_END_CLEARDOWN_OURS; before it, -1 */
+/* in data mode: 80 ms more of the host's bits (V.42's UA reaches the far
+ * modem), then our cleardown as a Courier sends its own (vfc.h VFC_CD_*),
+ * 451 ms in all, then ANS_END_CLEARDOWN_OURS; before it, -1 */
 static int cleardown(answer_t *a)
 {
     vfc_ans_t *v = &a->u.vfc;
     if (a->phase != ANS_VFC || !a->connected) return -1;
-    if (!v->clr) { v->clr = 1; a->t = 0; }
+    vfc_ans_cleardown(v);
     return 0;
 }
 

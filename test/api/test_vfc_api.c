@@ -391,15 +391,18 @@ static void levels(void)
     close_ends();
 }
 
-/* our cleardown (v90m_cleardown) in data mode, either role: V90M_OK, our
- * carrier held VFC_CLEAR_MS (700 ms: a Courier's receiver counted BLERs
- * on our line gone silent before it dropped, vfc/README.md "Hanging up"),
- * then V90M_END_CLEARDOWN_OURS; before data mode, V90M_ESTATE */
+/* our cleardown (v90m_cleardown) in data mode, either role: V90M_OK, 80 ms
+ * more of the host's bits, then a Courier's own cleardown (vfc/vfc.h
+ * VFC_CD_*: a pattern, its reversal, R with no rate 150 times), our
+ * carrier on to its end, then V90M_END_CLEARDOWN_OURS (VFC_CD_END
+ * symbols, 451 ms); the far end hears it (vfc_rx_data) and ends
+ * V90M_END_CLEARDOWN_FAR first. Before data mode, V90M_ESTATE */
+#define CD_END_SAMPLES (VFC_CD_END * 7 / 3)
 static void hangup_one(int caller_clears)
 {
-    end_t *us = caller_clears ? &ec : &ea;
-    v90m_state st;
-    long k, quiet_at = -1, end_at = -1;
+    end_t *us = caller_clears ? &ec : &ea, *them = caller_clears ? &ea : &ec;
+    v90m_state st, sf;
+    long k, quiet_at = -1, end_at = -1, far_at = -1;
     int rc;
     ec_rx = ea_rx = 0;
     open_end(&ec, V90M_ROLE_ORIGINATE, V90M_MOD_V34 | V90M_MOD_VFC);
@@ -409,6 +412,7 @@ static void hangup_one(int caller_clears)
     CHECK(to_data() > 0);
     step2(8000);
     rc = v90m_cleardown(us->m);
+    sf.end = 0;
     for (k = 0; k < 8000L * 2 && end_at < 0; k++) {
         int16_t ct, at, mine;
         v90m_process_linear(ec.m, &ec_rx, &ct, 1);
@@ -417,14 +421,19 @@ static void hangup_one(int caller_clears)
         mine = caller_clears ? ct : at;
         if (mine > 200 || mine < -200) quiet_at = -1; else if (quiet_at < 0) quiet_at = k;
         v90m_get_state(us->m, &st);
+        if (far_at < 0) { v90m_get_state(them->m, &sf); if (sf.end) far_at = k; }
         if (st.end) end_at = k;
     }
-    printf("  the %s's cleardown: %d; its carrier until %.3f s, ended at %.3f s, %d\n", caller_clears ? "caller" : "answerer",
-           rc, quiet_at / 8000.0, end_at / 8000.0, st.end);
+    printf("  the %s's cleardown: %d; its carrier until %.3f s, ended at %.3f s (%d samples), %d; the far end's at %.3f s, %d\n",
+           caller_clears ? "caller" : "answerer", rc, quiet_at / 8000.0, end_at / 8000.0, (int)end_at, st.end, far_at / 8000.0, sf.end);
     CHECK_EQ_I(rc, V90M_OK);
     CHECK_EQ_I(st.end, V90M_END_CLEARDOWN_OURS);
-    CHECK(end_at >= 8L * 700 - 2 && end_at <= 8L * 700 + 2);
-    CHECK(quiet_at >= 8L * 690);         /* our carrier on to the end */
+    CHECK(end_at >= CD_END_SAMPLES - 8 && end_at <= CD_END_SAMPLES + 8);
+    CHECK(quiet_at < 0 || quiet_at >= CD_END_SAMPLES - 8 * VFC_CD_TAIL * 7 / 3);  /* our carrier on to the tail */
+    CHECK_EQ_I(sf.end, V90M_END_CLEARDOWN_FAR);
+    /* heard within 100 symbols of our R's start (the detection, our modulator, the
+     * line and its receiver), our data and pattern before it */
+    CHECK(far_at > (VFC_CD_DATA + VFC_CD_PRE + VFC_CD_REV) * 7 / 3 && far_at < (VFC_CD_DATA + VFC_CD_PRE + VFC_CD_REV + 100) * 7 / 3);
     close_ends();
 }
 static void hangup(void)

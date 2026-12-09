@@ -829,11 +829,11 @@ int      v90m_renegotiate(v90m_t *m);
  * has released its endpoint and waited for v90m_ec_tx_busy 0 first): the
  * host's bits 30 ms more holding the fast channel, 200 ms holding the back
  * one, so that MNP's LD reaches the far modem, then both carriers stop and
- * the call ends; V90M_OK. V.FC (either role, in data mode): our carrier
- * held 700 ms more with the host's bits (V.42's UA gets out, and a
- * Courier, which holds its own about 0.5 s, does not hear our line go
- * silent: it counted that as BLERs), then V90M_EV_ENDED with
- * V90M_END_CLEARDOWN_OURS; V90M_OK. x2 and K56flex (answering,
+ * the call ends; V90M_OK. V.FC (either role, in data mode): 80 ms more of
+ * the host's bits (V.42's UA gets out), then the cleardown a Courier sends
+ * (DG898 Function 75: R with no rate), 451 ms in all (a Courier that
+ * heard our line go silent instead counted BLERs), then V90M_EV_ENDED
+ * with V90M_END_CLEARDOWN_OURS; V90M_OK. x2 and K56flex (answering,
  * in data mode or a rate change): V90M_OK, and the call ends at once with
  * nothing sent. */
 int      v90m_cleardown(v90m_t *m);

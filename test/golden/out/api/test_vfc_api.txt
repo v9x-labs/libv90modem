@@ -28,8 +28,8 @@ the levels at tx_level 3961
   the answer tone -0.4 dB re tx_level, the ID 11.1 dB under it
   data: the caller's -7.1 dB re tx_level, the answerer's -7.1 dB
 our cleardown
-  the answerer's cleardown: 0; its carrier until 0.700 s, ended at 0.700 s, 4
-  the caller's cleardown: 0; its carrier until 0.700 s, ended at 0.700 s, 4
+  the answerer's cleardown: 0; its carrier until 0.451 s, ended at 0.451 s (3607 samples), 4; the far end's at 0.120 s, 3
+  the caller's cleardown: 0; its carrier until 0.451 s, ended at 0.451 s (3609 samples), 4; the far end's at 0.120 s, 3
 the link supervisor
   the answerer's receiver
     shadow: sup_step, give_up (cause 3); SNR 15.2 mean 15.9 margin -1.2, evidence 001
