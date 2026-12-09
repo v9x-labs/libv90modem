@@ -31,14 +31,22 @@ void vfccall_init(vfccall_t *c, v34_getbit_fn get, v34_putbit_fn put, void *user
     c->ch_scr.sr = 0x555555u;       /* the alternation's channel bits, 0 1 a symbol */
     c->a0_heard = -1;
     vfc_f8rx_init(&c->f8, 2400, V34_GPA);
-    vfc_shell_init(&c->sh);
-    c->s2.ones1 = 34; c->s2.ones2 = 404; c->s2.r = VFC_RATE_14400; c->s2.e = VFC_E_14400; c->s2.r_reps = 8; c->s2.e_reps = 4;
-    c->our2.ones1 = 506; c->our2.ones2 = 36; c->our2.r = VFC_RATE_14400; c->our2.e = VFC_E_14400; c->our2.r_reps = 36; c->our2.e_reps = 4;
+    c->s2.ones1 = 34; c->s2.ones2 = 404; c->s2.r_reps = 8; c->s2.e_reps = 4;
+    vfccall_rate(c, VFC_R14400);
     vfc_rx_init(&c->rx, &c->sh, V34_GPA, put, user);
     c->get = get; c->user = user;
 }
 
-/* the answerer's sequence 2: the two bits of its symbol k (ones before the differential segment) */
+void vfccall_rate(vfccall_t *c, const vfc_rate_t *rate)
+{
+    unsigned i, bits = 0;
+    for (i = 0; i < VFC_NRATES && vfc_rates[i].bps <= rate->bps; i++) bits |= vfc_rates[i].bit;
+    c->rate = rate;
+    c->s2.r = (uint16_t)vfc_r_of(bits); c->s2.e = (uint16_t)vfc_e_of(rate);
+    vfc_shell_init(&c->sh, rate);
+}
+
+/* its sequence 2: the two bits of its symbol k (ones before the differential segment) */
 static unsigned seq2_d(const vfc_seq2_t *s, int k)
 {
     int pre = (int)vfc_trn_pre(VFC_S2_LEN);
@@ -89,11 +97,32 @@ static void receive(vfccall_t *c, int16_t x)
         if (k == RX_SWITCH + 74) { c->stage = 1; vfc_mod_init(&c->mod, 4096); vfc_trn_init(&c->trn, V34_GPC, VFC_S1_LEN); c->sym = 0; }
         if (k == RX_SWITCH + 200) { c->rx_stage = 2; sdet_init(&c->rx.sd, 3429, 4, 7); }
     } else if (c->rx_stage == 3) {
-        int kk = k + VFC_S2_LEN + VFC_SBAR_LEN;
-        if (kk < 2267) {
-            vfc_rx_known(&c->rx, vfc_trn_next(&c->known, seq2_d(&c->our2, kk)), QRX_EQ | QRX_CARRIER | (k > 300 ? QRX_TIMING : 0), k < 600 ? 10 : 11);
-            if (kk == 2266) { vfc_rx_data_begin(&c->rx); c->rx_stage = 4; }
+        /* our sequence 2 after its S-bar: known through the absolute
+         * segment, then 4-point decisions to our E (vfc_call.c's) */
+        if (k < (int32_t)(VFC_TWO_LEN + VFC_ABS_LEN)) {
+            unsigned q = vfc_trn_next(&c->known, 3);
+            vfc_rx_known(&c->rx, q, QRX_EQ | QRX_CARRIER | (k > 300 ? QRX_TIMING : 0), k < 600 ? 10 : 11);
+            if (k == (int32_t)(VFC_TWO_LEN + VFC_ABS_LEN) - 1) vfc_tdem_init(&c->tdem, V34_GPA, q);
+        } else {
+            unsigned q = vfc_rx_dec4(&c->rx, QRX_EQ | QRX_CARRIER | QRX_TIMING, 11), b = vfc_tdem_put(&c->tdem, q), i;
+            for (i = 0; i < 2; i++) {
+                unsigned e;
+                c->win = (c->win >> 1) | ((uint64_t)((b >> i) & 1u) << 63);
+                if (++c->nbits < 64 + 23) continue;
+                e = (unsigned)(c->win >> 48);
+                if (((unsigned)(c->win >> 32) & 0xFFFFu) == e && ((unsigned)(c->win >> 16) & 0xFFFFu) == e
+                    && ((unsigned)c->win & 0xFFFFu) == e && vfc_rate_e_bps((unsigned)e)) {
+                    /* our E: data at its rate from the next symbol (an E on
+                     * the first bit of a symbol pair: R and E are 16 bits) */
+                    c->e_heard = (uint16_t)e;
+                    if (vfc_rate_e_bps(e) == c->rate->bps) vfc_rx_data_begin(&c->rx, c->rate);
+                    c->rx_stage = vfc_rate_e_bps(e) == c->rate->bps ? 4 : 5;
+                    break;
+                }
+            }
         }
+    } else if (c->rx_stage == 5) {
+        qamrx_update(&c->rx.q, 0, 0, 0, 0);     /* our E not its rate: nothing to decode */
     } else {
         vfc_rx_data(&c->rx, QRX_EQ | QRX_CARRIER | QRX_TIMING, 12);
     }
@@ -197,14 +226,14 @@ int16_t vfccall_tick(vfccall_t *c, int16_t x)
         break;
     case 3:
         while (vfc_mod_want(&c->mod)) {
-            if (c->sym >= 1991) { c->stage = 4; vfc_enc_init(&c->enc, &c->sh, V34_GPC, c->get, c->user); break; }
+            if (c->sym >= 1991) { c->stage = 4; vfc_enc_init(&c->enc, &c->sh, c->rate, V34_GPC, c->get, c->user); break; }
             vfc_mod_push_q(&c->mod, vfc_trn_next(&c->trn, seq2_d(&c->s2, (int)c->sym)));
             c->sym++;
         }
         if (c->stage == 3) { y = vfc_mod_out(&c->mod); break; }
         /* fall through: data from this very symbol (one not pushed would go out as a zero) */
     default:
-        while (vfc_mod_want(&c->mod)) vfc_mod_push_pt(&c->mod, vfc_enc_symbol(&c->enc), (c->trn.q + 2u) & 3u);
+        while (vfc_mod_want(&c->mod)) vfc_mod_push_pt(&c->mod, c->rate, vfc_enc_symbol(&c->enc), (c->trn.q + 2u) & 3u);
         y = vfc_mod_out(&c->mod);
         break;
     }

@@ -1,5 +1,6 @@
-/* v90d/vfc - V.FC's caller at 14400 bit/s (spec 10; 2-7 for what it shares
- * with the answerer): from the answerer's tone to data mode both ways.
+/* v90d/vfc - V.FC's caller (spec 10; 2-7 for what it shares with the
+ * answerer): from the answerer's tone to data mode both ways at 14400 to
+ * 28800 bit/s.
  *
  *   VFCC_WATCH the answer tone: its onset to the sample, and the "ROCK" ID
  *              under it (spec 2: the PN at 2000 Hz, the tone cancelled,
@@ -22,12 +23,23 @@
  *              25 ms: ones, then zeros until its sequence 2's S is heard +
  *              25.5 ms (rows 6-7); our echo learned on our ones
  *   VFCC_SEQ2  our sequence 2 (row 8): 34 ones, the message, ones until the
- *              answerer's R is heard + 10.6 ms, 01010101, R x 8, E x 4
- *              (row 9). Its sequence 2 read meanwhile: the message, whose
- *              six records must be zero (spec 12.7: else the call is
- *              refused as unsupported), its R (14400 in it), its E
- *   VFCC_DATA  14400 bit/s both ways (row 10): ours from the symbol after
+ *              answerer's R is heard + 10.6 ms, 01010101, R x 8 (and on
+ *              until its R is heard), E x 4 (row 9). Our R offers the rates
+ *              the line carries (vfc_rates_for: the start-up's estimate,
+ *              vfc_line_db10); our E names the fastest in its R and ours
+ *              (one rate both ways, DG898). Its sequence 2 read meanwhile:
+ *              the message, whose six records must be zero (spec 12.7:
+ *              else the call is refused as unsupported), its R, its E (the
+ *              rate of ours)
+ *   VFCC_DATA  that rate both ways (row 10): ours from the symbol after
  *              our E, its from the symbol after its E
+ *
+ * The echo canceller spans 12 ms (ec.h) from our echo's delay, measured on
+ * our training 1 (ecdly.h; the answerer silent) unless given
+ * (vfc_call_line), as vfc_ans.h's. What we sent, for that, is kept in the
+ * owner's memory (vfc_call_ecd): the caller's engine sits beside the
+ * others while its watch runs, and the history (8.7 KB) can share theirs
+ * once V.FC has the line. Without it the echo is taken as 0 samples back.
  *
  * Integer only, no allocation. One sample in, one out. */
 #ifndef V90D_VFC_CALL_H
@@ -37,6 +49,7 @@
 #include "vfc_s800.h"
 #include "../modem/tonedet.h"
 #include "../modem/ec.h"
+#include "../modem/ecdly.h"
 #include "../modem/supnote.h"
 
 enum { VFCC_WATCH, VFCC_800, VFCC_S800, VFCC_QUIET, VFCC_T1, VFCC_SEQ2, VFCC_DATA,
@@ -51,9 +64,9 @@ enum { VFCC_OK = 0,
        VFCC_ERR_NO_SBAR,                /* its sequence 2's S heard but not its S-bar */
        VFCC_ERR_RECORDS,                /* its message's records not zero: unsupported (spec 12.7) */
        VFCC_ERR_NO_R,                   /* no R in its sequence 2 */
-       VFCC_ERR_RATE,                   /* its R does not offer 14400 */
+       VFCC_ERR_RATE,                   /* its R offers none of our rates */
        VFCC_ERR_NO_E,                   /* its E not found */
-       VFCC_ERR_BAD_E,                  /* its E names a rate other than 14400 */
+       VFCC_ERR_BAD_E,                  /* its E names a rate other than ours */
        VFCC_ERR_LOST,                   /* data mode: its carrier gone for 1 s */
        VFCC_ERR_CLEARDOWN };            /* data mode: it cleared down (vfc_rx_data) */
 
@@ -149,7 +162,20 @@ typedef struct {
     uint16_t e_n, e_blocks;
     uint8_t  e_run;
     ec_t     ec;
+    ecdly_t *ecd;                   /* the canceller's delay (vfc_ans.h's; vfc_call_ecd); NULL: 0 */
     int16_t  last_tx;
+    int16_t  echo_delay;            /* given (vfc_call_line); -1: measured */
+    /* the rate (vfc_ans.h's): our echo's residue late in our training 1,
+     * the answerer's training 1 heard (we silent) and the receiver's error
+     * on it then (t1_mse); the rates under max_bps, our R; the fastest in
+     * its R and ours, our E's and the data mode's */
+    int64_t  res_acc, far_acc;
+    int32_t  res_n, far_n;
+    int32_t  t1_mse;
+    int32_t  max_bps;               /* 0: none */
+    int16_t  line_db10;             /* -1: not yet */
+    uint16_t r_ours;
+    const vfc_rate_t *rate;
     /* the receiver */
     v34_params_t shell;
     vfc_rx_t rx;
@@ -175,6 +201,14 @@ typedef struct {
 /* from before the answer tone (its onset must be heard): gain_q12 4096
  * sends the spec's levels */
 void    vfc_call_init(vfc_call_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn put, void *user);
+/* After vfc_call_init, the line as configured (vfc_ans_line's) */
+void    vfc_call_line(vfc_call_t *v, int echo_delay, int max_bps);
+/* What we send, kept for the echo canceller (ecdly_t, the owner's: modem/
+ * orig.c's shares the engines' union), and our echo's delay measured on it
+ * when not given. From before our 800 Hz's second sample (VFCC_800: orig.c
+ * when the watch hands over) to the call's end; without it (NULL) the echo
+ * is taken as 0 samples back and not measured */
+void    vfc_call_ecd(vfc_call_t *v, ecdly_t *mem);
 /* one sample: rx[n] in, tx[n] out. VFCC_WATCH and VFCC_NONE send nothing
  * (0): V.8 has the line until VFCC_800 */
 int16_t vfc_call_tick(vfc_call_t *v, int16_t rx);

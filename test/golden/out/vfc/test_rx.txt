@@ -3,24 +3,111 @@ decoder: the Courier caller's data (vfc_p7, GPC) is all ones
 decoder: noisy points, Viterbi against hard decisions
   sigma 0.40: 161 of 6840 hard decisions wrong, 580 trellis violations; 0 bits wrong after Viterbi
   sigma 0.45: 359 of 6840 hard decisions wrong, 1221 trellis violations; 0 bits wrong after Viterbi
-line clean: -70 dBm0 noise, 0.0 Hz, 0 ppm, linear
+decoder: out of step at each rate (vfc_dead_db10)
+  14400, Gaussian: 9.7 to 12.1 dB, mean 11.0 (dead under 11.0, the limit 17.1)
+  14400, its points, cosets at random: 12.8 to 14.6 dB, mean 13.5 (dead under 11.0, the limit 17.1)
+  16800, Gaussian: 10.2 to 13.8 dB, mean 12.5 (dead under 13.1, the limit 19.2)
+  16800, its points, cosets at random: 14.9 to 16.4 dB, mean 15.6 (dead under 13.1, the limit 19.2)
+  19200, Gaussian: 12.6 to 16.2 dB, mean 14.7 (dead under 15.2, the limit 21.3)
+  19200, its points, cosets at random: 16.9 to 18.7 dB, mean 17.6 (dead under 15.2, the limit 21.3)
+  21600, Gaussian: 11.8 to 18.7 dB, mean 16.1 (dead under 17.3, the limit 23.4)
+  21600, its points, cosets at random: 18.9 to 21.2 dB, mean 19.9 (dead under 17.3, the limit 23.4)
+  24000, Gaussian: 12.6 to 18.2 dB, mean 15.3 (dead under 19.4, the limit 25.5)
+  24000, its points, cosets at random: 21.5 to 23.2 dB, mean 22.2 (dead under 19.4, the limit 25.5)
+  26400, Gaussian: 13.4 to 20.7 dB, mean 16.8 (dead under 21.5, the limit 27.6)
+  26400, its points, cosets at random: 23.1 to 25.0 dB, mean 24.0 (dead under 21.5, the limit 27.6)
+  28800, Gaussian: 15.0 to 23.8 dB, mean 18.9 (dead under 23.6, the limit 29.7)
+  28800, its points, cosets at random: 25.4 to 27.1 dB, mean 26.1 (dead under 23.6, the limit 29.7)
+line clean: 14400 bit/s, -70.0 dBm0 noise, 0.0 Hz, 0 ppm, linear
   trained: 39.7 dB
   data: 37.9 dB, 0 of 83096 bits wrong, 0 trellis violations, 0 shell errors
   the cleardown heard 39 symbols into its R
-line noise 21 dB: -44 dBm0 noise, 0.0 Hz, 0 ppm, linear
+line noise 21 dB: 14400 bit/s, -44.0 dBm0 noise, 0.0 Hz, 0 ppm, linear
   trained: 21.7 dB
   data: 19.6 dB, 0 of 83096 bits wrong, 212 trellis violations, 0 shell errors
   the cleardown heard 39 symbols into its R
-line noise 17 dB: -40 dBm0 noise, 0.0 Hz, 0 ppm, linear
+line noise 17 dB: 14400 bit/s, -40.0 dBm0 noise, 0.0 Hz, 0 ppm, linear
   trained: 17.7 dB
   data: 16.6 dB, 0 of 83096 bits wrong, 4968 trellis violations, 0 shell errors
   the cleardown heard 39 symbols into its R
-line offsets: -50 dBm0 noise, 4.0 Hz, 20 ppm, mu-law
+line offsets: 14400 bit/s, -50.0 dBm0 noise, 4.0 Hz, 20 ppm, mu-law
   trained: 22.8 dB
   data: 19.9 dB, 0 of 83096 bits wrong, 0 trellis violations, 0 shell errors
   the cleardown heard 39 symbols into its R
-line offsets -: -50 dBm0 noise, -6.0 Hz, -30 ppm, mu-law
+line offsets -: 14400 bit/s, -50.0 dBm0 noise, -6.0 Hz, -30 ppm, mu-law
   trained: 27.7 dB
   data: 28.9 dB, 0 of 83096 bits wrong, 0 trellis violations, 0 shell errors
   the cleardown heard 39 symbols into its R
-vfc test_rx: 51 checks, 0 failures
+line clean: 16800 bit/s, -80.0 dBm0 noise, 0.0 Hz, 0 ppm, linear
+  trained: 39.7 dB
+  data: 39.6 dB, 0 of 96956 bits wrong, 0 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+line as needed: 16800 bit/s, -47.0 dBm0 noise, 1.0 Hz, 10 ppm, linear
+  trained: 24.2 dB
+  data: 21.5 dB, 0 of 96956 bits wrong, 87 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+line 2.5 dB under: 16800 bit/s, -44.5 dBm0 noise, -2.0 Hz, -20 ppm, mu-law
+  trained: 20.1 dB
+  data: 20.8 dB, 0 of 96956 bits wrong, 985 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+line clean: 19200 bit/s, -80.0 dBm0 noise, 0.0 Hz, 0 ppm, linear
+  trained: 40.3 dB
+  data: 41.6 dB, 0 of 110816 bits wrong, 0 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+line as needed: 19200 bit/s, -49.1 dBm0 noise, 1.0 Hz, 10 ppm, linear
+  trained: 26.3 dB
+  data: 23.5 dB, 0 of 110816 bits wrong, 54 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+line 2.5 dB under: 19200 bit/s, -46.6 dBm0 noise, -2.0 Hz, -20 ppm, mu-law
+  trained: 22.0 dB
+  data: 23.0 dB, 0 of 110816 bits wrong, 1034 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+line clean: 21600 bit/s, -80.0 dBm0 noise, 0.0 Hz, 0 ppm, linear
+  trained: 40.3 dB
+  data: 43.4 dB, 0 of 124676 bits wrong, 0 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+line as needed: 21600 bit/s, -51.2 dBm0 noise, 1.0 Hz, 10 ppm, linear
+  trained: 28.0 dB
+  data: 25.4 dB, 0 of 124676 bits wrong, 40 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+line 2.5 dB under: 21600 bit/s, -48.7 dBm0 noise, -2.0 Hz, -20 ppm, mu-law
+  trained: 23.6 dB
+  data: 24.6 dB, 0 of 124676 bits wrong, 1174 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+line clean: 24000 bit/s, -80.0 dBm0 noise, 0.0 Hz, 0 ppm, linear
+  trained: 40.3 dB
+  data: 46.3 dB, 0 of 138536 bits wrong, 0 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+line as needed: 24000 bit/s, -53.3 dBm0 noise, 1.0 Hz, 10 ppm, linear
+  trained: 29.8 dB
+  data: 28.0 dB, 0 of 138536 bits wrong, 124 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+line 2.5 dB under: 24000 bit/s, -50.8 dBm0 noise, -2.0 Hz, -20 ppm, mu-law
+  trained: 25.8 dB
+  data: 27.0 dB, 0 of 138536 bits wrong, 2022 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+line clean: 26400 bit/s, -80.0 dBm0 noise, 0.0 Hz, 0 ppm, linear
+  trained: 40.3 dB
+  data: 48.0 dB, 0 of 152396 bits wrong, 0 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+line as needed: 26400 bit/s, -55.4 dBm0 noise, 1.0 Hz, 10 ppm, linear
+  trained: 31.5 dB
+  data: 29.8 dB, 0 of 152396 bits wrong, 118 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+line 2.5 dB under: 26400 bit/s, -52.9 dBm0 noise, -2.0 Hz, -20 ppm, mu-law
+  trained: 27.7 dB
+  data: 28.7 dB, 0 of 152396 bits wrong, 2397 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+line clean: 28800 bit/s, -80.0 dBm0 noise, 0.0 Hz, 0 ppm, linear
+  trained: 39.7 dB
+  data: 49.8 dB, 0 of 166256 bits wrong, 0 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+line as needed: 28800 bit/s, -57.5 dBm0 noise, 1.0 Hz, 10 ppm, linear
+  trained: 32.7 dB
+  data: 31.7 dB, 0 of 166256 bits wrong, 161 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+line 2.5 dB under: 28800 bit/s, -55.0 dBm0 noise, -2.0 Hz, -20 ppm, mu-law
+  trained: 28.9 dB
+  data: 29.3 dB, 0 of 166256 bits wrong, 3143 trellis violations, 0 shell errors
+  the cleardown heard 39 symbols into its R
+vfc test_rx: 167 checks, 0 failures

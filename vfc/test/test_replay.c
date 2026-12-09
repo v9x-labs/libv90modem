@@ -269,6 +269,7 @@ static void replay(const char *dir, const char *name, int min_odp)
     printf("%s\n", name);
     if (!x) { printf("  not found in %s: skipped\n", dir); return; }
     vfc_ans_init(&v, 4096, get_one, put_bit, &s);
+    vfc_ans_line(&v, 0, 14400);     /* as the recorded answerer ran: see estimate() */
     ansam_init(&ans, 8000, 4000, 1);
     for (i = 0; i < n; i++) {
         if (!started) {
@@ -386,6 +387,7 @@ static void c12_call(const char *dir, const char *name)
     src.n = sent_data(s, ns, data, sizeof data);
     vfc_call_init(&c, 4096, get_src, put_bit, &src);
     c.v8_too = 1;       /* as the bench's callers: V.8 on offer too; the Courier forced to V.FC sends plain ANS (#70) */
+    vfc_call_line(&c, 0, 14400);    /* as the recorded caller ran: see estimate() */
     for (i = 0; i < n; i++) {
         int st = c.state;
         uint16_t o2 = c.seq2.ones2;
@@ -520,8 +522,8 @@ static void cleardown(const char *dir, const char *name, int caller, double from
     int16_t *x = load(dir, name, &n);
     printf("%s (its cleardown, to our %s)\n", name, caller ? "caller" : "answerer");
     if (!x) { printf("  not found in %s: skipped\n", dir); return; }
-    if (caller) { vfc_call_init(&c, 4096, get_one, put_bit, &s); c.v8_too = 1; }
-    else { vfc_ans_init(&a, 4096, get_one, put_bit, &s); ansam_init(&ans, 8000, 4000, 1); }
+    if (caller) { vfc_call_init(&c, 4096, get_one, put_bit, &s); c.v8_too = 1; vfc_call_line(&c, 0, 14400); }
+    else { vfc_ans_init(&a, 4096, get_one, put_bit, &s); vfc_ans_line(&a, 0, 14400); ansam_init(&ans, 8000, 4000, 1); }
     for (i = 0; i < n && end_at < 0; i++) {
         if (caller) {
             int st = c.state;
@@ -566,6 +568,48 @@ static void cleardown(const char *dir, const char *name, int caller, double from
     free(x);
 }
 
+/* The start-up's estimate of the line on a recorded call (vfc_line_db10),
+ * our echo's delay measured (ecdly), no ceiling: what we would offer in R.
+ * Only the start-up: our R differs from the one recorded from there, and
+ * the other end's E with it. The replays above run as the recorded ends
+ * did (the delay 0, 14400): from data mode on, what we send (ones) is not
+ * what was sent (V.42), and a canceller that reaches the echo (34 ms on
+ * the bench) takes from what is heard the echo of what we send, not of
+ * what is in the recording */
+static void estimate(const char *dir, const char *name, int caller)
+{
+    static vfc_ans_t a;
+    static vfc_call_t c;
+    sink_t s = { NULL, 0, 0 };
+    ansam_t ans;
+    int n, i, started = 0, line, delay;
+    unsigned r;
+    int16_t *x = load(dir, name, &n);
+    printf("%s (the start-up's estimate, our %s)\n", name, caller ? "caller" : "answerer");
+    if (!x) { printf("  not found in %s: skipped\n", dir); return; }
+    static ecdly_t ecd;
+    if (caller) { vfc_call_init(&c, 4096, get_one, put_bit, &s); c.v8_too = 1; vfc_call_ecd(&c, &ecd); }
+    else { vfc_ans_init(&a, 4096, get_one, put_bit, &s); ansam_init(&ans, 8000, 4000, 1); }
+    for (i = 0; i < n; i++) {
+        if (caller) {
+            (void)vfc_call_tick(&c, x[i]);
+            if (c.state == VFCC_SEQ2 || c.state == VFCC_FAILED) break;
+        } else if (!started) {
+            if (vfc_ans_watch(&a, x[i])) { vfc_ans_start(&a, &ans); started = 1; }
+        } else {
+            (void)vfc_ans_tick(&a, x[i]);
+            if (a.state == VFCA_SEQ2 || a.state == VFCA_FAILED) break;
+        }
+    }
+    line = caller ? c.line_db10 : a.line_db10;
+    delay = caller ? c.ecd->delay : a.ecd.delay;
+    r = caller ? c.r_ours : a.r_ours;
+    printf("  at %.3f s: our echo %d samples back, the line %.1f dB, our R %04X (to %u)\n", i / 8000.0, delay,
+           line / 10.0, r, vfc_rate_best(r)->bps);
+    free(x);
+    CHECK(i < n);
+}
+
 int main(void)
 {
     const char *dir = getenv("VFC_CAPS"), *ref = getenv("VFC_REF");
@@ -587,6 +631,23 @@ int main(void)
     decide_call(dir, "vfc70-we-call-defaults-2026-12-09.cap", 1);
     decide_call(dir, "vfc70-we-call-vfc-1-2026-12-09.cap", 0);
     decide_call(dir, "vfc70-we-call-vfc-2-2026-12-09.cap", 0);
+    estimate(dir, "vfc-p8-call1-2026-12-08.cap", 0);
+    estimate(dir, "vfc-p9-call1-2026-12-08.cap", 0);
+    estimate(dir, "vfc-p10-call1-2026-12-08.cap", 0);
+    estimate(dir, "vfc-c12-1-2026-12-08.cap", 1);
+    estimate(dir, "vfc-c12-2-2026-12-08.cap", 1);
+    {
+        /* the #72 bench calls, each rate both ways (built from 9f9e8dd,
+         * our ceiling at the rate): the start-up's estimate on each, with
+         * no ceiling here (the rates the line would have offered) */
+        static const char *const r[] = { "full", "28800", "26400", "24000", "21600", "19200", "16800" };
+        char name[96];
+        unsigned k;
+        for (k = 0; k < sizeof r / sizeof r[0]; k++) {
+            snprintf(name, sizeof name, "vfc72L-%s-courier-calls-2026-12-09.cap", r[k]); estimate(dir, name, 0);
+            snprintf(name, sizeof name, "vfc72L-%s-we-call-2026-12-09.cap", r[k]); estimate(dir, name, 1);
+        }
+    }
     cleardown(dir, "vfc2-courier-calls-1-2026-12-09.cap", 0, 62.257, 62.5825);
     cleardown(dir, "vfc3-we-call-1-2026-12-09.cap", 1, 42.734, 43.1200);
     /* the hold's calls (vfc.h VFC_HOLD_MS): the Courier's cleardown first,

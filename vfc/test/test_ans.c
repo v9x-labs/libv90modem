@@ -4,7 +4,9 @@
  * then its training 1, sequence 2 and data). Our start-up must decode its
  * frames for the log and send the fixed A0-A6 whatever they are (spec 4.2),
  * as the test caller decodes them; data both ways is checked bit for bit.
- * (test_call runs the library's own caller, vfc_call, against it.) */
+ * Each rate (the test caller set to it: vfccall_rate), and the caller's E
+ * for a rate over our ceiling (VFCA_ERR_BAD_E). (test_call runs the
+ * library's own caller, vfc_call, against it.) */
 #include "test.h"
 #include "vfc_ans.h"
 #include "v32line.h"
@@ -43,7 +45,9 @@ static int compare(const uint8_t *got, uint32_t n_got, uint32_t seed, uint32_t n
 }
 
 /* echo_db: our hybrid's echo; c_echo_db the caller's (sim/vfccall has no canceller) */
-typedef struct { const char *name; double echo_db, c_echo_db, noise, foff, ppm; int mulaw, delay, off3429; } call_case;
+/* rate: the test caller's (0: 14400); max: our ceiling (vfc_ans_line; 0
+ * none) */
+typedef struct { const char *name; double echo_db, c_echo_db, noise, foff, ppm; int mulaw, delay, off3429, rate, max; } call_case;
 
 static void print_bits(uint32_t b) { int i; for (i = 0; i < 25; i++) putchar('0' + (int)((b >> i) & 1u)); }
 
@@ -59,15 +63,19 @@ static void test_call(const call_case *cc)
     int16_t a_tx = 0;
     int32_t n, data_n = -1, end = 40 * FS;
     int started = 0, bad_a, bad_c, chk_a, chk_c;
-    printf("call %s: echo %.0f / %.0f dB, noise %.0f dBm0, %.1f Hz, %.0f ppm, %s, delay %d\n",
-           cc->name, cc->echo_db, cc->c_echo_db, cc->noise, cc->foff, cc->ppm, cc->mulaw ? "mu-law" : "linear", cc->delay);
+    const vfc_rate_t *want = cc->rate ? vfc_rate_of_bps(cc->rate) : VFC_R14400;
+    printf("call %s: echo %.0f / %.0f dB, noise %.0f dBm0, %.1f Hz, %.0f ppm, %s, delay %d; the caller's rate %u, our ceiling %d\n",
+           cc->name, cc->echo_db, cc->c_echo_db, cc->noise, cc->foff, cc->ppm, cc->mulaw ? "mu-law" : "linear", cc->delay,
+           (unsigned)want->bps, cc->max);
     cio.g.s = 0xCA11u; cio.g.n = 0; cio.s.b = got_c; cio.s.n = 0; cio.s.max = NBITS;
     vfccall_init(&c, io_get, io_put, &cio);
+    vfccall_rate(&c, want);
     /* 3429 off: C0's frame bits 28 and 36 flip (spec 4.2); and a C2 as the
      * Courier sent it in vfc-p10 (frame bits 19 and 35 flipped) */
     if (cc->off3429) { c.c_cf[0] ^= 1u << (28 - 15) | 1u << (36 - 15); c.c_cf[2] ^= 1u << (19 - 15) | 1u << (35 - 15); }
     io.g.s = 0x5EED1u; io.g.n = 0; io.s.b = got_a; io.s.n = 0; io.s.max = NBITS;
     vfc_ans_init(&v, 4096, io_get, io_put, &io);
+    if (cc->max) vfc_ans_line(&v, -1, cc->max);
     memset(&cfg, 0, sizeof cfg);
     cfg.loss_db = 6; cfg.delay = cc->delay; cfg.mulaw = cc->mulaw;
     cfg.near_db = cc->echo_db; cfg.c_near_db = cc->c_echo_db; cfg.far_db = cfg.c_far_db = 300;
@@ -88,9 +96,20 @@ static void test_call(const call_case *cc)
         if (data_n < 0 && vfc_ans_data(&v)) { data_n = n; end = n + 6 * FS; }
         if (v.state == VFCA_FAILED) break;
     }
-    printf("  answerer: state %d err %d, caller's R %04X E %04X, data at %.2f s, %.1f dB; %u shell errors, %u trellis violations\n",
-           v.state, v.err, (unsigned)v.r_far, (unsigned)v.e_far, data_n / (double)FS, vfc_ans_snr_db10(&v) / 10.0,
-           (unsigned)v.rx.shell_bad, (unsigned)v.rx.viol);
+    printf("  answerer: state %d err %d, caller's R %04X E %04X, ours %04X (the line %.1f dB), data at %.2f s, %.1f dB; %u shell errors, %u trellis violations\n",
+           v.state, v.err, (unsigned)v.r_far, (unsigned)v.e_far, (unsigned)v.r_ours, v.line_db10 / 10.0, data_n / (double)FS,
+           vfc_ans_snr_db10(&v) / 10.0, (unsigned)v.rx.shell_bad, (unsigned)v.rx.viol);
+    if (cc->max && cc->max < (int)want->bps) {
+        /* its E over our R: we fail, nothing in data mode */
+        CHECK_EQ_I(v.state, VFCA_FAILED); CHECK_EQ_I(v.err, VFCA_ERR_BAD_E);
+        CHECK_EQ_I(v.e_far, vfc_e_of(want)); CHECK(!(v.r_ours & want->bit));
+        CHECK(data_n < 0);
+        return;
+    }
+    CHECK_EQ_I(v.r_far, vfc_r_of(vfc_rates_for(1000, (int)want->bps)));     /* its rate and those under it */
+    CHECK_EQ_I(v.e_far, vfc_e_of(want));
+    CHECK(v.rate == want);
+    CHECK(v.r_ours & want->bit);
     {
         /* the frames: what we decoded (logged only), what the caller heard
          * (ours, fixed whatever it sent) */
@@ -126,13 +145,23 @@ static void test_call(const call_case *cc)
 int main(void)
 {
     static const call_case calls[] = {
-        { "clean",   300, 300, -70, 0.0,   0, 0,  40, 0 },
-        { "a line",   25,  25, -50, 2.0, -20, 1, 120, 0 },
+        { "clean",   300, 300, -70, 0.0,   0, 0,  40, 0, 0, 0 },
+        { "a line",   25,  25, -50, 2.0, -20, 1, 120, 0, 0, 0 },
         /* an echo only 12 dB down: our canceller (vfc_ans_t.ec); and
          * other C frames to echo */
-        { "echo",     12,  25, -50, 0.0,   0, 1, 120, 1 },
+        { "echo",     12,  25, -50, 0.0,   0, 1, 120, 1, 0, 0 },
+        /* a caller at 28800 (&N) and our ceiling 21600 */
+        { "over our ceiling", 25, 300, -65, 0.0, 0, 0, 120, 0, 28800, 21600 },
     };
     unsigned i;
     for (i = 0; i < sizeof calls / sizeof calls[0]; i++) test_call(&calls[i]);
+    /* each rate over 14400, the caller set to it: a line with offsets and
+     * our echo 20 dB down (none of the caller's: it has no canceller, and
+     * 25 dB of its own echo is under what 19200 needs) */
+    for (i = 1; i < VFC_NRATES; i++) {
+        call_case cc = { "at its rate", 20, 300, -65, 1.5, 15, 0, 160, 0, 0, 0 };
+        cc.rate = vfc_rates[i].bps;
+        test_call(&cc);
+    }
     T_REPORT("vfc test_ans");
 }

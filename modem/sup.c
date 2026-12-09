@@ -372,9 +372,9 @@ void sup_from_vfc(sup_meas_t *m, const vfc_rx_t *r, int data, int gone_ms)
     if (r->err_m >= 0) {
         avg = vfc_rx_mean_snr_db10(r);
         m->avg_db10 = db16(avg);
-        m->margin_db10 = db16(avg - VFC_LIMIT_DB10);
+        m->margin_db10 = db16(avg - vfc_limit_db10(r->rate->bps));
     }
-    if (m->snr_db10 < VFC_DEAD_DB10) m->evid |= SUP_EV_DEAD;
+    if (m->snr_db10 < vfc_dead_db10(r->rate->bps)) m->evid |= SUP_EV_DEAD;
     if (gone_ms > 0) {
         m->evid |= SUP_EV_LOST;
         m->since_hole_ms = 0;

@@ -1,18 +1,20 @@
-/* v90d/vfc - V.FC (Rockwell V.Fast Class) at 14400 bit/s, 3429 baud.
+/* v90d/vfc - V.FC (Rockwell V.Fast Class) at 14400 to 28800 bit/s, 3429 baud.
  *
  * Written from our own spec, "V.FC implementation spec for libv90modem"
  * (modem-research, vfc_impl_spec.md, issue #43; cited as "spec n.n"), and
  * its test vectors; V.34's shell mapper (V.34 9.4, ../v34) is reused as the
- * spec says. No other modem implementation was read: clean room, see
- * README.md.
+ * spec says. The rates over 14400 (issue #72) from our own recordings of a
+ * Courier's data at each (README.md, "Rates"). No other modem
+ * implementation was read: clean room, see README.md.
  *
  * Integer only, no allocation, no globals: every object is a caller-owned
  * struct.
  *
  * UNITS
- *   A data point is a lattice point (x, y), x, y odd in -7..7 (spec 7.4).
- *   The modulator's symbols are complex Q11: a training symbol j^q is
- *   2048 * j^q; a data point is (x + j y) * VFC_U * j^rot (spec 7.6). The
+ *   A data point is a lattice point (x, y), x, y odd in -VFC_LIM..VFC_LIM
+ *   (spec 7.4; -7..7 at 14400). The modulator's symbols are complex Q11: a
+ *   training symbol j^q is 2048 * j^q; a data point is (x + j y) * u * j^rot,
+ *   u the rate's lattice unit, VFC_U at 14400 (spec 7.6). The
  *   modulator's output is in the units of the spec's pulse (heard int16 on
  *   our bench), times the gain given at vfc_mod_init (4096 = 1.0: the level
  *   the Courier accepted in vfc_p9, -17.3 dBm0).
@@ -31,7 +33,51 @@
 #define VFC_BAUD_NUM    24000       /* symbol rate 24000 / 7 = 3428.571 baud: */
 #define VFC_BAUD_DEN    7           /* symbol k at sample 7 k / 3 */
 #define VFC_FRAME       8           /* symbols per mapping frame */
-#define VFC_M           5           /* rings of the shell mapper at 14400 */
+
+/* The data mode's rates (spec 7.1 for 14400; README.md, "Rates", for the
+ * rest, as measured). Each symbol carries the trellis's two bits (lo, hi),
+ * q Q bits, and the shell bits of its frame: K = kmax or kmax - 1 a
+ * mapping frame of 8 symbols, spread over the symbols (vfc_shell_bits).
+ * The shell mapper's ring m and the Q bits pick a pair of first-quadrant
+ * points, m 2^q + Q of vfc_pts's one list; the coset picks the point of the
+ * pair's eight (its two points and their rotations). Every rate's points
+ * sit on the same lattice at the same angle, the unit scaled so that the
+ * mean power is 14400's at every rate. */
+#define VFC_NRATES      7
+#define VFC_NPAIRS      96          /* 28800's M 2^q */
+#define VFC_LIM         31          /* the largest coordinate of any rate's points */
+typedef struct {
+    uint16_t bps;
+    uint8_t  q;             /* Q bits a symbol: a ring holds 2^q pairs */
+    uint8_t  m;             /* the shell mapper's rings */
+    uint8_t  kmax;          /* a mapping frame's shell bits: kmax, or kmax - 1 ... */
+    uint8_t  e;             /* ... but in frames f with (f + 4) mod 5 < e */
+    uint8_t  npairs;        /* m 2^q: pairs 0 .. npairs - 1 of vfc_pts */
+    uint8_t  lim;           /* the largest coordinate of its points */
+    uint16_t bit;           /* its bit in R and E (spec 6.3) */
+    int16_t  u_re, u_im;    /* its lattice unit, Q15 (VFC_U at 14400) */
+    uint16_t scale;         /* the unit over 14400's, Q15 */
+} vfc_rate_t;
+extern const vfc_rate_t vfc_rates[VFC_NRATES];      /* 14400 first, 2400 a step */
+#define VFC_R14400 (&vfc_rates[0])
+/* the rate of bps; NULL: none */
+const vfc_rate_t *vfc_rate_of_bps(int bps);
+
+/* The line a rate needs, the start-up's estimate of the data mode's SNR
+ * (vfc_line_db10): V.34's rule of TRN, 9 dB + 3 dB a bit a symbol
+ * (modem/v34up.h V34UP_SNR0_DB10), 21.6 dB at 14400, 34.2 at 28800; dB x 10 */
+static inline int vfc_need_db10(int bps) { return 90 + bps * 7 / 800; }
+/* The link supervisor's limit for the rate in data mode (modem/sup.c
+ * sup_from_vfc): the error's mean where the rate fails, the rule above
+ * less V.34's 4.5 dB of slack (modem/v34up.h). 14400's, 17.1 dB, our
+ * receiver bears out: on test_rx's line with noise (three seeds, 0.5 dB
+ * steps, 251,096 bits each), none wrong at 17.6 dB and over, 28 to 67
+ * wrong at 16.4 to 17.3 dB, 0.07 to 6 % at 14.4 to 16 dB. Over 14400 (the
+ * line's SNR, three seeds, 0.5 dB steps) errors begin 3 to 5 dB under
+ * the need: 21600 at 3.0 (one seed losing step), 16800, 24000, 26400 and
+ * 28800 at 4.5, 19200 at 5.0; so there the limit is where they have
+ * begun, and the start-up's need keeps 3 dB from them */
+static inline int vfc_limit_db10(int bps) { return vfc_need_db10(bps) - 45; }
 
 /* ---- level ------------------------------------------------------------ */
 
@@ -66,12 +112,14 @@ static inline int vfc_descr_startup(v34_scr_t *s, int b) { return !v34_descrambl
 
 typedef struct { int8_t x, y; } vfc_pt_t;
 
-/* the point of ring 0..4 in coset 0..7 (coset = r | s << 1 | p << 2) */
-vfc_pt_t vfc_point(unsigned ring, unsigned coset);
+/* the point of pair 0..VFC_NPAIRS - 1 in coset 0..7 (coset = r | s << 1 |
+ * p << 2); at 14400 the pair is the ring */
+vfc_pt_t vfc_point(unsigned pair, unsigned coset);
 /* the coset label of any odd lattice point */
 unsigned vfc_coset(int x, int y);
-/* the ring of a point of the 40-point set; -1 for a point outside it */
-int      vfc_ring(int x, int y);
+/* the pair of a point (one of the rate with more than this many pairs);
+ * -1 for a point in none */
+int      vfc_pair(int x, int y);
 
 /* The 32-state trellis in observer form: state bit i - 1 is register wi
  * (i = 1..5). The symbol's Y0 is w1 (bit 0); given the symbol's s and p the
@@ -97,24 +145,31 @@ static inline unsigned vfc_coset_v(unsigned c)
     return 2u * (s ^ (p & (r ^ s))) + p;
 }
 
-/* ---- the shell mapper, M = 5 (spec 7.3) ------------------------------ */
+/* ---- the shell mapper (spec 7.3) ------------------------------------- */
 
-/* V.34's mapper (v34_shell_map, v34_shell_unmap) with the tables of five
- * rings: only g2, g4, z8 and map.M are set */
-void vfc_shell_init(v34_params_t *p);
+/* V.34's mapper (v34_shell_map, v34_shell_unmap) with the tables of the
+ * rate's M rings: only g2, g4, z8 and map.M are set */
+void vfc_shell_init(v34_params_t *p, const vfc_rate_t *rate);
 
-/* bits of a mapping frame: K = 17 when f mod 5 is 0 or 4, else 18; and the
- * shell bits after symbol i's two trellis bits (spec 7.1) */
-static inline unsigned vfc_frame_k(unsigned f5) { return (f5 == 0 || f5 == 4) ? 17u : 18u; }
-static inline unsigned vfc_shell_bits(unsigned i, unsigned k)
+/* a mapping frame's shell bits K, f5 its number mod 5 (14400: 17 when f5
+ * is 0 or 4, else 18) */
+static inline unsigned vfc_frame_k(const vfc_rate_t *r, unsigned f5)
 {
-    return i < 2 ? 3u : i < 7 ? 2u : k - 16u;
+    return (f5 + 4u) % 5u < r->e ? r->kmax : r->kmax - 1u;
+}
+/* the shell bits of symbol i of a frame of K: kmax over the 8 symbols,
+ * the first kmax mod 8 one more, a frame of kmax - 1 one fewer in its
+ * last (14400: 3 3 2 2 2 2 2 and K - 16) */
+static inline unsigned vfc_shell_bits(const vfc_rate_t *r, unsigned i, unsigned k)
+{
+    return r->kmax / 8u + (i < r->kmax % 8u) - (i == 7u && k < r->kmax);
 }
 
 /* ---- data-mode encoder (spec 7.1 to 7.5) ----------------------------- */
 
 typedef struct {
     const v34_params_t *shell;
+    const vfc_rate_t *rate;
     v34_getbit_fn get;
     void     *user;
     v34_scr_t scr;
@@ -126,11 +181,15 @@ typedef struct {
 } vfc_enc_t;
 
 /* poly: the transmitter's scrambler (V34_GPA answering). Everything starts
- * at zero: frame 0 (K = 17), V = 0, the trellis and the scrambler (spec
- * 7.2: any start state). shell (vfc_shell_init) must outlive enc. */
-void     vfc_enc_init(vfc_enc_t *e, const v34_params_t *shell, int poly, v34_getbit_fn get, void *user);
-/* the next data point; get() is called for a mapping frame's 33 or 34 bits
- * at its first symbol */
+ * at zero: frame 0 (K = kmax - 1), V = 0, the trellis and the scrambler
+ * (spec 7.2: any start state). shell (vfc_shell_init for rate) must
+ * outlive enc. */
+void     vfc_enc_init(vfc_enc_t *e, const v34_params_t *shell, const vfc_rate_t *rate, int poly,
+                      v34_getbit_fn get, void *user);
+/* the next data point; get() is called for a mapping frame's bits (16 +
+ * 8 q + K: 33 or 34 at 14400) at its first symbol, in time order: each
+ * symbol's lo, hi, its Q bits from the least significant, its shell bits
+ * (R0's from the least significant) */
 vfc_pt_t vfc_enc_symbol(vfc_enc_t *e);
 
 /* ---- the 3429-baud modulator (spec 5.1, 7.6) ------------------------- */
@@ -159,7 +218,8 @@ void    vfc_mod_init(vfc_mod_t *m, int gain_q12);
 static inline int vfc_mod_want(const vfc_mod_t *m) { return m->khi >= m->nsym; }
 void    vfc_mod_push(vfc_mod_t *m, int re_q11, int im_q11);
 void    vfc_mod_push_q(vfc_mod_t *m, unsigned q);            /* j^q */
-void    vfc_mod_push_pt(vfc_mod_t *m, vfc_pt_t p, unsigned rot);  /* (x + j y) VFC_U j^rot */
+/* (x + j y) u j^rot, u the rate's unit (VFC_U at 14400) */
+void    vfc_mod_push_pt(vfc_mod_t *m, const vfc_rate_t *rate, vfc_pt_t p, unsigned rot);
 int16_t vfc_mod_out(vfc_mod_t *m);
 
 /* ---- the 3429-baud start-up's symbols (spec 5.2, 6.2, 6.3) ----------- */
@@ -231,7 +291,25 @@ unsigned vfc_cd_q(vfc_trn_t *t, unsigned i, int answering);
 #define VFC_E_14400    0x004Au  /* `0101001000000000` */
 #define VFC_RATE_NONE  0x8885u  /* `1010000100010001`: no rate, the far modem's
                                    cleardown in data mode (vfc/README.md) */
-typedef struct { uint16_t ones1, ones2, r, e; uint8_t r_reps, e_reps; } vfc_seq2_t;
+#define VFC_RATE_BITS  0x7740u  /* B6, B8, B9, B10, B12, B13, B14: the rates (vfc_rate_t.bit) */
+/* R offering the rates of bits; E naming one rate */
+static inline unsigned vfc_r_of(unsigned bits) { return VFC_RATE_NONE | (bits & VFC_RATE_BITS); }
+static inline unsigned vfc_e_of(const vfc_rate_t *r) { return 0x000Au | r->bit; }
+/* the fastest rate of bits (an R's or several R's in common); NULL: none */
+const vfc_rate_t *vfc_rate_best(unsigned bits);
+/* The rates (bits) the start-up offers: every rate the line's estimate
+ * snr_db10 (vfc_line_db10) meets (vfc_need_db10) under max_bps (0: no
+ * ceiling), 14400 always (V.FC has no rate under it: a line too poor for
+ * it fails as it would) */
+unsigned vfc_rates_for(int snr_db10, int max_bps);
+/* The start-up's estimate of the data mode's SNR, dB x 10: the training's
+ * error (mse, qamrx's Q16: 65536 is the signal) or our echo left after the
+ * canceller (echo, its mean power heard while the far end was silent)
+ * against the far signal (far, its mean power while we were silent),
+ * whichever is worse (the line's noise is in both); echo < 0: not
+ * measured */
+int      vfc_line_db10(int32_t mse, int64_t echo, int64_t far);
+typedef struct { uint16_t ones1, ones2, r, e, r_reps; uint8_t e_reps; } vfc_seq2_t;
 unsigned vfc_msg_bit(unsigned i);                       /* the message's bit i (1 past it) */
 int      vfc_seq2_bit(const vfc_seq2_t *c, uint32_t i); /* bit i; -1 past the end */
 uint32_t vfc_seq2_len(const vfc_seq2_t *c);
@@ -258,10 +336,11 @@ unsigned vfc_tdem_put(vfc_tdem_t *d, unsigned q);
  *
  * The receiver's frame: a training symbol j^q is received as
  * (1 + j) QRX_REF j^q (modem/qamrx's 4-point grid). Data mode decodes the
- * 40 points (spec 7.4) at 26.5 degrees in that frame (7.6), through a
- * Viterbi decoder on the 32-state trellis (VFC_VIT_DEPTH symbols of
- * delay), the differential decoder (7.5), the inverse shell mapper and the
- * data-mode descrambler of the far transmitter (7.2). */
+ * rate's points (spec 7.4: 14400's 40) at 26.5 degrees in that frame
+ * (7.6), the unit the rate's, through a Viterbi decoder on the 32-state
+ * trellis (VFC_VIT_DEPTH symbols of delay), the differential decoder (7.5),
+ * the inverse shell mapper and the data-mode descrambler of the far
+ * transmitter (7.2). */
 /* The lock check runs the trellis on the hard decisions, its Y0 register
  * taken from each received point: the state is the received sequence's once
  * every register is known, five symbols and as many more as the AND term
@@ -275,18 +354,23 @@ typedef struct {
     qamrx_t   q;
     sdet_t    sd;
     const v34_params_t *shell;
+    const vfc_rate_t *rate;     /* data mode's (vfc_rx_data_begin) */
+    int64_t   rx_inv;           /* the rate's z conj(RX_U) to Q8 lattice units (vfc_rx.c) */
     v34_putbit_fn put;
     void     *user;
     v34_scr_t scr;              /* the data descrambler (the far transmitter's polynomial) */
     uint8_t   nxt[32][4];       /* vfc_trellis_next(state, s, p), [state][s | p << 1] */
     uint32_t  pm[32];           /* path metrics */
     uint8_t   vprev[VFC_VIT_DEPTH][32];     /* survivors: the state before ... */
-    uint8_t   vlab[VFC_VIT_DEPTH][32];      /* ... and the point taken, ring << 3 | coset */
+    uint8_t   vcc[VFC_VIT_DEPTH][32];       /* ... and the coset taken; */
+    uint16_t  vbl[VFC_VIT_DEPTH][8];        /* each coset's nearest point that step, pair << 3 | coset
+                                             * (a byte a state: ARMv5 stores halfwords only at an
+                                             * address computed, one instruction more each branch) */
     uint8_t   head;             /* the next step's slot */
     uint8_t   nin;              /* steps held, up to VFC_VIT_DEPTH */
     uint8_t   v, have_v;        /* the last decided point's V */
     uint8_t   f5, pos;          /* the mapping frame (mod 5) and its next symbol */
-    uint8_t   ring[VFC_FRAME], lohi[VFC_FRAME];
+    uint8_t   pair[VFC_FRAME], lohi[VFC_FRAME];
     uint8_t   wh, wn;           /* the trellis state of the hard decisions (the lock check),
                                    and its symbols up to VFC_LOCK_SYMS */
     uint8_t   sync_at;
@@ -316,7 +400,8 @@ typedef struct {
 #define VFC_CD_REPS 3
 
 /* far_poly: the far transmitter's scrambler (V34_GPC: the caller); put
- * gets the data bits. shell (vfc_shell_init) must outlive r */
+ * gets the data bits. shell (vfc_shell_init for data mode's rate) must
+ * outlive r */
 void     vfc_rx_init(vfc_rx_t *r, const v34_params_t *shell, int far_poly, v34_putbit_fn put, void *user);
 /* the S -> S-bar detector (V.34's): 1 once a boundary */
 static inline int vfc_rx_sdet(vfc_rx_t *r, int16_t x) { return sdet_tick(&r->sd, x); }
@@ -329,8 +414,8 @@ static inline int vfc_rx_tick(vfc_rx_t *r, int16_t x) { return qamrx_tick(&r->q,
 void     vfc_rx_known(vfc_rx_t *r, unsigned q, int flags, int mu_shift);
 /* a 4-point decision; returns its q */
 unsigned vfc_rx_dec4(vfc_rx_t *r, int flags, int mu_shift);
-/* data mode from the next symbol: mapping frame 0 (K = 17) */
-void     vfc_rx_data_begin(vfc_rx_t *r);
+/* data mode at rate from the next symbol: mapping frame 0 (K = kmax - 1) */
+void     vfc_rx_data_begin(vfc_rx_t *r, const vfc_rate_t *rate);
 /* a symbol of data mode: the tentative decision for the loops (flags,
  * QRX_DENSE added), the Viterbi decoder for the bits. 1 once the far
  * modem's cleardown is heard: its rate sequence with no rate
@@ -338,24 +423,25 @@ void     vfc_rx_data_begin(vfc_rx_t *r);
  * symbols through its start-up scrambler, as a Courier sends it (DG898
  * Function 75, vfc/README.md); 0 otherwise */
 int      vfc_rx_data(vfc_rx_t *r, int flags, int mu_shift);
-/* the decoder alone: one point in Q8 lattice units (x * 256, y * 256) */
+/* the decoder alone: one point in Q8 lattice units of the rate (x * 256,
+ * y * 256) */
 void     vfc_rx_put_point(vfc_rx_t *r, int32_t X, int32_t Y);
 /* the decisions still held, along the best path (the end of a test) */
 void     vfc_rx_flush(vfc_rx_t *r);
 /* the equaliser's error against its decisions, dB x 10 (training) */
 int      vfc_rx_snr_db10(const vfc_rx_t *r);
-/* The link supervisor's figures for data mode at 14400 (modem/sup.c,
- * sup_from_vfc). VFC_LIMIT_DB10: the error's mean where the rate fails,
- * V.34's rule for its 4.2 bits a symbol (9 dB + 3 dB a bit, 4.5 dB of
- * slack: modem/v34up.h), which our receiver bears out: on test_rx's line
- * with noise (three seeds, 0.5 dB steps, 251,096 bits each), none wrong
- * at 17.6 dB and over, 28 to 67 wrong at 16.4 to 17.3 dB, 0.07 to 6 %
- * at 14.4 to 16 dB. VFC_DEAD_DB10: under this now, the decoder is out of
- * step with the far signal (it reads 8.9 to 9.7 dB then; still in step,
- * 14.4 at least; a 4-point signal on its grid, such as a Courier's
- * cleardown, 13.3 to 14) */
-#define VFC_LIMIT_DB10  171
+/* The link supervisor's figures for data mode (modem/sup.c, sup_from_vfc):
+ * vfc_limit_db10 (above), and vfc_dead_db10: under this now, the decoder
+ * is out of step with the far signal. At 14400 (VFC_DEAD_DB10) it reads
+ * 8.9 to 9.7 dB then; still in step, 14.4 at least; a 4-point signal on
+ * its grid, such as a Courier's cleardown, 13.3 to 14. Over 14400, 6.1 dB
+ * under the limit as at 14400: test_rx feeds each rate's decoder Gaussian
+ * points of its power (a signal it cannot follow), read on average 11.0
+ * dB at 14400 and 12.5 to 18.9 over it, each at or under its rate's
+ * (peaks 1 to 3 dB over); in step it reads over the limit until errors
+ * begin, 3 to 5 dB under the need */
 #define VFC_DEAD_DB10   110
+static inline int vfc_dead_db10(int bps) { return vfc_limit_db10(bps) - 61; }
 
 /* data mode: the points' power over the decoded path's error, dB x 10 */
 int      vfc_rx_data_snr_db10(const vfc_rx_t *r);

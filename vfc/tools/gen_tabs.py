@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Generates vfc_tabs.c: V.FC's 3429-baud transmit pulse as pass-band taps,
-# one set per sample phase of the carrier. Run from vfc/:
+# one set per sample phase of the carrier, and the data mode's points and
+# rates (PAIRS and RATES below). Run from vfc/:
 #   python3 tools/gen_tabs.py > vfc_tabs.c
 # The output is checked in; a normal build does not need this.
 #
@@ -49,28 +50,176 @@ for p in range(NPH):
         row.append((0, 0))
     taps.append(row)
 
-# spec 7.4: rings as first-quadrant pairs, rotated (x, y) -> (-y, x); the
-# coset label r | s << 1 | p << 2; each ring holds each coset once
-REPS = [((1, 1), (3, 1)), ((1, 3), (3, 3)), ((5, 1), (5, 3)), ((1, 5), (3, 5)), ((1, 7), (3, 7))]
+# Every rate's constellation (spec 7.4 for 14400; vfc/README.md, "Rates",
+# for the rest): first-quadrant point pairs, each pair's two points and their
+# rotations (x, y) -> (-y, x) one point of each coset (r | s << 1 | p << 2).
+# A rate of q Q bits a symbol and M rings uses pairs 0 .. M 2^q - 1, ring
+# m's Q-th the pair m 2^q + Q: one list for all rates, decoded from the
+# Courier's all-ones data at each rate (the vfc72 recordings, 2026-12-09:
+# every point of 3,749 frames a rate in its pair, from 16800 to 28800; the
+# first five pairs are spec 7.4's rings).
+PAIRS = [
+    ((1, 1), (3, 1)), ((1, 3), (3, 3)), ((5, 1), (5, 3)), ((1, 5), (3, 5)),
+    ((1, 7), (3, 7)), ((7, 1), (7, 3)), ((5, 5), (7, 5)), ((5, 7), (1, 9)),
+    ((9, 1), (3, 9)), ((9, 3), (7, 7)), ((9, 5), (9, 7)), ((5, 9), (11, 3)),
+    ((11, 1), (3, 11)), ((1, 11), (7, 9)), ((5, 11), (11, 7)), ((11, 5), (7, 11)),
+    ((9, 9), (13, 1)), ((1, 13), (13, 3)), ((3, 13), (11, 9)), ((5, 13), (9, 11)),
+    ((13, 5), (7, 13)), ((13, 7), (1, 15)), ((15, 1), (3, 15)), ((15, 3), (11, 11)),
+    ((15, 5), (15, 7)), ((13, 9), (7, 15)), ((9, 13), (13, 11)), ((5, 15), (1, 17)),
+    ((17, 1), (3, 17)), ((11, 13), (17, 3)), ((9, 15), (17, 5)), ((15, 9), (5, 17)),
+    ((17, 7), (11, 15)), ((13, 13), (15, 11)), ((7, 17), (19, 1)), ((1, 19), (19, 3)),
+    ((9, 17), (15, 13)), ((17, 9), (13, 15)), ((3, 19), (11, 17)), ((5, 19), (7, 19)),
+    ((19, 5), (19, 7)), ((17, 11), (21, 3)), ((19, 9), (15, 15)), ((21, 1), (3, 21)),
+    ((1, 21), (5, 21)), ((9, 19), (21, 5)), ((17, 13), (19, 11)), ((13, 17), (11, 19)),
+    ((7, 21), (17, 15)), ((21, 7), (15, 17)), ((21, 9), (13, 19)), ((9, 21), (1, 23)),
+    ((23, 1), (3, 23)), ((19, 13), (23, 3)), ((23, 5), (21, 11)), ((5, 23), (11, 21)),
+    ((23, 7), (15, 19)), ((17, 17), (19, 15)), ((7, 23), (3, 25)), ((9, 23), (25, 3)),
+    ((13, 21), (17, 19)), ((21, 13), (19, 17)), ((23, 9), (11, 23)), ((25, 1), (23, 11)),
+    ((1, 25), (5, 25)), ((25, 5), (25, 7)), ((15, 21), (7, 25)), ((21, 15), (9, 25)),
+    ((23, 13), (25, 9)), ((13, 23), (19, 19)), ((27, 1), (27, 3)), ((21, 17), (3, 27)),
+    ((17, 21), (5, 27)), ((1, 27), (23, 15)), ((11, 25), (15, 23)), ((25, 11), (27, 5)),
+    ((7, 27), (21, 19)), ((27, 7), (19, 21)), ((25, 13), (17, 23)), ((13, 25), (23, 17)),
+    ((27, 9), (25, 15)), ((9, 27), (29, 3)), ((29, 1), (27, 11)), ((1, 29), (11, 27)),
+    ((3, 29), (7, 29)), ((15, 25), (19, 23)), ((5, 29), (23, 19)), ((29, 5), (29, 7)),
+    ((21, 21), (29, 9)), ((13, 27), (9, 29)), ((27, 13), (15, 27)), ((17, 25), (27, 15)),
+    ((25, 17), (23, 21)), ((29, 11), (3, 31)), ((1, 31), (31, 3)), ((31, 1), (21, 23)),
+]
+LIM = 31            # the largest coordinate of any pair
+NGRID = LIM + 1     # odd values -LIM .. LIM
+
 def coset(x, y):
     return (x % 4 == 3) | (y % 4 == 3) << 1 | (((x // 4) + (y // 4)) % 2) << 2
-pts = [[None] * 8 for _ in REPS]
-grid = [[0xFF] * 8 for _ in range(8)]
-for ring, pair in enumerate(REPS):
+
+pts = [[None] * 8 for _ in PAIRS]
+grid = [[0xFF] * NGRID for _ in range(NGRID)]
+for n, pair in enumerate(PAIRS):
     for x, y in pair:
+        assert x > 0 and y > 0 and x % 2 and y % 2 and max(x, y) <= LIM
         for rot in range(4):
             c = coset(x, y)
-            assert pts[ring][c] is None
-            pts[ring][c] = (x, y)
-            grid[(x + 7) // 2][(y + 7) // 2] = ring << 3 | c
+            assert pts[n][c] is None
+            pts[n][c] = (x, y)
+            assert grid[(x + LIM) // 2][(y + LIM) // 2] == 0xFF
+            grid[(x + LIM) // 2][(y + LIM) // 2] = n
             x, y = -y, x
 assert all(None not in row for row in pts)
+
+# ---- the rates (vfc/README.md, "Rates") ----
+# bps, Q bits a symbol, rings M. A mapping frame is 8 symbols, 16 + 8 q + K
+# bits, K = Kmax or Kmax - 1: B = bps 7 / 600 bits a superframe of 5 frames,
+# Kmax = ceil(B / 5 - 16 - 8 q), the e = B - 5 (16 + 8 q + Kmax - 1) frames f
+# with (f + 4) mod 5 < e carry Kmax; M the fewest rings whose M^8 octets
+# hold 2^Kmax. All measured (14400: spec 7.1; the rest: the vfc72
+# recordings, the K of every frame from the bits it decoded to).
+RATES = [(14400, 0, 5), (16800, 1, 4), (19200, 1, 7), (21600, 2, 6), (24000, 3, 4), (26400, 3, 7), (28800, 4, 6)]
+RATE_BIT = {14400: 6, 16800: 8, 19200: 9, 21600: 10, 24000: 12, 26400: 13, 28800: 14}
+
+def shell_tables(M):
+    g2 = [0] * (2 * M - 1)
+    for a in range(M):
+        for b in range(M):
+            g2[a + b] += 1
+    def conv(p, q):
+        r = [0] * (len(p) + len(q) - 1)
+        for i, x in enumerate(p):
+            for j, y in enumerate(q):
+                r[i + j] += x * y
+        return r
+    g4 = conv(g2, g2)
+    g8 = conv(g4, g4)
+    z8 = [0]
+    for g in g8:
+        z8.append(z8[-1] + g)
+    return g2, g4, g8, z8
+
+def shell_map(M, T, R0):
+    """V.34 9.4 (as v34_shell_map): R0 -> 8 rings"""
+    g2, g4, g8, z8 = T
+    C8 = max(c for c in range(len(g8)) if z8[c] <= R0)
+    R = R0 - z8[C8]
+    A = 0
+    while True:
+        t = g4[A] * g4[C8 - A] if 0 <= C8 - A < len(g4) else 0
+        if R < t:
+            break
+        R -= t; A += 1
+    out = []
+    for C4, r in ((A, R % g4[A]), (C8 - A, R // g4[A])):
+        a = 0
+        while True:
+            t = g2[a] * g2[C4 - a] if 0 <= C4 - a < len(g2) else 0
+            if r < t:
+                break
+            r -= t; a += 1
+        for C, rr in ((a, r % g2[a]), (C4 - a, r // g2[a])):
+            out += [rr, C - rr] if C <= M - 1 else [C - (M - 1) + rr, (M - 1) - rr]
+    return out
+
+def ring_counts(M, K):
+    """occurrences of each ring in the 8-tuples of R0 = 0 .. 2^K - 1: whole
+    cost classes counted, the last one (cut by 2^K) mapped point by point"""
+    T = shell_tables(M)
+    g2, g4, g8, z8 = T
+    g7 = [1]
+    for _ in range(7):
+        g7 = [sum(g7[i - m] for m in range(M) if 0 <= i - m < len(g7)) for i in range(len(g7) + M - 1)]
+    cnt = [0] * M
+    for c in range(len(g8)):
+        if z8[c + 1] <= 1 << K:
+            for m in range(M):
+                if 0 <= c - m < len(g7):
+                    cnt[m] += 8 * g7[c - m]
+        elif z8[c] < 1 << K:
+            for r0 in range(z8[c], 1 << K):
+                for m in shell_map(M, T, r0):
+                    cnt[m] += 1
+    assert sum(cnt) == 8 << K
+    return cnt
+
+def mean_energy(q, M, Ks):
+    """the points' mean x^2 + y^2, every frame's R0 uniform, the Q bits and
+    the coset (scrambled bits) too: each pair's two points alike"""
+    from fractions import Fraction
+    pe = [Fraction(sum(x * x + y * y for x, y in p), 2) for p in PAIRS]
+    e = Fraction(0)
+    for K in Ks:
+        cnt = ring_counts(M, K)
+        for m in range(M):
+            e += Fraction(cnt[m], 8 << K) * sum(pe[(m << q) + j] for j in range(1 << q)) / (1 << q)
+    return e / len(Ks)
+
+U_RE, U_IM = 385, 192           # vfc.h VFC_U_RE, VFC_U_IM: 14400's unit, Q11
+rates = []
+e14400 = None
+for bps, q, M in RATES:
+    B = bps * 7 // 600
+    assert B * 600 == bps * 7
+    kmax = -(-(B - 5 * (16 + 8 * q)) // 5)
+    e = B - 5 * (16 + 8 * q + kmax - 1)
+    assert 1 <= e <= 5
+    Ks = [kmax if (f + 4) % 5 < e else kmax - 1 for f in range(5)]
+    assert M ** 8 >= 1 << kmax and (M - 1) ** 8 < 1 << kmax
+    npairs = M << q
+    assert npairs <= len(PAIRS)
+    lim = max(max(x, y) for p in PAIRS[:npairs] for x, y in p)
+    E = mean_energy(q, M, Ks)
+    if e14400 is None:
+        e14400 = E
+    s = math.sqrt(e14400 / E)       # the same mean power at every rate
+    scale = int(round(32768 * s))
+    ure, uim = int(round(U_RE * 16 * s)), int(round(U_IM * 16 * s))
+    # the modulator's |a| < 2^12 (vfc_mod_out): the rate's largest point
+    peak_a = max(math.hypot(x * ure - y * uim, x * uim + y * ure) / 16 for p in PAIRS[:npairs] for x, y in p)
+    assert peak_a < 4096, (bps, peak_a)
+    rates.append((bps, q, M, kmax, e, npairs, lim, 1 << RATE_BIT[bps], ure, uim, scale, float(E)))
+assert rates[0][8:11] == (U_RE * 16, U_IM * 16, 32768)
 
 peak = max(max(abs(a), abs(b)) for row in taps for a, b in row)
 assert peak < 8192, peak
 
 out = sys.stdout
-out.write("/* Generated by tools/gen_tabs.py from tools/pulse_3429.txt: do not edit.\n")
+out.write("/* Generated by tools/gen_tabs.py from tools/pulse_3429.txt and its PAIRS and\n")
+out.write(" * RATES: do not edit.\n")
 out.write(" * V.FC's 3429-baud transmit pulse as pass-band taps (vfc.h, vfc_mod_*):\n")
 out.write(" * vfc_pb[p][j] = exp(j 2 pi 12 p / 49) * g[(3 p mod 7) - 60 + 7 j], Q1,\n")
 out.write(" * {re, im}; vfc_pb_n[p] taps are used. */\n")
@@ -86,13 +235,22 @@ for p, row in enumerate(taps):
         out.write("        " + " ".join("{%6d, %6d}," % t for t in row[i:i + 6]) + "\n")
     out.write("    },\n")
 out.write("};\n\n")
-out.write("/* spec 7.4: [ring][coset] -> (x, y) */\n")
-out.write("const int8_t vfc_pts[VFC_M][8][2] = {\n")
-for row in pts:
-    out.write("    { " + " ".join("{%2d, %2d}," % p for p in row) + " },\n")
+out.write("/* [pair][coset] -> (x, y): every rate's points (vfc.h vfc_rates; pairs\n")
+out.write(" * 0-4 are 14400's rings, spec 7.4) */\n")
+out.write("const int8_t vfc_pts[VFC_NPAIRS][8][2] = {\n")
+for n, row in enumerate(pts):
+    out.write("    { " + " ".join("{%3d, %3d}," % p for p in row) + " },  /* %d */\n" % n)
 out.write("};\n\n")
-out.write("/* [(x + 7) / 2][(y + 7) / 2] -> ring << 3 | coset; 0xFF: not in the 40 points */\n")
-out.write("const uint8_t vfc_grid[8][8] = {\n")
+out.write("/* [(x + VFC_LIM) / 2][(y + VFC_LIM) / 2] -> the pair of (x, y); 0xFF: no pair's */\n")
+out.write("const uint8_t vfc_pair_grid[VFC_LIM + 1][VFC_LIM + 1] = {\n")
 for row in grid:
-    out.write("    {" + "".join(" 0x%02X," % v for v in row) + " },\n")
+    out.write("    {" + "".join(("\n     " if i and i % 16 == 0 else "") + " 0x%02X," % v for i, v in enumerate(row)) + " },\n")
+out.write("};\n\n")
+out.write("/* the rates (vfc.h vfc_rate_t); the points' mean power, x^2 + y^2:\n")
+for r in rates:
+    out.write(" *   %d: %.4f\n" % (r[0], r[11]))
+out.write(" * (the unit scaled by sqrt(14400's / the rate's): the same power at every rate) */\n")
+out.write("const vfc_rate_t vfc_rates[VFC_NRATES] = {\n")
+for r in rates:
+    out.write("    { %5d, %d, %d, %2d, %d, %2d, %2d, 0x%04X, %4d, %4d, %5d },\n" % r[:11])
 out.write("};\n")

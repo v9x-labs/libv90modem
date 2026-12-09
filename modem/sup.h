@@ -195,13 +195,14 @@ void sup_from_v32(sup_meas_t *m, const v32_t *v);
 void sup_from_v90a(sup_meas_t *m, const v90a_t *a);
 void sup_from_v92d(sup_meas_t *m, const v92d_t *p);
 /* V.FC's receiver (vfc/vfc_rx, either role), once in data mode (data):
- * the decoded path's SNR now and its mean (err_m), the margin over
- * VFC_LIMIT_DB10, SUP_EV_DEAD under VFC_DEAD_DB10; gone_ms: how long the
- * far carrier has been under the engine's lost watch's floor (0: there),
- * SUP_EV_LOST and a hole while it is. No fit (14400 is V.FC's one rate,
- * and below it V.FC falls back by hanging up), no level, no collapse (the
- * decoder's error saturates: out of step it reads about 9 dB, so the
- * limit less 12 dB is never read; DEAD says it) */
+ * the decoded path's SNR now and its mean (err_m), the margin over the
+ * rate's limit (vfc_limit_db10), SUP_EV_DEAD under its vfc_dead_db10;
+ * gone_ms: how long the far carrier has been under the engine's lost
+ * watch's floor (0: there), SUP_EV_LOST and a hole while it is. No fit
+ * (the rate is the start-up's for the call: no V.FC rate change is made,
+ * and under 14400 V.FC falls back by hanging up), no level, no collapse
+ * (the decoder's error saturates: out of step it reads some 6 dB under
+ * the limit, so the limit less 12 dB is never read; DEAD says it) */
 void sup_from_vfc(sup_meas_t *m, const vfc_rx_t *r, int data, int gone_ms);
 
 #endif

@@ -39,7 +39,7 @@ static void test_ans2p9(void)
     for (n = 0; n < nref; n++) {
         while (vfc_mod_want(&m) && k < nq + 14000) {
             if (k < nq) vfc_mod_push_q(&m, q[k]);
-            else vfc_mod_push_pt(&m, pts[(k - nq) % np], 3);
+            else vfc_mod_push_pt(&m, VFC_R14400, pts[(k - nq) % np], 3);
             k++;
         }
         got[n] = vfc_mod_out(&m);

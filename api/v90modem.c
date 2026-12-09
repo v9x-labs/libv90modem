@@ -518,9 +518,10 @@ static void keep_measures(v90m_t *m, int orig)
  * stage 5 (modem/sup32.c, #28), and the V.92 answerer's PCM upstream,
  * whose are the supervisor's from the V.92 stage (modem/sup92d.c, #71) */
 #define RUNGS_V34 (SUP_RUNG_RENEG_SAME | SUP_RUNG_RATE_DOWN | SUP_RUNG_RETRAIN | SUP_RUNG_RATE_UP | SUP_RUNG_GIVE_UP)
-/* V.FC (#52, stage 7): giving up only. 14400 is its one rate, and below it
- * V.FC falls back by hanging up; no retrain or rate renegotiation with a
- * rate is in any recording (vfc/README.md, "The link supervisor"). The
+/* V.FC (#52, stage 7): giving up only. The rate is the start-up's for the
+ * call (#72), below 14400 V.FC falls back by hanging up, and no retrain or
+ * rate renegotiation with a rate is in any recording (vfc/README.md, "The
+ * link supervisor"). The
  * policy shadows it (what it would have done: give up), and the engine's
  * own decision, the far carrier gone 1 s, is its note */
 #define RUNGS_VFC SUP_RUNG_GIVE_UP
