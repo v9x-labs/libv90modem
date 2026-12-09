@@ -14,7 +14,7 @@ V.FC (issue #43), answering and calling at 14400 bit/s, EXPERIMENTAL: not
 yet tried live against a real V.FC modem in either role. From our own spec of the USR Courier's V.FC
 (`vfc/README.md`; clean room: no other implementation read).
 - `V90M_MOD_VFC` (0x4000), either role, off by default; `V90M_CONN_VFC` (14, appended), `v90m_conn_name` "V.FC". The
-  engine gets it as `ANS_V8_OPT_VFC` (0x10, in `v8_opts`).
+  engine gets it as `ANS_V8_OPT_VFC` (0x80, in `v8_opts`).
 - With it, a caller's 800 Hz during the answer tone (V.8's ANSam, or the
   plain tone with `V90M_OPT_NO_V8`), before any CM, takes the call to V.FC:
   the 800-baud part, the 3429-baud trainings, sequence 2 with the rate
@@ -50,7 +50,7 @@ yet tried live against a real V.FC modem in either role. From our own spec of th
   cancelled.
 - `answer_t`'s union gains `vfc_ans_t` (6136 octets on x86-64), smaller
   than its largest member: `answer_t` and `v90m_mem_size()` do not change
-  (measured: 106456 and 107208).
+  (measured on 0.9.0: 106472 and 107320).
 - The calling side's engine, `vfc/vfc_call` (spec 10): the answer tone's
   onset and ID, our 800 Hz 11,540 samples after the onset to the sample,
   marker, probe, our 1025 Hz channel with C0-C4, then the trainings,
@@ -73,7 +73,7 @@ yet tried live against a real V.FC modem in either role. From our own spec of th
   `test_vfc_api` (our caller and our answerer through the API, V.FC both
   ways; with an answerer without V.FC, V.34 as without the flag, 1.38 s
   later). Memory: `orig_t` gains `vfc_call_t` beside its union (8808
-  octets on x86-64; 73096 to 81912), still under `answer_t` (106456):
+  octets on x86-64; 83432 to 92248), still under `answer_t` (106472):
   `v90m_mem_size()` does not change.
 - The ID's receiver in the caller follows V.8's ANSam (its AM and
   reversals): our own answerer sends the ID under ANSam when V.8 is on.
