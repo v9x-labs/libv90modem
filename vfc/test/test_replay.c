@@ -260,7 +260,7 @@ static void replay(const char *dir, const char *name, int min_odp)
     static uint8_t bits[2000000];
     sink_t s = { bits, 0, sizeof bits };
     ansam_t ans;
-    int n, i, started = 0, at800 = -1, odp = 0, chars = 0, data_at = -1, snap_snr = 0, s2_ours = -1, s2_sent, end_at = -1;
+    int n, i, started = 0, at800 = -1, odp = 0, chars = 0, data_at = -1, snap_snr = 0, s2_ours = -1, s2_sent, end_at = -1, heard_at = -1;
     uint32_t snap_viol = 0, snap_bad = 0, snap_frames = 0;
     uint32_t j;
     int16_t *x = load(dir, name, &n);
@@ -278,6 +278,7 @@ static void replay(const char *dir, const char *name, int min_odp)
             if (s2_ours < 0 && v.state == VFCA_SEQ2 && (y > 40 || y < -40)) s2_ours = i;
         }
         if (data_at < 0 && vfc_ans_data(&v)) data_at = i;
+        if (heard_at < 0 && v.far_cd) heard_at = i;
         if (end_at < 0 && v.state == VFCA_FAILED) end_at = i;
         if (i == n - 8000) {
             /* a second before the recording ends (its caller hangs up there) */
@@ -290,10 +291,12 @@ static void replay(const char *dir, const char *name, int min_odp)
     CHECK(started);
     CHECK(v.onset_at >= 0);
     for (j = 0; j < 5; j++) CHECK(v.cf_n[j] >= 4);
-    /* data mode to the end, or to the caller's cleardown in the last second
-     * (its hang-up ends the recording) */
-    if (end_at >= 0) printf("  the caller's cleardown heard at %.3f s, %.3f s before the end\n", end_at / 8000.0, (n - end_at) / 8000.0);
-    CHECK(v.state == VFCA_DATA || (v.err == VFCA_ERR_CLEARDOWN && end_at >= n - 8000));
+    /* data mode to the end, or the caller's cleardown heard in the last
+     * second (its hang-up ends the recording), our carrier held after it
+     * (vfc.h VFC_HOLD_MS) to the end or to its carrier's */
+    if (heard_at >= 0) printf("  the caller's cleardown heard at %.3f s, %.3f s before the end; the hold's end %.3f s (-1: on at the end)\n",
+                              heard_at / 8000.0, (n - heard_at) / 8000.0, end_at < 0 ? -1.0 : end_at / 8000.0);
+    CHECK(heard_at < 0 ? v.state == VFCA_DATA : heard_at >= n - 8000 && (v.state == VFCA_DATA || v.err == VFCA_ERR_CLEARDOWN));
     CHECK_EQ_I(v.e_far, VFC_E_14400);
     CHECK(data_at > 0);
     /* 8N1, idle mark: the characters, and ODP's pairs */
@@ -345,7 +348,7 @@ static void c12_call(const char *dir, const char *name)
     int16_t *x;
     double *s, *y;
     int n, ns, i, t0 = -1, sh = 0, sh800 = 0, on = -1;
-    int32_t s2_at = -1, re_at = -1, end_at = -1;
+    int32_t s2_at = -1, re_at = -1, end_at = -1, heard_at = -1;
     x = load(dir, name, &n);
     printf("%s (our caller)\n", name);
     if (!x || !(s = load_sent(dir, name, &ns))) { printf("  not found in %s: skipped\n", dir); free(x); return; }
@@ -358,6 +361,7 @@ static void c12_call(const char *dir, const char *name)
         if (st != VFCC_800 && c.state == VFCC_800) t0 = i;
         if (st != VFCC_SEQ2 && c.state == VFCC_SEQ2) s2_at = i;
         if (o2 == 0xFFFFu && c.seq2.ones2 != 0xFFFFu) re_at = i;
+        if (heard_at < 0 && c.far_cd) heard_at = i;
         if (end_at < 0 && c.state == VFCC_FAILED) end_at = i;
     }
     /* the tone's onset as the bench took it: the first |x| over 1000, here
@@ -379,10 +383,12 @@ static void c12_call(const char *dir, const char *name)
     CHECK_EQ_I(c.n_rec, 6);
     for (i = 0; i < c.n_rec; i++) CHECK_EQ_I(c.rec[i] & 0xFFFFFu, 0);
     CHECK_EQ_I(c.r_far, VFC_RATE_ALL); CHECK_EQ_I(c.e_far, VFC_E_14400);
-    /* data mode to the end, or to the answerer's cleardown in the last
-     * second (v90d hung up after it) */
-    if (end_at >= 0) printf("  the answerer's cleardown heard at %.3f s, %.3f s before the end\n", end_at / 8000.0, (n - end_at) / 8000.0);
-    CHECK(c.state == VFCC_DATA || (c.err == VFCC_ERR_CLEARDOWN && end_at >= n - 8000));
+    /* data mode to the end, or the answerer's cleardown heard in the last
+     * second (v90d hung up after it), our carrier held after it (vfc.h
+     * VFC_HOLD_MS) to the end or to its carrier's */
+    if (heard_at >= 0) printf("  the answerer's cleardown heard at %.3f s, %.3f s before the end; the hold's end %.3f s (-1: on at the end)\n",
+                              heard_at / 8000.0, (n - heard_at) / 8000.0, end_at < 0 ? -1.0 : end_at / 8000.0);
+    CHECK(heard_at < 0 ? c.state == VFCC_DATA : heard_at >= n - 8000 && (c.state == VFCC_DATA || c.err == VFCC_ERR_CLEARDOWN));
     CHECK(c.rx_data_at > 0);
     if (t0 < 0 || s2_at < 0 || re_at < 0) { free(x); free(s); free(y); return; }
     {
@@ -409,16 +415,21 @@ static void c12_call(const char *dir, const char *name)
 
 /* The far modem's cleardown (vfc_rx_data): a Courier hanging up in data
  * mode, heard by our answerer (vfc_ans, from the caller's 800 Hz) or our
- * caller (vfc_call, from the dial). The end must come while its rate
- * sequence with no rate is on the line: from its first 4-point symbol to
- * its carrier's end, as read off the recording (vfc/README.md) */
-static void cleardown(const char *dir, const char *name, int caller, double from, double to)
+ * caller (vfc_call, from the dial). It must be heard while its rate
+ * sequence with no rate is on the line, from `from' (its first 4-point
+ * symbol as read off the recording, vfc/README.md; or, where not read,
+ * `gone' less 385 ms, a Courier's longest) to `gone' (its carrier's end,
+ * the first 2 ms under 100 rms heard); then our carrier is held (vfc.h
+ * VFC_HOLD_MS) until a 20 ms block after `gone' is quiet, and
+ * VFC_HOLD_TAIL_MS more: the end within two blocks and 5 ms of `gone' and
+ * the tail */
+static void cleardown(const char *dir, const char *name, int caller, double from, double gone)
 {
     static vfc_ans_t a;
     static vfc_call_t c;
     sink_t s = { NULL, 0, 0 };
     ansam_t ans;
-    int n, i, started = 0, data_at = -1, end_at = -1, err = -1;
+    int n, i, started = 0, data_at = -1, heard_at = -1, end_at = -1, err = -1;
     int16_t *x = load(dir, name, &n);
     printf("%s (its cleardown, to our %s)\n", name, caller ? "caller" : "answerer");
     if (!x) { printf("  not found in %s: skipped\n", dir); return; }
@@ -428,20 +439,30 @@ static void cleardown(const char *dir, const char *name, int caller, double from
         if (caller) {
             (void)vfc_call_tick(&c, x[i]);
             if (data_at < 0 && vfc_call_data(&c)) data_at = i;
+            if (heard_at < 0 && c.far_cd) heard_at = i;
             if (c.state == VFCC_FAILED) { end_at = i; err = c.err; }
         } else if (!started) {
             if (vfc_ans_watch(&a, x[i])) { vfc_ans_start(&a, &ans); started = 1; }
         } else {
             (void)vfc_ans_tick(&a, x[i]);
             if (data_at < 0 && vfc_ans_data(&a)) data_at = i;
+            if (heard_at < 0 && a.far_cd) heard_at = i;
             if (a.state == VFCA_FAILED) { end_at = i; err = a.err; }
         }
     }
-    printf("  data from %.3f s; the end at %.3f s (error %d), its cleardown %.3f to %.3f s\n",
-           data_at / 8000.0, end_at / 8000.0, err, from, to);
+    printf("  data from %.3f s; heard at %.4f s, the end at %.4f s (error %d); its cleardown %.3f s to its carrier's end at %.4f s\n",
+           data_at / 8000.0, heard_at / 8000.0, end_at / 8000.0, err, from, gone);
     CHECK(data_at > 0);
-    CHECK_EQ_I(err, caller ? VFCC_ERR_CLEARDOWN : VFCA_ERR_CLEARDOWN);
-    CHECK(end_at >= (int)(from * 8000) && end_at <= (int)(to * 8000));
+    CHECK(heard_at >= (int)(from * 8000) && heard_at <= (int)(gone * 8000));
+    if (end_at < 0) {
+        /* the recording stops first (at our hang-up, some 40 ms after its
+         * carrier's end): still holding there */
+        printf("  the recording ends at %.4f s, in the hold\n", n / 8000.0);
+        CHECK(n > (int)(gone * 8000) && n <= (int)(gone * 8000) + 8 * VFC_HOLD_TAIL_MS + 2 * 160 + 40);
+    } else {
+        CHECK_EQ_I(err, caller ? VFCC_ERR_CLEARDOWN : VFCA_ERR_CLEARDOWN);
+        CHECK(end_at > (int)(gone * 8000) + 8 * VFC_HOLD_TAIL_MS && end_at <= (int)(gone * 8000) + 8 * VFC_HOLD_TAIL_MS + 2 * 160 + 40);
+    }
     free(x);
 }
 
@@ -461,7 +482,19 @@ int main(void)
     c12_call(dir, "vfc-c12-3-2026-12-08.cap");
     c12_call(dir, "vfc-c12-4-2026-12-08.cap");
     c12_call(dir, "vfc-c12-5-2026-12-08.cap");
-    cleardown(dir, "vfc2-courier-calls-1-2026-12-09.cap", 0, 62.257, 62.59);
-    cleardown(dir, "vfc3-we-call-1-2026-12-09.cap", 1, 42.734, 43.12);
+    cleardown(dir, "vfc2-courier-calls-1-2026-12-09.cap", 0, 62.257, 62.5825);
+    cleardown(dir, "vfc3-we-call-1-2026-12-09.cap", 1, 42.734, 43.1200);
+    /* the hold's calls (vfc.h VFC_HOLD_MS): the Courier's cleardown first,
+     * our carrier gone at the hearing, 2 and 3 BLERs (courier-calls) */
+    cleardown(dir, "vfc75-courier-calls-1-2026-12-09.cap", 0, 62.5755 - 0.385, 62.5755);
+    cleardown(dir, "vfc75-courier-calls-2-2026-12-09.cap", 0, 62.7145 - 0.385, 62.7145);
+    cleardown(dir, "vfc75-we-call-1-2026-12-09.cap", 1, 43.1175 - 0.385, 43.1175);
+    cleardown(dir, "vfc75-we-call-2-2026-12-09.cap", 1, 43.1265 - 0.385, 43.1265);
+    /* with the hold and no tail (540b87e): ours went 30 to 40 ms after its,
+     * 0, 0, 1 and 0 BLERs; here our echo stays in what was heard */
+    cleardown(dir, "vfcbye-courier-calls-1-2026-12-09.cap", 0, 62.5345 - 0.385, 62.5345);
+    cleardown(dir, "vfcbye-courier-calls-2-2026-12-09.cap", 0, 62.4905 - 0.385, 62.4905);
+    cleardown(dir, "vfcbye-we-call-1-2026-12-09.cap", 1, 42.8125 - 0.385, 42.8125);
+    cleardown(dir, "vfcbye-we-call-2-2026-12-09.cap", 1, 42.8055 - 0.385, 42.8055);
     T_REPORT("vfc test_replay");
 }

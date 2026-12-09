@@ -56,8 +56,14 @@ typedef struct {
 typedef struct {
     uint8_t  state, err;
     uint8_t  heard800, s_heard, synced;
-    uint8_t  clr;                   /* the host's cleardown: our carrier held (modem/ans_vfc.c) */
-    supnote_t note;                 /* the engine's last decision (the call ended: SUPR_VFC_LOST) */
+    uint8_t  clr;                   /* the host's cleardown (modem/ans_vfc.c): ours sent (vfc.h VFC_CD_*) */
+    uint16_t clr_sym;               /* its symbols sent, VFC_CD_END at the end */
+    uint8_t  clr_ext;               /* its R's symbols sent past VFC_CD_LEN (mod 8) while far_cd holds */
+    uint8_t  far_cd;                /* the far's cleardown heard (vfc.h VFC_HOLD_MS): 1 before ours, 2 during */
+    uint8_t  quiet;                 /* lost_watch's last 20 ms block under its floor */
+    int32_t  hold;                  /* samples since far_cd (-1 none) */
+    int32_t  gone;                  /* the far carrier gone: samples of VFC_HOLD_TAIL_MS left (-1 not yet) */
+    supnote_t note;                /* the engine's last decision (the call ended: SUPR_VFC_LOST) */
     int32_t  t;                     /* samples in this state */
     int32_t  t_end;                 /* the state's next event, samples into it (-1 none) */
     int16_t  gain;                  /* our transmit level, Q12 of the spec's */
@@ -125,6 +131,11 @@ void    vfc_ans_start(vfc_ans_t *v, const ansam_t *ans);
 int16_t vfc_ans_tick(vfc_ans_t *v, int16_t rx);
 /* 1 in data mode both ways */
 static inline int vfc_ans_data(const vfc_ans_t *v) { return v->state == VFCA_DATA && v->rx_data_at >= 0; }
+/* our cleardown, from data mode (vfc.h VFC_CD_*): 1 once it has all gone.
+ * Once the far's has been heard (far_cd 1), none: the hold goes on and
+ * the call ends as the far's (vfc.h VFC_HOLD_MS) */
+static inline void vfc_ans_cleardown(vfc_ans_t *v) { if (!v->far_cd) v->clr = 1; }
+static inline int vfc_ans_cleared(const vfc_ans_t *v) { return v->clr && v->clr_sym >= VFC_CD_END; }
 /* data mode's SNR (vfc_rx_data_snr_db10), dB x 10; the training's before */
 int     vfc_ans_snr_db10(const vfc_ans_t *v);
 

@@ -27,9 +27,13 @@ our caller with V.FC, an answerer without
 the levels at tx_level 3961
   the answer tone -0.4 dB re tx_level, the ID 11.1 dB under it
   data: the caller's -7.1 dB re tx_level, the answerer's -7.1 dB
-our cleardown
-  the answerer's cleardown: 0; its carrier until 0.700 s, ended at 0.700 s, 4
-  the caller's cleardown: 0; its carrier until 0.700 s, ended at 0.700 s, 4
+cleardowns
+  one cleardown, the answerer first: its carrier to 0.4507 s, ended at 0.4509 s, 4; the caller's to 0.5796 s, ended at 0.5797 s, 3
+  its carrier on, the answerer first: its carrier to 0.4507 s, ended at 0.4509 s, 4; the caller's to 0.8196 s, ended at 0.8197 s, 3
+  both, 20 ms apart, the answerer first: its carrier to 0.8397 s, ended at 0.8399 s, 4; the caller's to 0.8195 s, ended at 0.8197 s, 4
+  one cleardown, the caller first: its carrier to 0.4510 s, ended at 0.4511 s, 4; the answerer's to 0.5904 s, ended at 0.5905 s, 3
+  its carrier on, the caller first: its carrier to 0.4510 s, ended at 0.4511 s, 4; the answerer's to 0.8199 s, ended at 0.8200 s, 3
+  both, 20 ms apart, the caller first: its carrier to 0.8397 s, ended at 0.8399 s, 4; the answerer's to 0.8199 s, ended at 0.8200 s, 4
 the link supervisor
   the answerer's receiver
     shadow: sup_step, give_up (cause 3); SNR 15.2 mean 15.9 margin -1.2, evidence 001
@@ -39,4 +43,4 @@ the link supervisor
     shadow: sup_step, give_up (cause 3); SNR 15.2 mean 16.4 margin -0.7, evidence 001
     shadow: sup_dead, give_up (cause 4); SNR -8.5 mean -6.3 margin -23.4, evidence 039
     vfc_lost, give_up (cause 4); SNR -8.5 mean -8.5 margin -25.6, evidence 039
-test_vfc_api: 204 checks, 0 failures
+test_vfc_api: 258 checks, 0 failures

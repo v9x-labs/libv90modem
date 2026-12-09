@@ -808,8 +808,8 @@ int16_t orig_tick(orig_t *o, int16_t rx)
 
     case ORIG_VFC:
         tx = vfc_call_tick(&o->vfc, rx);
-        /* our cleardown (orig_cleardown): VFC_CLEAR_MS more of our carrier, then the end */
-        if (o->vfc.clr && (o->t >= (int32_t)VFC_CLEAR_MS * 8 || o->vfc.state == VFCC_FAILED)) { fail(o, ORIG_END_HANGUP); tx = 0; break; }
+        /* our cleardown (orig_cleardown, vfc.h VFC_CD_*) gone, or the engine stopped: the end */
+        if (o->vfc.clr && (vfc_call_cleared(&o->vfc) || o->vfc.state == VFCC_FAILED)) { fail(o, ORIG_END_HANGUP); tx = 0; break; }
         if (o->vfc.state == VFCC_FAILED) {
             fail(o, o->vfc.err == VFCC_ERR_LOST ? ORIG_END_LOST : o->vfc.err == VFCC_ERR_CLEARDOWN ? ORIG_END_CLEARDOWN : ORIG_END_NO_CARRIER);
             tx = 0; break;
@@ -946,9 +946,12 @@ int orig_renegotiate(orig_t *o, int max_rx_bps)
 int orig_cleardown(orig_t *o)
 {
     if (o->phase == ORIG_V90) return o->connected ? v90a_cleardown(&o->e.v90) : -1;
-    /* V.FC: our carrier held VFC_CLEAR_MS, the host's bits going on, then
-     * ORIG_END_HANGUP (vfc/vfc.h) */
-    if (o->phase == ORIG_VFC && o->connected) { if (!o->vfc.clr) { o->vfc.clr = 1; o->t = 0; } return 0; }
+    /* V.FC: 80 ms more of the host's bits, then our cleardown as a Courier
+     * sends its own, 451 ms in all (more while the far's, heard, goes on),
+     * then ORIG_END_HANGUP (vfc/vfc.h VFC_CD_*, VFC_HOLD_MS); once the
+     * far's has been heard first, nothing changes: ORIG_END_CLEARDOWN once
+     * its carrier has gone and VFC_HOLD_TAIL_MS more */
+    if (o->phase == ORIG_VFC && o->connected) { vfc_call_cleardown(&o->vfc); return 0; }
     return o->phase == ORIG_V34 && o->connected ? v34orig_cleardown(&o->e.v34) : -1;
 }
 

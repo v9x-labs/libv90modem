@@ -67,6 +67,21 @@ unsigned vfc_trn_next(vfc_trn_t *t, unsigned d)
     return q;
 }
 
+/* ---- our cleardown (vfc.h) ---- */
+
+unsigned vfc_cd_q(vfc_trn_t *t, unsigned i, int answering)
+{
+    unsigned j;
+    if (i < VFC_CD_PRE + VFC_CD_REV) {
+        /* t->q, the last training symbol's, holds until the pattern's last */
+        unsigned q = (t->q + (answering ? 2u * (i & 1u) : 0u) + (i >= VFC_CD_PRE ? 2u : 0u)) & 3u;
+        if (i == VFC_CD_PRE + VFC_CD_REV - 1) t->q = (uint8_t)q;
+        return q;
+    }
+    j = (2u * (i - VFC_CD_PRE - VFC_CD_REV)) & 15u;
+    return vfc_trn_next(t, ((VFC_RATE_NONE >> j) & 1u) | ((VFC_RATE_NONE >> (j + 1u)) & 1u) << 1);
+}
+
 /* ---- sequence 2's content (spec 6.2, 6.3) ---- */
 
 /* the message: a 16-bit header, a 4-bit field and 20 zeros, six times */

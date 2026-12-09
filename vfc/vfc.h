@@ -44,13 +44,8 @@
  * ID only 4 dB under the tone it missed a V.32bis start-up once
  * (vfc/README.md, "Level"). The BLERs it counted at the old level were
  * not the level's: they stayed at the new one, and come from the end of
- * the call (VFC_CLEAR_MS). */
+ * the call (vfc/README.md, "Hanging up"). */
 #define VFC_ANS_RMS     4873
-/* A cleardown (v90m_cleardown) holds our carrier this long, the host's
- * bits going on, then ends the call: a Courier holds its own about 0.5 s
- * after V.42's DISC and UA, and while it hears our line silent its V.FC
- * receiver counted 4 to 7 BLERs a call (vfc/README.md, "Hanging up") */
-#define VFC_CLEAR_MS    700
 static inline int vfc_gain_of_level(int level_rms)
 {
     int64_t g = (int64_t)level_rms * 4096 / VFC_ANS_RMS;
@@ -190,6 +185,41 @@ void     vfc_trn_init(vfc_trn_t *t, int poly, unsigned n_s);
 unsigned vfc_trn_next(vfc_trn_t *t, unsigned d);
 /* the symbols before the differential segment */
 static inline unsigned vfc_trn_pre(unsigned n_s) { return n_s + VFC_SBAR_LEN + VFC_TWO_LEN + VFC_ABS_LEN; }
+
+/* Our cleardown (v90m_cleardown in data mode), as a Courier sends its own
+ * (vfc/README.md, "Hanging up"): VFC_CD_DATA more data symbols, the host's
+ * bits going on (V.42's UA gets out), then vfc_cd_q's VFC_CD_LEN symbols
+ * on the training's 4 points: VFC_CD_PRE of one pattern (calling: one
+ * point; answering: two, 180 degrees apart), VFC_CD_REV more of it
+ * reversed, then R with no rate (VFC_RATE_NONE) VFC_CD_RS times on the
+ * differential map through t's start-up scrambler (t: the training's
+ * transmitter, in its differential segment since sequence 2). Then
+ * VFC_CD_TAIL silent symbols, the modulator ringing out, and the end. A
+ * Courier hearing it ends the call: it held its carrier about 0.5 s after
+ * V.42's DISC and UA, and while it heard our line silent its receiver
+ * counted 4 to 7 BLERs a call */
+#define VFC_CD_DATA 274         /* 80 ms: a Courier's from its DISC to its cleardown */
+#define VFC_CD_PRE  57
+#define VFC_CD_REV  8
+#define VFC_CD_RS   150         /* 1200 symbols, 350 ms (a Courier's 330 to 385) */
+#define VFC_CD_LEN  (VFC_CD_PRE + VFC_CD_REV + 8 * VFC_CD_RS)
+#define VFC_CD_TAIL 8
+#define VFC_CD_END  (VFC_CD_DATA + VFC_CD_LEN + VFC_CD_TAIL)    /* 1547 symbols, 451 ms */
+/* the cleardown's symbol i (i < VFC_CD_LEN) */
+unsigned vfc_cd_q(vfc_trn_t *t, unsigned i, int answering);
+/* The far modem's cleardown heard in data mode (vfc_rx_data), with or
+ * without ours under way: our carrier stays on (the host's bits, or ours
+ * still going, its R repeated past VFC_CD_LEN) until the far carrier has
+ * gone, a 20 ms block under the lost watch's floor (-43 dBm0, our echo
+ * cancelled), and VFC_HOLD_TAIL_MS more, or for VFC_HOLD_MS at most from
+ * the hearing, then stops. A Courier hanging up sends some 350 ms more
+ * after we hear it; while it heard our line silent it counted 2 and 3
+ * BLERs (vfc75-courier-calls-1 and -2, 2026-12-09: our carrier gone at
+ * the hearing, 0.31 s before its), and #67's 700 ms hold of the host's
+ * bits gave 0 (vfc3-*: ours 100 to 115 ms after its, four calls). Ended
+ * 30 to 40 ms after its (vfcbye-*, no tail), one call of four had 1 BLER */
+#define VFC_HOLD_MS      700
+#define VFC_HOLD_TAIL_MS 100
 
 /* Sequence 2's differential data (spec 6.2): ones1 ones, the message, ones2
  * ones, 01010101, R r_reps times, E e_reps times. R and E as 16 bits, B0
