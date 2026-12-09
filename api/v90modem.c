@@ -139,7 +139,8 @@ struct v90m {
 #define V90M_MOD_ORIG (V90M_MOD_ALL & ~V90M_MOD_HST)
 /* options valid in .options only (0.9.0: bits 16 and up being all taken, so one below them that no modulation uses) */
 #define V90M_OPTS_FIELD (V90M_OPT_NO_V8 | V90M_OPT_HST_FWD_FULL | V90M_OPT_HST_FULL_LEVEL | V90M_OPT_DECISION_EVENTS \
-                         | V90M_OPT_ECHO_SEARCH | V90M_OPT_V32_SLIP_REPAIR | V90M_OPT_RETRAIN_CLEAN)
+                         | V90M_OPT_ECHO_SEARCH | V90M_OPT_V32_SLIP_REPAIR | V90M_OPT_RETRAIN_CLEAN \
+                         | V90M_OPT_V92_RATE_UP)
 /* the option bits (bits 16 and up) */
 #define V90M_OPTS (V90M_OPT_V34_TX_CAP | V90M_OPT_K56_V2_ONLY | V90M_OPT_K56_V1 | V90M_OPT_NO_QC \
                    | V90M_OPT_NEG_EVENTS | V90M_OPT_X2_SERVER_RETRAIN | V90M_OPT_X2_ALAW | V90M_OPT_X2_UP31200 \
@@ -250,7 +251,12 @@ typedef char v90m_check_opts_field[(V90M_OPTS_FIELD & ~0xFFFFu) == 0 && (V90M_OP
                                    && (V90M_OPT_ECHO_SEARCH & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_ECHO_SEARCH))) == 0
                                    && (V90M_OPT_V32_SLIP_REPAIR & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_V32_SLIP_REPAIR))) == 0
                                    && (V90M_OPT_RETRAIN_CLEAN & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_RETRAIN_CLEAN))) == 0
+                                   && (V90M_OPT_V92_RATE_UP & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_V92_RATE_UP))) == 0
                                    ? 1 : -1];
+/* answer_cfg.level is an int16_t (0.9.0, #31: its other half became
+ * v8_opts' upper eight bits), and the configuration's check holds tx_level
+ * to V90M_TX_LEVEL_MAX; ANS_V8_OPT_* fit those 16 bits */
+typedef char v90m_check_level[V90M_TX_LEVEL_MAX <= INT16_MAX && (ANS_V8_OPT_V92_RATE_UP & ~0xFFFFu) == 0 ? 1 : -1];
 
 /* V.23's way, answer_cfg / orig_cfg .v23_opts (ANS_V23_OPT_*, the same
  * numbers as ORIG_V23_OPT_*): half duplex, turned round, and mode 1
@@ -320,7 +326,7 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
     } else {
         answer_cfg ac;
         memset(&ac, 0, sizeof ac);
-        ac.level = cfg->tx_level;
+        ac.level = (int16_t)cfg->tx_level;   /* (v90m_check_level) */
         ac.modes = modes_of(cfg->modulations);
         ac.v23_opts = v23_opts_of(cfg);
         /* HST under a ceiling below its lowest rate (4800): not offered,
@@ -340,6 +346,7 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
         if (cfg->options & V90M_OPT_ECHO_SEARCH) ac.v8_opts |= ANS_V8_OPT_V34_ECHO_SEARCH;
         if (cfg->options & V90M_OPT_V32_SLIP_REPAIR) ac.v8_opts |= ANS_V8_OPT_V32_SLIP;
         if (cfg->options & V90M_OPT_RETRAIN_CLEAN) ac.v8_opts |= ANS_V8_OPT_RETRAIN_CLEAN;
+        if (cfg->options & V90M_OPT_V92_RATE_UP) ac.v8_opts |= ANS_V8_OPT_V92_RATE_UP;
         if (cfg->modulations & V90M_MOD_V32TERBO) ac.v8_opts |= ANS_V8_OPT_V32TERBO;
         if (cfg->modulations & V90M_MOD_VFC) ac.v8_opts |= ANS_V8_OPT_VFC;
         if (cfg->modulations & V90M_OPT_X2_SERVER_RETRAIN) ac.modes |= ANS_MODE_X2_SERVER_RT;
@@ -662,6 +669,11 @@ static const supnote_t *note_of(const v90m_t *m, uint8_t *src)
         case ANS_MOD_X2:     return &a->u.x2.note;
         case ANS_MOD_V32BIS: return &a->u.v32.note;
         case ANS_MOD_HST:    return &a->u.hst.note;
+        case ANS_MOD_V92:    /* (0.9.0, #31) the engine, and the 70 ms of silence after
+                                its retrain (a drop at the lowest rate, noted as it began):
+                                then Phase 2, and the next engine may take the union */
+            if (a->phase == ANS_V92 || a->phase == ANS_RETRAIN) return &a->u.v92.note;
+            break;
         default: break;
         }
     }
@@ -1630,7 +1642,8 @@ typedef char dec_check_rules[(int)V90M_RULE_RESYNC == SUPR_RESYNC && (int)V90M_R
                               && (int)V90M_RULE_SUP_ROOM == SUPR_SUP_ROOM && (int)V90M_RULE_ECHO_WAIT == SUPR_ECHO_WAIT
                               && (int)V90M_RULE_ECHO_RENEG == SUPR_ECHO_RENEG && (int)V90M_RULE_V32_SLIP == SUPR_V32_SLIP
                               && (int)V90M_RULE_NOISY_TRAINING == SUPR_NOISY_TRAINING
-                              && SUPR_NOISY_TRAINING + 1 == SUPR_COUNT ? 1 : -1];
+                              && (int)V90M_RULE_V92_OFF == SUPR_V92_OFF && (int)V90M_RULE_V92_FRAMES == SUPR_V92_FRAMES
+                              && SUPR_V92_FRAMES + 1 == SUPR_COUNT ? 1 : -1];
 
 const char *v90m_rule_name(v90m_rule rule)
 {
@@ -1645,7 +1658,7 @@ const char *v90m_rule_name(v90m_rule rule)
         "hst_ask",
         "sup_dead", "sup_lost", "sup_slip", "sup_hole", "sup_step", "sup_long", "sup_unknown", "sup_noise", "sup_room",
         "echo_wait", "echo_b1_wait", "echo_moved", "echo_b1_resume", "echo_tx_slip", "echo_reneg",
-        "v32_slip", "noisy_training" };
+        "v32_slip", "noisy_training", "v92_off", "v92_mild", "v92_frames" };
     typedef char rows[sizeof names / sizeof names[0] == SUPR_COUNT ? 1 : -1];
     (void)sizeof(rows);
     return (unsigned)rule < sizeof names / sizeof names[0] ? names[rule] : "?";

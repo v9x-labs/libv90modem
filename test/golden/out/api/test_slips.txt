@@ -1,3 +1,6 @@
+slips: the V.92 answerer's rate-up through the API (#31)
+  V.92 noise RMS 100 for 800 ms: 37333 bit/s up, dropped to 26666, at the end 26666; records: 0 drop(s), 0 up_step, 0 other; call up
+  V.92 noise RMS 100 for 800 ms, the rate-up on: 37333 bit/s up, dropped to 26666, at the end 37333, back 12.5 s after the burst; records: 1 drop(s), 1 up_step, 0 other; call up
 slips: repeated late packets heard by the answerer, and its rate
   V.34 one: checked 331018, wrong 0; answerer reneg 1/0 retrain 0/0, caller reneg 0/1 retrain 0/0; below 31200: 0.0 s (longest 0.0 s), at the end 31200; delivered while stopped 0
       last: answerer reneg rx_errors, caller reneg far
@@ -105,4 +108,4 @@ slips: repeated late packets heard by the answerer, and its rate
       last: answerer reneg rx_errors, caller reneg far
   V.90 slips 15 s / 40 ms: checked 3394925, wrong 0; answerer reneg 8/0 retrain 0/0, caller reneg 0/8 retrain 0/0; below 31200: 0.0 s (longest 0.0 s), at the end 31200; delivered while stopped 73
       last: answerer reneg rx_errors, caller reneg far
-slips: 207 checks, 0 failures
+slips: 220 checks, 0 failures

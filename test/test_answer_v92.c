@@ -180,11 +180,65 @@ static void noise_rise(double nz, double rise_db, int secs, rise_t *o)
            nz, rise_db, o->up0, o->drop_s, o->back_s, o->drops, o->retrains, o->phase, o->pcm_up, o->up1, o->n, o->bad);
 }
 
+/* #31: a V.92 caller on a line with noise of RMS nz at the codec, its
+ * upstream noise raised by rise_db for burst_ms 2 s into data mode (and
+ * again every period_ms, 0: once; burst_ms 0: for good), secs of line from
+ * the first. With the rate-up (rate_up: ANS_V8_OPT_V92_RATE_UP) or
+ * without. What came of it: the rate before, our drops, the rate after the
+ * first, the first time the rate was back where it was (s after the burst
+ * began, -1 never), the rate at the end, the time spent under the rate
+ * before, our renegotiations and retrains; the upstream's bits over the
+ * whole run and the last 5 s, and those wrong; the engine's note at the end
+ * (its count of decisions and the last's rule) */
+typedef struct {
+    int up0, low, up1, drops, retrains, renegs, phase, pcm_up, nseq, nrule; double back_s, under_s;
+    long all, all_bad, n, bad;
+} burst_t;
+static void noise_burst(double nz, double rise_db, int burst_ms, int period_ms, int secs, int rate_up, burst_t *o)
+{
+    scen_t s;
+    long t, t0, under = 0;
+    int drops0, renegs0;
+    memset(o, 0, sizeof *o);
+    o->back_s = -1;
+    scen(&s, V92, 0, 1, 1);
+    s.noise = nz;
+    start(&s);
+    if (rate_up) A.cfg.v8_opts |= ANS_V8_OPT_V92_RATE_UP;
+    if (!to_data(30000)) { failed_why(); CHECK(0); return; }
+    run(8000L * 2);
+    o->up0 = A.rx_bitrate; drops0 = A.u.v92.rate_drops; renegs0 = A.u.v92.renegs;
+    t0 = now;
+    UA.n = UA.bad = 0;
+    for (t = 0; t < 8000L * secs && A.phase != ANS_FAILED; t += 8) {
+        long in = period_ms ? t % (8L * period_ms) : t;
+        C.vch.cfg.noise = !burst_ms || in < 8L * burst_ms ? nz * pow(10.0, rise_db / 20) : nz;
+        run(8);
+        if (A.rx_bitrate < o->up0) under += 8;
+        if (!o->low && A.rx_bitrate < o->up0 && moving()) o->low = A.rx_bitrate;
+        if (o->low && o->back_s < 0 && A.rx_bitrate >= o->up0 && moving()) o->back_s = (now - t0) / 8000.0;
+        if (t == 8000L * (secs - 5)) { o->all = UA.n; o->all_bad = UA.bad; UA.n = UA.bad = 0; }
+    }
+    o->all += UA.n; o->all_bad += UA.bad;
+    o->drops = A.phase == ANS_V92 ? A.u.v92.rate_drops - drops0 : -1;
+    o->renegs = A.phase == ANS_V92 ? A.u.v92.renegs - renegs0 : -1;
+    o->nseq = A.phase == ANS_V92 ? A.u.v92.note.seq : -1;
+    o->nrule = A.phase == ANS_V92 ? A.u.v92.note.rule : -1;
+    o->up1 = A.rx_bitrate; o->retrains = A.retrains; o->pcm_up = A.pcm_up; o->phase = (int)A.phase;
+    o->under_s = under / 8000.0; o->n = UA.n; o->bad = UA.bad;
+    printf("  noise RMS %.0f, +%.0f dB", nz, rise_db);
+    if (burst_ms) printf(" for %d ms", burst_ms);
+    if (period_ms) printf(" every %d ms", period_ms);
+    printf(" from 2 s into data, %d s%s: %d bit/s up, %d drop(s), first to %d, back at %.2f s; %d reneg(s), %d retrain(s),"
+           " phase %d, PCM upstream %d; %d bit/s up at the end, %.1f s under; %ld bits (%ld bad), the last 5 s %ld (%ld bad)\n",
+           secs, rate_up ? ", the rate-up on" : "", o->up0, o->drops, o->low, o->back_s, o->renegs, o->retrains, o->phase,
+           o->pcm_up, o->up1, o->under_s, o->all, o->all_bad, o->n, o->bad);
+}
+
 int main(void)
 {
     scen_t s;
     long t;
-
     /* ---- 1. a V.92 caller, mu-law, echo delay not known (as on the box) ---- */
     scen(&s, V92, 0, 1, 1);
     start(&s);
@@ -533,6 +587,52 @@ int main(void)
                 CHECK_EQ_I(o.drops, 0); CHECK_EQ_I(o.retrains, 0); CHECK_EQ_I(o.bad, 0);
             }
         }
+#endif
+    }
+
+    /* ---- (0.9.0, #31) the rate-up: a burst of noise, then the line as before ---- */
+    printf("the rate-up after a burst (#31)\n");
+    {
+        burst_t o;
+        /* without it, as in 0.8.0: a burst of 0.8 s, 5 dB, and the step
+         * dropped is lost for the rest of the call; nothing noted */
+        noise_burst(60, 5, 800, 0, 30, 0, &o);
+        CHECK_EQ_I(o.drops, 1); CHECK_EQ_I(o.renegs, 1); CHECK(o.up1 < o.up0); CHECK(o.back_s < 0);
+        CHECK_EQ_I(o.nseq, 0);
+        /* with it: back to the rate before within 20 s, with one
+         * renegotiation of ours more; the drop and the raise noted; the data
+         * since right */
+        noise_burst(60, 5, 800, 0, 30, 1, &o);
+        CHECK_EQ_I(o.drops, 1); CHECK_EQ_I(o.renegs, 2); CHECK_EQ_I(o.retrains, 0);
+        CHECK(o.back_s > 10 && o.back_s < 20); CHECK_EQ_I(o.up1, o.up0);
+        CHECK_EQ_I(o.phase, ANS_V92); CHECK_EQ_I(o.pcm_up, 1);
+        CHECK_EQ_I(o.nseq, 2); CHECK_EQ_I(o.nrule, SUPR_UP_STEP);
+        CHECK(o.n > 5L * o.up0 * 9 / 10); CHECK_EQ_I(o.bad, 0);
+        /* a line that has really got worse (5 dB for good) is not raised */
+        noise_burst(60, 5, 0, 0, 30, 1, &o);
+        CHECK_EQ_I(o.drops, 1); CHECK_EQ_I(o.renegs, 1); CHECK(o.up1 < o.up0);
+        CHECK_EQ_I(o.nseq, 1); CHECK_EQ_I(o.nrule, SUPR_V92_MILD);
+#ifndef TEST_SHORT
+        /* bursts every 7 s: the room never holds for the grace, and the call
+         * rides them out at the rate the drop chose, as without it */
+        noise_burst(60, 5, 800, 7000, 60, 1, &o);
+        CHECK_EQ_I(o.drops, 1); CHECK_EQ_I(o.renegs, 1); CHECK(o.up1 < o.up0);
+        /* RMS 80: the raise's design comes back 1333 short (30666 of
+         * 32000), which is left as it is: a second renegotiation for it
+         * (0.9.0 #31's first try) gave 32000 at 37.9 s but 7 % fewer bits
+         * over the 50 s; more bits than without the rate-up */
+        {
+            burst_t off;
+            noise_burst(80, 5, 800, 0, 50, 0, &off);
+            noise_burst(80, 5, 800, 0, 50, 1, &o);
+            CHECK_EQ_I(o.drops, 1); CHECK_EQ_I(o.renegs, 2); CHECK_EQ_I(o.retrains, 0);
+            CHECK(o.up1 > o.low && o.up1 < o.up0 && o.up1 + 4000 > o.up0); CHECK_EQ_I(o.bad, 0);
+            CHECK(o.all > off.all + off.all / 20);
+        }
+        /* bursts every 20 s: one raise the next burst takes down again,
+         * then the doubled wait outlasts the bursts */
+        noise_burst(60, 5, 800, 20000, 90, 1, &o);
+        CHECK_EQ_I(o.drops, 2); CHECK_EQ_I(o.renegs, 3); CHECK_EQ_I(o.retrains, 0);
 #endif
     }
 

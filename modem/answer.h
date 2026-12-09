@@ -233,6 +233,11 @@ typedef enum {
  * it (vfc_ans_id); heard, ANS_VFC takes over (vfc/vfc_ans.h). Any other
  * call goes as without the option, the ID under its tone aside */
 #define ANS_V8_OPT_VFC 0x80u
+/* ... and (0.9.0, #31) V.92's PCM upstream raised again after a drop of ours
+ * (V90M_OPT_V92_RATE_UP; v92d_cfg.rate_up, modem/sup92d.c). The first bit
+ * past the octet v8_opts was (V.FC's 0x80 its last): v8_opts takes 16 bits
+ * in the half of the int level was, answer_cfg keeping its size */
+#define ANS_V8_OPT_V92_RATE_UP 0x100u
 /* with ANS_MODE_HST and ANS_MODE_HST_LINKED: HST started through the V.42
  * XID on a V.22bis call (V90M_OPT_HST_XID; ans_hst.c ans_start_hst_xid) */
 #define ANS_MODE_HST_XID 0x10000000u
@@ -286,7 +291,11 @@ enum {
 };
 
 typedef struct {
-    int           level;     /* transmit RMS, 16-bit sample units */
+    int16_t       level;     /* transmit RMS, 16-bit sample units (at most V90M_TX_LEVEL_MAX,
+                                16384: an int until 0.9.0, #31, whose other half v8_opts
+                                took) */
+    uint16_t      v8_opts;   /* ANS_V8_OPT_*: V.8's way; ANS_OPT_HST_FWD_FULL ... (an octet
+                                until 0.9.0, #31, which needed a ninth bit) */
     unsigned      modes;     /* V8_MOD_V22 | V8_MOD_V21 ... what we offer */
     v22_getbit_fn getbit;
     v22_putbit_fn putbit;
@@ -304,8 +313,8 @@ typedef struct {
     uint8_t       max_tx_code; /* INFO0d bits 33:37, the most power the caller may ask our
                                 downstream to have: -0.5 dBm0 less 0.5 dB per step, 1..31;
                                 0 = the default, ANS_MAX_TX_CODE (-12 dBm0) (a byte since
-                                0.9.0: it was an int, and v8_opts takes the room) */
-    uint8_t       v8_opts;   /* ANS_V8_OPT_*: V.8's way; ANS_OPT_HST_FWD_FULL */
+                                0.9.0: it was an int, and v8_opts took the room) */
+    uint8_t       spare;     /* (the octet v8_opts was, before 0.9.0's #31; 0) */
     int16_t       qc_level_db10; /* Quick Connect's ANSpcm level asked for (qc_lm_at), 0.1 dBm0;
                                 0: -15 dBm0, or the nearest to tx_dbm0 when that is lower.
                                 (The last two octets of the int max_tx_code was: answer_t

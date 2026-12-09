@@ -74,7 +74,7 @@ static void start_opts(unsigned modes, int with_v8, int max_down, int max_up, un
     lc.mulaw = 1; lc.loss_db = 6; lc.delay = 200; lc.near_db = 15; lc.far_db = 20; lc.c_near_db = 15; lc.c_far_db = 20;
     lc.noise_a_dbm0 = -300; lc.noise_c_dbm0 = -300; lc.seed = 1;
     memset(&ac, 0, sizeof ac);
-    ac.level = 3000; ac.modes = modes; ac.v8_opts = (uint8_t)v8_opts; ac.getbit = a_get; ac.putbit = a_put;
+    ac.level = 3000; ac.modes = modes; ac.v8_opts = (uint16_t)v8_opts; ac.getbit = a_get; ac.putbit = a_put;
     answer_init(&A, &ac);
     answer_v90_line(&A, 0, max_down, max_up);
     memset(&cc, 0, sizeof cc);

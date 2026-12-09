@@ -17,9 +17,11 @@ static const br_mod_t BR_MODS[] = {
     { "V.90", V90M_MOD_V90 | V90M_MOD_V34, V90M_CONN_V90 },
     /* by name only (br_mod): test_bearer and ber_long run the four above */
     { "V.32terbo", V90M_MOD_V32BIS | V90M_MOD_V32TERBO, V90M_CONN_V32BIS },
+    /* (0.9.0, #31) V.92: PCM upstream too, the answerer's rate-up (V90M_OPT_V92_RATE_UP) */
+    { "V.92", V90M_MOD_V90 | V90M_MOD_V92 | V90M_MOD_V34, V90M_CONN_V92 },
 };
 #define BR_NMODS 4
-#define BR_NMODS_ALL 5
+#define BR_NMODS_ALL 6
 
 static inline const br_mod_t *br_mod(const char *name)
 {
@@ -54,9 +56,11 @@ static inline int br_end_opts(cp_end_t *e, v90m_role role, unsigned mods, int al
 /* the profile on both directions, its first event `first` samples into the
  * call (the B -> A side 3 s after); seed moves both by up to 1 s and seeds
  * the noise fill; data mode run for `secs`; both ends with v90m_cfg.options
- * opts. 0, or -1 for a name unknown */
-static inline int br_run_opts(const br_mod_t *m, const char *profile, uint32_t seed, long first, double secs, unsigned opts,
-                              br_res_t *r)
+ * opts; and (0.9.0, #31) a burst of noise of RMS burst_rms (16-bit units)
+ * heard by the answerer for burst_ms, 5 s into data mode and moved as the
+ * profile is (0: none). 0, or -1 for a name unknown */
+static inline int br_run_burst(const br_mod_t *m, const char *profile, uint32_t seed, long first, double secs, unsigned opts,
+                               double burst_rms, long burst_ms, br_res_t *r)
 {
     static cpair_t p;
     bearer_cfg bc;
@@ -75,7 +79,13 @@ static inline int br_run_opts(const br_mod_t *m, const char *profile, uint32_t s
         r->t_data = p.t_data / 8000.0;
         ta = cp_ber(&p.a); tb = cp_ber(&p.b);
         k_end = p.k + (long)(secs * 8000);
-        while (p.k < k_end && cp_step(&p)) ;
+        if (burst_rms > 0 && burst_ms > 0) {
+            long b0 = p.k + 8000L * 5 + shift, b1 = b0 + 8L * burst_ms;
+            do p.line.c.noise_a = p.k >= b0 && p.k < b1 ? burst_rms : 0;
+            while (p.k < k_end && cp_step(&p));
+        } else {
+            while (p.k < k_end && cp_step(&p)) ;
+        }
         r->secs = (p.k - p.t_data) / 8000.0;
         ta = cp_ber_since(&p.a, ta); tb = cp_ber_since(&p.b, tb);
         r->bits = ta.bits + tb.bits; r->errs = ta.errs + tb.errs;
@@ -90,6 +100,12 @@ static inline int br_run_opts(const br_mod_t *m, const char *profile, uint32_t s
     r->ab = p.line.ab.st; r->ba = p.line.ba.st;
     cp_free(&p);
     return 0;
+}
+
+static inline int br_run_opts(const br_mod_t *m, const char *profile, uint32_t seed, long first, double secs, unsigned opts,
+                              br_res_t *r)
+{
+    return br_run_burst(m, profile, seed, first, secs, opts, 0, 0, r);
 }
 
 static inline int br_run(const br_mod_t *m, const char *profile, uint32_t seed, long first, double secs, br_res_t *r)

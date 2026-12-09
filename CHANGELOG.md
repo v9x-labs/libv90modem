@@ -406,6 +406,53 @@ report nothing changes, sample for sample.
   is the answering engine's and does not move (106568 on x86-64, 106256
   on armv5 and armv7).
 
+### Added, answering: V.92's rate-up (#31)
+
+`V90M_OPT_V92_RATE_UP` (new, 0x0020 in `v90m_cfg.options`; off by
+default): the answering V.92 modem raises its PCM upstream again after a
+drop of its own. 0.8.0's drops (F5) take the upstream down a step within
+half a second of the line getting worse, and nothing brought it back: in
+the sim a burst of 0.8 s, 5 dB over the line's noise, cost 4000 to 5333
+bit/s for the rest of the call (32000 to 28000 at RMS 60, to 26666 at RMS
+80). With the option, once data mode has measured the line within 1 dB of
+the noise its start-up trained on, at every check for 10 s since the
+drop: a renegotiation of ours, its ceiling the rate before the drops, its
+design on the start-up's noise (decision record `up_step`,
+`V90M_ACT_RATE_UP`). Per drop cause the wait doubles (to 16 min) after a
+raise a drop follows within 30 s, or one whose design comes back 4000 or
+more short (tried again) or gives nothing (`up_refused`), and halves
+after one that holds 30 s; a raise short by less is left there. The
+drops are records too: rules `v92_off`, `v92_mild`, `v92_frames`
+(appended). docs/api.md, "The V.92 rate-up".
+
+- Sim (`test_answer_v92`, the rate-up after a burst): RMS 60 back to
+  32000 12.8 s after the burst, RMS 100 to 29333 13.1 s, RMS 80 to 30666
+  (5 % more bits over 50 s; a second try for 32000 had cost 7 %). The
+  noise up for good: no raise. Bursts every 7 s: the counts without it.
+  Bursts every 20 s: one raise the next burst takes down, then none.
+  Through the API over the packet bearer's clean line (`test_slips`): a
+  burst at RMS 100 takes 37333 to 26666, back to 37333 12.5 s after; RMS
+  150 to 24000, then 36000. TRN1d measures no noise on a clean
+  line, so the start-up's noise is taken as RMS 16 at least.
+- Bearer A/B (`tools/ab-run.sh`, 10 seeds, base f06c27e against `-o 32`):
+  V.90 and V.92 over all 14 profiles the same, trial for trial (280
+  pairs, every count and the rates at the end). With a burst of 0.8 s at
+  RMS 100 heard by the answerer (`bearer-trial -n 100`, V.92, 14 profiles,
+  180 s): 4 trials pass that failed, none the other way; bits delivered
+  the same or more on every profile (clean +8.5 %, ht802v2-wrap +8.1 %,
+  loss +19 %, audiocodes +0.3 %), the clean line back at 37333 on all 10
+  seeds against 26666 to 30666. Some seeds give fewer (audiocodes 5 of
+  10, up to 3.3 %; loss seed 8, 10.9 %): a renegotiation over the
+  bearer stops both directions for 3.5 to 4.6 s, and where a later fault
+  meets the call at the higher rate the caller's watch retrains. In 60 s
+  trials the pass grade, which holds each trial to its rates at the end,
+  counts the raised calls as failing (16 of 140), though they carry more.
+- API: rules `v92_off`, `v92_mild`, `v92_frames` (appended);
+  `build/bearer-trial -o 32` turns it on at both ends, and the trial
+  takes `V.92` as its modulation (V.90 with PCM upstream) and prints each
+  end's receive rate at the end (`rates=A/B`). `v90m_mem_size()`
+  unchanged (narrowed ints; x86-64 and armv5).
+
 ### Added, either role: V.34's training watch (#30)
 
 `V90M_OPT_RETRAIN_CLEAN` (new, 0x0040 in `v90m_cfg.options`; off by
