@@ -222,6 +222,60 @@ mode 1 against one in mode 2 connects and gets wrong characters. The
 answerer has to be set the same
 way: V.23 cannot agree any of it. Details: [api.md](api.md), "V.23".
 
+## HST (0.9.0, #66)
+
+Not in the defaults. `V90M_MOD_HST` with `V90M_MOD_V22`, and an
+originator's endpoint with `mnp.enable` linked by `v90m_ec_link_hst`
+before the first sample. HST is reached the way a USR Courier calls a
+Courier: through the V.42 XID of a V.22bis call at 2400 bit/s (the
+recorded calls under `bench-captures`, and the answerer's side of it in
+[answering.md](answering.md), "HST"). There is no other way in: our caller
+never starts with HST's back channel.
+
+1. A Courier forced to HST (`ATB1`) answers with V.22's unscrambled
+   binary 1 (2250 Hz) and no 2100 Hz tone. With HST on offer, 2250 Hz for
+   260 ms (`ORIG_USB1_MS` past the tone watch's 60 ms) while V.8 still
+   listens for its answer tone starts V.22bis's caller. Bell's 2225 Hz,
+   which the watch also hears, is told by the Bell watch first. Without HST
+   such a call ends `V90M_END_NO_TONE`, as before.
+2. V.22bis at 2400 bit/s, `CONNECTED`; V.42's ODP and ADP; our XID carries
+   the USR "HST" set after the compression sets (flags 0x07, our rates
+   under `max_down_bps`, 0xF1 6); no set when 9600 is not among them.
+3. A response with the set and 9600 in common gets our DM (`01 0F`) in
+   place of the SABME: the commit (`DATA_STOPPED`). The compression the
+   response agrees is taken as for LAPM and runs over MNP-HST from the
+   first LT: a USR Courier answering agrees V.42 bis (P0 3, 2048, 32)
+   beside its set and compresses ([REC] 2026-12-09; `v90m_ec_get_status`
+   `comp_alg`, `enc_on`, `dec_on`). Our V.22bis bits until
+   the DM's closing flag, ones for 113 ms (the Courier caller's [REC]),
+   then our carrier off.
+4. The answerer's forward channel at 9600 (`HST_XID_OPEN_CODE`); our back
+   channel from its training (or 969 ms after our carrier stopped, as the
+   Courier caller [REC]); MNP with no LR once our receiver and our back
+   channel are in data: `RATES` (`tx_bps` 450 or 300, `rx_bps` 9600),
+   `DATA_MOVING`. Not there 5 s after the commit: `V90M_END_HST_FAILED`
+   (`ORIG_ERR_HST_LINK`).
+5. Then the answerer's pump with the roles of the channels as they are
+   (modem/hst_pump.h): reversals, rate changes, the watchdogs
+   (`V90M_END_LOST`, `ORIG_ERR_HST_CARRIER`), cleardown
+   (`v90m_ec_release`, `v90m_ec_tx_busy` 0, then `v90m_cleardown`).
+   The HST options as answering: our HST signals 6 dB under `tx_level`
+   unless `V90M_OPT_HST_FULL_LEVEL`; once a reversal gives us the forward
+   channel, its 9600 ceiling (unless `V90M_OPT_HST_FWD_FULL`) and
+   `V90M_OPT_HST_ADAPT`'s ceiling, level and fall-back, each a decision
+   record ([api.md](api.md), "HST's forward ceiling and level").
+
+A response without the set (or with no rate in common) gets our SABME:
+LAPM at V.22bis as without HST. Tried against this library's own answerer
+(`test/api/test_orig_hst`: the XID, 16 KiB at 9600, reversals, cleardown
+both ways, the options, the ceiling lifted, V.42 bis agreed beside the
+set) and the 2250 Hz start against a V.22bis answerer with no tone
+(`test/test_orig`). Live against a Courier answerer (2026-12-09): the
+switch, the forward channel and our back channel all clean; the first
+build ran no compression where the Courier had agreed V.42 bis, so PPP
+never came up (the recording, replayed through the fixed caller, gives
+the Courier host's LCP frames intact).
+
 ## V.FC
 
 Not in the defaults, experimental (issue #43). The engine is

@@ -495,19 +495,22 @@ static int parse_learn(mnp_t *m, const uint8_t *f, int len, mnp_hdr_t *h)
 
 /* HST, connected, the caller's layout streamlined: the short frames a
  * Courier V.Everything sent on the bench (hst-facts "MNP frames", [REC]),
- * which no streamlined type collides with: an LT of one octet, `N(S)<<4 |
- * 9, octet`, its N(S) the one nearest V(R) with those 4 high bits; an
+ * which no streamlined type collides with: an LT of n octets, `N(S)<<4 |
+ * (8 + n), octets`, its N(S) the one nearest V(R) with those 4 high bits
+ * (seen: n 1 `19 0D`, 2 `FA 7E 2F`, 3 `FB 2B 2B 2B`, [REC] 2026-12-04 to
+ * 12-09; 4 to 7 by the same rule, [OURS]; before #66 only n 1 was taken,
+ * and a Courier resent each other one and the LTs behind it); an
  * LA with an LT, `08 N(S) N(R) N(k) octets`; and `03 N(R) N(k)`, which it
  * sends straight after its LA when an LT of ours is lost (N(R) the last it
  * took): an LA, and the go-back it asks at once (the LA before it makes it
  * a repeat), not a T401 or its next LA ~2 s on. 1 when f was one (acted on) */
 static int usr_short(mnp_t *m, const uint8_t *f, int len)
 {
-    if (len == 2 && (f[0] & 0x0F) == 0x09) {
+    if (len >= 2 && (f[0] & 0x0F) >= 0x09 && len == 1 + (f[0] & 0x0F) - 8) {
         int d = ((f[0] >> 4) - m->vr) & 15;
         if (d >= 8) d -= 16;
         m->heard = 1;
-        on_lt(m, (uint8_t)(m->vr + d), f + 1, 1);
+        on_lt(m, (uint8_t)(m->vr + d), f + 1, len - 1);
         return 1;
     }
     if (len == 3 && f[0] == 0x03) {
@@ -612,12 +615,23 @@ static int send_la(mnp_t *m, uint8_t *f)
     h.type = MNP_LA;
     h.nr = (uint8_t)(m->vr - 1);
     h.nk = credit_now(m);
+    m->tx_la++;
+    m->t404 = m->t404_ms;
+    if (m->conf_la) {
+        /* through the XID, the confirming LA: N(R) 0; the LTs taken are
+         * still owed, by the LA after it (mnp.h) */
+        m->conf_la = 0;
+        if (h.nr != 0) {
+            h.nr = 0;
+            m->adv_credit = h.nk;
+            m->la_due = 1;
+            return build(f, m->layout, &h);
+        }
+    }
     m->adv_credit = h.nk;
     m->rx_unacked = 0;
     m->la_due = 0;
     m->t402 = 0;
-    m->t404 = m->t404_ms;
-    m->tx_la++;
     return build(f, m->layout, &h);
 }
 
@@ -641,6 +655,12 @@ static int send_lt(mnp_t *m, uint8_t *f)
     m->nxt++;
     if (m->t401 == 0) m->t401 = m->t401_ms;
     return build(f, m->layout, &h);
+}
+
+/* HST, our transmitter the slow channel: the far end's forward faster */
+static int hst_slow(const mnp_t *m)
+{
+    return m->hst && m->tx_bps > 0 && m->tx_bps < m->rx_bps;
 }
 
 int mnp_tx_frame(mnp_t *m, uint8_t *f)
@@ -696,8 +716,11 @@ int mnp_tx_frame(mnp_t *m, uint8_t *f)
     {
         int ready = lt_ready(m), half = m->k / 2 > 0 ? m->k / 2 : 1;
         /* A.7.3.3: an LA when due, for LTs taken when we have none to send
-         * or k/2 of them, and when credit comes back */
-        if (!m->brk_wait && (m->la_due || (m->rx_unacked > 0 && (!ready || m->rx_unacked >= half))
+         * or k/2 of them, and when credit comes back. HST on the slow
+         * channel: for any LT taken, before our next LT (MNP_HST_BACK_N401;
+         * while the far end's LTs keep coming ours waits for a gap, as a
+         * Courier's does there) */
+        if (!m->brk_wait && (m->la_due || (m->rx_unacked > 0 && (!ready || hst_slow(m) || m->rx_unacked >= half))
                              || (m->adv_credit == 0 && credit_now(m) > 0)))
             return send_la(m, f);
         if (ready) return send_lt(m, f);
@@ -714,7 +737,7 @@ static int ln_holds_data(const mnp_t *m)
 int mnp_can_send(const mnp_t *m)
 {
     if (m->state != MNP_S_CONNECTED || stored(m) >= m->k || ln_holds_data(m)) return 0;
-    return m->n401;
+    return hst_slow(m) && m->n401 > MNP_HST_BACK_N401 ? MNP_HST_BACK_N401 : m->n401;
 }
 
 int mnp_send(mnp_t *m, const uint8_t *d, int n)
@@ -876,6 +899,7 @@ void mnp_start_xid(mnp_t *m, const mnp_cfg_t *c, const mnp_xid_t *x, const hst_l
     m->state = MNP_S_CONNECTED;
     timers_again(m);
     seq_init(m, m->k);
+    m->conf_la = 1;
     m->vsa = m->vra = 1;
     m->rate_lna = 0;
     m->la_due = 1;
@@ -931,7 +955,14 @@ static void hst_attention(mnp_t *m, hst_link_t *L, size_t queued)
         }
     }
     if (m->ln_code >= 0) return;
+    /* our 0x1R granted, the pump not yet switched: the roles change, so
+     * what it asked is the old role's and goes at the switch (rc_clear).
+     * Taken here, in the poll that brings the LNA, it outlived the pump's
+     * state and went after the reversal back with no receiver armed: the
+     * Courier switched by marks and its forward channel was lost
+     * (hstring-B1/B2, 2026-12-09, [REC]) */
     if (L->ln_req) {
+        if (L->rev_lna_rx && L->role == HST_ROLE_BACK) return;
         code = L->ln_req;
         L->ln_req = 0;
     } else if (m->cap_due == 2) {

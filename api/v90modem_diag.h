@@ -69,7 +69,10 @@ enum {
     ANS_ERR_HST_CARRIER     /* HST: the far end's carrier went (the watchdogs, V90M_END_LOST) */
 };
 enum {
-    ORIG_ERR_TIMEOUT = 1    /* the start-up ran past the calling modem's limit for its phase */
+    ORIG_ERR_TIMEOUT = 1,   /* the start-up ran past the calling modem's limit for its phase */
+    ORIG_ERR_HST_LINK,      /* HST (0.9.0, #66): the switch from V.22bis reached no data mode, or
+                               no MNP link within the limit (V90M_END_HST_FAILED) */
+    ORIG_ERR_HST_CARRIER    /* HST: the far end's carrier went (the watchdogs, V90M_END_LOST) */
 };
 
 /* the last value of the public enums the name helpers cover: a value added to
@@ -98,7 +101,7 @@ enum {
 #define DG_COUNT_V34O V34O_ERR_HANGUP
 #define DG_COUNT_V90A V90A_ERR_RETRAINS
 #define DG_COUNT_ANS  ANS_ERR_HST_CARRIER
-#define DG_COUNT_ORIG ORIG_ERR_TIMEOUT
+#define DG_COUNT_ORIG ORIG_ERR_HST_CARRIER
 #define DG_COUNT_X2C  X2C_ERR_RETRAINS
 #define DG_COUNT_K56C K56C_ERR_CARRIER
 #define DG_COUNT_VFC  VFCA_ERR_CLEARDOWN

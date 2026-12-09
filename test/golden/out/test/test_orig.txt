@@ -22,4 +22,8 @@ pre-V.8 answerers: ANS, then
 no call
   no answer tone: phase 4, end 1
   nothing in common: phase 4, end 3
-orig: 47 checks, 0 failures
+V.22bis with no answer tone (a Courier in B1)
+  HST offered: data at 2.00 s, 2400 bit/s, modulation 3, V.8 0
+    2400 bit/s: caller got 63 of 63 octets, answerer got 61 of 61
+  HST not offered: phase 4, end 1
+orig: 55 checks, 0 failures

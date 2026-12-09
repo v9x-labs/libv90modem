@@ -101,6 +101,10 @@
  *                 code (3..6; near the points, ties, past the clamp); a
  *                 stopped transmitter's ticks give v32tx_tick's samples and
  *                 state, through trainings, stops and silence
+ *   courier_keq   a bench recording (test/data/hst_courier_keq.txt): a
+ *                 Courier's short training and 9600 data after a reversal,
+ *                 from the equaliser our caller kept: data mode not before
+ *                 the Courier's data, held 1 s after it
  *   ab_sweep      (`test_hst_fwd ab_sweep [SEEDS [SNR [HZ PPM]]]`, not a
  *                 case; Task 23e)
  *                 AB -8..+14 dB over the rest of the long training, codes
@@ -2144,6 +2148,70 @@ static void train_courier(void)
     CHECK_EQ_I(checked, 4096);
     CHECK_EQ_I(err, 0);
 }
+
+/* A Courier's short training and 9600 data after a reversal, heard by our
+ * caller, from the equaliser it kept (test/data/hst_courier_keq.txt, a bench
+ * recording): data mode not before the Courier's data (its symbol 273,
+ * about sample 1614 of the cut; bound 1536, 32 symbols early), never lost
+ * after it to the end (1.3 s, over HST_FRX_LOCK_SYMS), and the error then
+ * under -20 dB */
+#define KEQ_MAX 12000
+#define KEQ_DATA_FROM 1536
+static void courier_keq(void)
+{
+    static const char path[] = TEST_DATA_DIR "/hst_courier_keq.txt";
+    static int16_t x[KEQ_MAX];
+    static hst_eqstore_t eq;
+    char line[256];
+    long n = 0, want = -1, k, data_at = -1, lost_at = -1;
+    int ntap = -1, valid, freq, a, b, lost_state = -1;
+    FILE *f = fopen(path, "r");
+    if (!f) { printf("courier_keq: %s not found\n", path); CHECK(0); return; }
+    memset(&eq, 0, sizeof eq);
+    while (fgets(line, sizeof line, f)) {
+        char *p = line, *e;
+        if (line[0] == '#') continue;
+        if (ntap < 0) {
+            if (sscanf(line, "eq %d %d", &valid, &freq) != 2) break;
+            eq.valid = valid; eq.freq = freq; ntap = 0;
+        } else if (ntap < QRX_NTAP) {
+            if (sscanf(line, "%d %d", &a, &b) != 2) break;
+            eq.cr[ntap] = a; eq.ci[ntap] = b; ntap++;
+        } else if (want < 0) {
+            if (sscanf(line, "samples %ld", &want) != 1 || want > KEQ_MAX) break;
+        } else {
+            for (;;) {
+                long v = strtol(p, &e, 10);
+                if (e == p) break;
+                if (n < want) x[n++] = (int16_t)v;
+                p = e;
+            }
+        }
+    }
+    fclose(f);
+    printf("courier_keq: hst_courier_keq.txt: %d taps, %ld of %ld samples\n", ntap, n, want);
+    CHECK_EQ_I(ntap, QRX_NTAP);
+    CHECK(want > 0 && n == want);
+    if (ntap != QRX_NTAP || n != want || want <= 0) return;
+    hst_frx_init(&R);
+    hst_frx_restore(&R, &eq);
+    hst_frx_set_code(&R, 4);
+    for (k = 0; k < n; k++) {
+        int st;
+        (void)hst_frx_tick(&R, x[k]);
+        st = hst_frx_state(&R);
+        if (data_at < 0 && st == HST_FRX_DATA) data_at = k;
+        if (data_at >= 0 && lost_at < 0 && st != HST_FRX_DATA) { lost_at = k; lost_state = st; }
+    }
+    printf("courier_keq, code %d: data mode from sample %ld (bound %d); %s",
+           R.code, data_at, KEQ_DATA_FROM, lost_at < 0 ? "held to the end" : "lost");
+    if (lost_at >= 0) printf(" at sample %ld (state %d)", lost_at, lost_state);
+    printf("\n");
+    if (verbose) printf("  (the error at the end %d, Q16)\n", (int)R.mse);
+    bound("data mode not before the Courier's data", data_at >= KEQ_DATA_FROM);
+    bound("data mode held to the end", data_at >= 0 && lost_at < 0);
+    bound("the error at the end under -20 dB", hst_frx_state(&R) == HST_FRX_DATA && R.mse < 655);
+}
 #endif
 
 int main(int argc, char **argv)
@@ -2185,7 +2253,7 @@ int main(int argc, char **argv)
         return 2;
 #endif
     }
-    only = t_case_arg(argc, argv, 27);
+    only = t_case_arg(argc, argv, 28);
 #endif
     verbose = getenv("HST_VERBOSE") != NULL;
     if (T_CASE(only, 1)) pulse_points();
@@ -2221,6 +2289,7 @@ int main(int argc, char **argv)
     if (T_CASE(only, 25)) ab_loud();
     if (T_CASE(only, 26)) fast_paths();
     if (T_CASE(only, 27)) train_courier();
+    if (T_CASE(only, 28)) courier_keq();
 #endif
     T_REPORT("test_hst_fwd");
 }
