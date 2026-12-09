@@ -166,12 +166,16 @@ static void test_cfg(void)
     err = 99; m = v90m_create(&c, &err);
     CHECK(m != NULL); CHECK_EQ_I(err, V90M_OK);
     v90m_destroy(m);
-    c.role = V90M_ROLE_ORIGINATE;                                       /* the calling role has none */
+    c.role = V90M_ROLE_ORIGINATE;                                       /* calling: not alone (0.9.0, #66) */
     err = 99; m = v90m_create(&c, &err);
     CHECK(m == NULL); CHECK_EQ_I(err, V90M_ENOTSUP);
-    c.modulations = V90M_MOD_HST | V90M_MOD_V22 | V90M_MOD_V21;
+    c.modulations = V90M_MOD_HST | V90M_MOD_V21;                        /* nor without V.22 */
     err = 99; m = v90m_create(&c, &err);
     CHECK(m == NULL); CHECK_EQ_I(err, V90M_ENOTSUP);
+    c.modulations = V90M_MOD_HST | V90M_MOD_V22 | V90M_MOD_V21;         /* through V.22bis's XID */
+    err = 99; m = v90m_create(&c, &err);
+    CHECK(m != NULL); CHECK_EQ_I(err, V90M_OK);
+    v90m_destroy(m);
     v90m_cfg_default(&c); c.role = V90M_ROLE_ORIGINATE;
     CHECK(!(c.modulations & V90M_MOD_HST));
     v90m_cfg_default(&c); c.modulations |= V90M_MOD_HST;
@@ -2606,10 +2610,16 @@ static void test_ec_link_hst(void)
     CHECK_EQ_I(v90m_ec_link_hst(e, o), V90M_EINVAL);           /* a calling modem */
     CHECK_EQ_I(v90m_ec_link_hst(e, m), V90M_OK);
     CHECK_EQ_I(v90m_ec_link_hst(e, m), V90M_OK);               /* again: still undecided */
-    v90m_ec_cfg_default(&ec, 1); ec.mnp.enable = 1;             /* an originator has no MNP */
+    v90m_ec_cfg_default(&ec, 1);                                /* an originator's endpoint (0.9.0, #66) */
     eo = v90m_ec_create(&ec, &err);
     CHECK(eo != NULL);
-    CHECK_EQ_I(v90m_ec_link_hst(eo, m), V90M_EINVAL);
+    CHECK_EQ_I(v90m_ec_link_hst(eo, o), V90M_EINVAL);          /* mnp.enable 0 */
+    v90m_ec_destroy(eo);
+    ec.mnp.enable = 1;
+    eo = v90m_ec_create(&ec, &err);
+    CHECK(eo != NULL);
+    CHECK_EQ_I(v90m_ec_link_hst(eo, m), V90M_EINVAL);          /* an answering modem */
+    CHECK_EQ_I(v90m_ec_link_hst(eo, o), V90M_OK);              /* a calling one: HST through the XID */
     v90m_ec_destroy(eo);
     /* a reset with MNP off unlinks; with it on, link again */
     v90m_ec_cfg_default(&ec, 0);

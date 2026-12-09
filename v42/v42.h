@@ -267,6 +267,12 @@ typedef struct v42ec {
     unsigned link_r;
     int lr_cap_len, lr_cap_fr, agreed_due;
     uint8_t lr_cap[V42EC_LR_CAP];
+    /* (0.9.0, #66; in the octet after lr_cap: no size change) an
+     * originator configured with cfg.mnp.enable: it may be linked for HST
+     * through the XID from the calling side. Its cfg.mnp.enable reads 0
+     * all the same (v42ec_init): it never hunts for an LR, its detection
+     * is the plain originator's */
+    uint8_t hst_orig;
     /* HST through the XID (HST_LINK_XID): xid_call, V42EC_XID_* (v42.c);
      * xid_ms, ms since our set's response went (-1 not yet); hinfo, what
      * was agreed (v42ec_get_hst_info) */
@@ -285,7 +291,7 @@ void   v42ec_cfg_default(v42ec_cfg_t *cfg, int originator);
  * start: no HST link. */
 void   v42ec_init(v42ec_t *e, const v42ec_cfg_t *cfg);
 /* Start again with cfg (e from v42ec_init), keeping the HST link. With
- * cfg->mnp.enable 0 (or an originator), or without a link, it is
+ * cfg->mnp.enable 0 (an originator: hst_orig 0), or without a link, it is
  * v42ec_init: unlinked. The ring's unread bits are the pump's and stay.
  * The HST call in progress (an LR already taken, which is answered again,
  * and the window, which keeps counting from our training's end) is kept
@@ -299,9 +305,10 @@ void   v42ec_init(v42ec_t *e, const v42ec_cfg_t *cfg);
 void   v42ec_reset(v42ec_t *e, const v42ec_cfg_t *cfg);
 /* Link to an HST pump (hst_link.h): get(ctx, &state) is called from
  * v42ec_tx_bit, v42ec_rx_bit, v42ec_tick and v42ec_reset. NULL get
- * unlinks and changes nothing else; so does MNP off (cfg.mnp.enable 0, or
- * an originator): nothing is linked. Linking starts the endpoint again,
- * as v42ec_init with its configuration (the link is for a call the modem
+ * unlinks and changes nothing else; so does MNP off (cfg.mnp.enable 0; an
+ * originator configured without it, hst_orig 0): nothing is linked.
+ * Linking starts the endpoint again, as v42ec_init with its
+ * configuration (the link is for a call the modem
  * has not decided yet): nothing of an earlier call is kept. Linked, the
  * endpoint holds T400 while the state is HST_LINK_UNDECIDED; from
  * HST_LINK_NONE on it is the unlinked one (T400 counted from there, get

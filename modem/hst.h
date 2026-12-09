@@ -825,6 +825,15 @@ void hst_frx_arm_train(hst_frx_t *r, int code);
                                          shorter, so that our AB comes where it does after a DM, ahead of
                                          the caller's back channel on its 969 ms timer [OURS] */
 #define HST_XID_OPEN_CODE    4        /* the forward channel opens at 9600 [REC], under HST_PROFILE_BM too */
+/* ... and calling (modem/orig_hst.c; 0.9.0, #66), from the endpoint's
+ * commit (our DM handed out): its bits, our closing flag, then ones until
+ * our V.22bis carrier stops HST_XID_DM_OFF_MS after it (HST_XID_CUT_MS at
+ * most for the DM, as answering) */
+#define HST_XID_CALL_BACK_MS 969      /* our back channel this long after our carrier stopped, if the
+                                         answerer's AB has not started it first [REC: the Courier
+                                         caller's 969, 75 ms after the answerer's AB at the tap] */
+#define HST_XID_CALL_FAIL_MS 5000     /* from the commit, no data mode both ways: HST_FAILED (the
+                                         answerer's AB due some 1.05 s in, HST_XID_BACK_MS on) [OURS] */
 enum { HST_XS_NONE = 0, HST_XS_CUT, HST_XS_GAP, HST_XS_WAIT };
 #define HST_ONES_N   160              /* samples of scrambled ones after each training of ours
                                          (48 symbols, V.17's segment 4) before the first data

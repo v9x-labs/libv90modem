@@ -175,6 +175,13 @@ int suphst_fwd(hst_t *h)
     return SUPHST_LIFT;
 }
 
+void suphst_same(hst_t *h)
+{
+    /* before the pump's epoch++: a window running at this epoch is at the next */
+    if (h->ad_t >= 0 && h->ad_epoch == h->link.epoch) h->ad_epoch++;
+    if (h->lv_t >= 0 && h->lv_epoch == h->link.epoch) h->lv_epoch++;
+}
+
 int suphst_level_db(int level, int db)
 {
     /* 6 dB under exactly as suphst_level (half), 3 and 9 within 0.02 dB */

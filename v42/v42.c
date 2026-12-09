@@ -162,9 +162,11 @@ static const comp_ops_t *ops(const v42ec_t *e)
 /* C-INIT of whichever procedure the XID exchange settled on (V.42 bis 5.2,
  * 5.3; V.44 7.5). LAPM never leaves both agreed. A direction agreed but
  * refused here (values past this build's arrays: v42ec_init keeps our
- * proposals within them, so only a bug gets here) releases the link: the
- * far end would compress, or expect compressed data, while we did not. */
-static void comp_init(v42ec_t *e)
+ * proposals within them, so only a bug gets here) is -1 with
+ * V42EC_R_COMPRESSION set, for the link in use to release (LAPM here,
+ * comp_init; MNP-HST at the XID's commit, v42_mnp.c): the far end would
+ * compress, or expect compressed data, while we did not. */
+int v42ec__comp_start(v42ec_t *e)
 {
     const v42lapm_t *l = &e->l.lapm;
     int tx = 0, rx = 0, bad = 0;
@@ -190,8 +192,14 @@ static void comp_init(v42ec_t *e)
     if (bad) {
         e->comp_tx = e->comp_rx = 0;
         e->reason_override = V42EC_R_COMPRESSION;
-        v42lapm_release(&e->l.lapm);
+        return -1;
     }
+    return 0;
+}
+
+static void comp_init(v42ec_t *e)
+{
+    if (v42ec__comp_start(e)) v42lapm_release(&e->l.lapm);
 }
 
 /* the encoder and decoder in use */
@@ -203,6 +211,46 @@ static int enc_pending(const v42ec_t *e)
 static int dec_pending(const v42ec_t *e)
 {
     return e->comp_rx && ops(e)->dec_pending(e) != 0;
+}
+
+int v42ec__enc_idle(const v42ec_t *e) { return !e->enc_dirty && !enc_pending(e); }
+int v42ec__dec_pending(const v42ec_t *e) { return dec_pending(e); }
+
+size_t v42ec__fill(v42ec_t *e, uint8_t *info, size_t room)
+{
+    size_t n = 0, limit = e->txr.len;
+    if (!e->comp_tx) return take_user(e, info, room);
+    if (e->brk_tx_pend && limit > e->brk_tx_after) limit = e->brk_tx_after;
+    for (;;) {
+        size_t avail, c;
+        const uint8_t *p = ring_peek(&e->txr, &avail);
+        if (avail > limit) avail = limit;
+        c = ops(e)->encode(e, p, avail, info, room, &n);
+        if (c) e->enc_dirty = 1;
+        ring_drop(&e->txr, c);
+        limit -= c;
+        if (e->brk_tx_pend) e->brk_tx_after -= c;
+        if (c == 0 || n >= room) break;
+    }
+    /* nothing more to send for now: C-FLUSH so the far end gets every
+     * character already accepted (V.42 bis 7.9, V.44 7.13) */
+    if (limit == 0 && e->enc_dirty && n < room && ops(e)->flush(e, info, room, &n))
+        e->enc_dirty = 0;
+    return n;
+}
+
+int v42ec__decode_step(v42ec_t *e, const uint8_t *p, size_t n, size_t *used)
+{
+    uint8_t tmp[256];
+    size_t room = ring_free(&e->rxr), out = 0, max = room < sizeof tmp ? room : sizeof tmp;
+    int rc;
+    *used = 0;
+    if (n == 0 && !dec_pending(e)) return 0;
+    if (room < ops(e)->dec_room(e)) return 0;
+    rc = ops(e)->decode(e, p, n, used, tmp, max, &out);
+    ring_put(&e->rxr, tmp, out);
+    if (rc != 0) return -1;
+    return *used != 0 || out != 0;
 }
 
 void v42ec__finish(v42ec_t *e, int reason)
@@ -260,6 +308,7 @@ void v42ec_init(v42ec_t *e, const v42ec_cfg_t *cfg)
     v42det_tx_init(&e->det_tx, e->cfg.originator ? V42DET_PAT_ODP : V42DET_PAT_ADP_V42, 8);
     v42lapm_init(&e->l.lapm, e->cfg.originator, &e->cfg.lapm);
     v42hdlc_rx_set_fcs(&e->hrx, e->l.lapm.rx_fcs_mode);
+    e->hst_orig = (uint8_t)(e->cfg.originator && e->cfg.mnp.enable != 0);     /* (v42ec_t.hst_orig) */
     e->cfg.mnp.enable = !e->cfg.originator && e->cfg.mnp.enable != 0;
     if (e->cfg.mnp.enable) mnp2_rx_init(&e->hunt2, LR_MAX_BODY);
 
@@ -281,15 +330,10 @@ static void drain_rx(v42ec_t *e)
         size_t room = ring_free(&e->rxr);
 
         if (e->comp_rx) {
-            uint8_t tmp[256];
-            size_t used = 0, out = 0, max = room < sizeof tmp ? room : sizeof tmp;
-            int rc;
-            if (n == 0 && !dec_pending(e)) break;
-            if (room < ops(e)->dec_room(e)) break;
-            rc = ops(e)->decode(e, p, (size_t)n, &used, tmp, max, &out);
-            ring_put(&e->rxr, tmp, out);
+            size_t used;
+            int rc = v42ec__decode_step(e, p, (size_t)n, &used);
             if (used) v42lapm_rx_consume(&e->l.lapm, (int)used);
-            if (rc != 0) {
+            if (rc < 0) {
                 /* C-ERROR (V.42 bis 5.8, V.44 7.15). V.42 bis asks for
                  * "appropriate recovery action, including re-establishment";
                  * this implementation does not re-establish, it releases
@@ -299,7 +343,7 @@ static void drain_rx(v42ec_t *e)
                 v42lapm_release(&e->l.lapm);
                 break;
             }
-            if (used == 0 && out == 0) break;
+            if (rc == 0) break;
         } else {
             size_t c = (size_t)n < room ? (size_t)n : room;
             if (c == 0) break;
@@ -550,34 +594,10 @@ static void feed_lapm(v42ec_t *e)
 
     if (room > 0) {
         uint8_t info[V42_MAX_N401];
-        size_t n = 0;
-
-        if (e->comp_tx) {
-            size_t limit = e->txr.len;
-            if (e->brk_tx_pend && limit > e->brk_tx_after) limit = e->brk_tx_after;
-            for (;;) {
-                size_t avail, c;
-                const uint8_t *p = ring_peek(&e->txr, &avail);
-                if (avail > limit) avail = limit;
-                c = ops(e)->encode(e, p, avail, info, (size_t)room, &n);
-                if (c) e->enc_dirty = 1;
-                ring_drop(&e->txr, c);
-                limit -= c;
-                if (e->brk_tx_pend) e->brk_tx_after -= c;
-                if (c == 0 || n >= (size_t)room) break;
-            }
-            /* nothing more to send for now: C-FLUSH so the far end gets
-             * every character already accepted (V.42 bis 7.9, V.44 7.13) */
-            if (limit == 0 && e->enc_dirty && n < (size_t)room
-                && ops(e)->flush(e, info, (size_t)room, &n))
-                e->enc_dirty = 0;
-        } else {
-            n = take_user(e, info, (size_t)room);
-        }
+        size_t n = v42ec__fill(e, info, (size_t)room);
         if (n > 0) v42lapm_send(&e->l.lapm, info, (int)n);
     }
-    if (e->brk_tx_pend && e->brk_tx_after == 0 && !e->enc_dirty
-        && !enc_pending(e)
+    if (e->brk_tx_pend && e->brk_tx_after == 0 && v42ec__enc_idle(e)
         && v42lapm_send_break(&e->l.lapm, e->brk_tx_opt, e->brk_tx_len) == 0)
         e->brk_tx_pend = 0;
 }
@@ -927,7 +947,7 @@ int v42ec_tx_idle(const v42ec_t *e)
 {
     if (e->txr.len != 0) return 0;
     if (e->state == V42EC_ASYNC) return v42async_tx_idle(&e->atx);
-    if (e->protocol == V42EC_PROTO_MNP) return mnp_unacked(&e->l.mnp) == 0 && !e->brk_tx_pend;
+    if (e->protocol == V42EC_PROTO_MNP) return mnp_unacked(&e->l.mnp) == 0 && !e->brk_tx_pend && v42ec__enc_idle(e);
     if (e->enc_dirty || enc_pending(e)) return 0;
     return v42lapm_unacked(&e->l.lapm) == 0 && !e->brk_tx_pend;
 }
@@ -1014,6 +1034,38 @@ void v42ec_get_hst_info(const v42ec_t *e, v42ec_hst_info_t *h)
     *h = e->hinfo;
 }
 
+/* the compression the XID agreed and the codec's counts: LAPM's fields; over
+ * MNP-HST (#66), whose state has taken the union's place, the codec's own
+ * (only a direction that started is agreed there: one refused released) */
+static void comp_stats(const v42ec_t *e, v42ec_status_t *st)
+{
+    const v42lapm_t *l = &e->l.lapm;
+    if (e->protocol == V42EC_PROTO_MNP) {
+        st->comp_alg = e->comp_alg;
+        st->comp_tx = e->comp_tx; st->comp_rx = e->comp_rx;
+        if (e->comp_alg == V42EC_COMP_V42BIS) {
+            const v42comp_dict_t *d = e->comp_tx ? &e->enc.bis.d : &e->dec.bis.d;
+            st->comp_n2 = d->n2; st->comp_n7 = d->n7;
+        } else if (e->comp_alg == V42EC_COMP_V44) {
+            if (e->comp_tx) { st->v44_n2_tx = e->enc.v44.n2; st->v44_n7_tx = e->enc.v44.n7; st->v44_n8_tx = e->enc.v44.n8; }
+            if (e->comp_rx) { st->v44_n2_rx = e->dec.v44.n2; st->v44_n7_rx = e->dec.v44.n7; st->v44_n8_rx = e->dec.v44.n8; }
+        }
+    } else if (l->v44_tx || l->v44_rx) {
+        st->comp_alg = V42EC_COMP_V44;
+        st->comp_tx = l->v44_tx; st->comp_rx = l->v44_rx;
+        st->v44_n2_tx = l->v44_n2_tx; st->v44_n7_tx = l->v44_n7_tx; st->v44_n8_tx = l->v44_n8_tx;
+        st->v44_n2_rx = l->v44_n2_rx; st->v44_n7_rx = l->v44_n7_rx; st->v44_n8_rx = l->v44_n8_rx;
+    } else {
+        st->comp_alg = (l->comp_tx || l->comp_rx) ? V42EC_COMP_V42BIS : V42EC_COMP_NONE;
+        st->comp_tx = l->comp_tx; st->comp_rx = l->comp_rx;
+        st->comp_n2 = l->comp_n2; st->comp_n7 = l->comp_n7;
+    }
+    if (e->comp_alg != V42EC_COMP_NONE) {
+        if (e->comp_tx) ops(e)->enc_counts(e, &st->comp_in, &st->comp_out);
+        if (e->comp_rx) ops(e)->dec_counts(e, &st->decomp_in, &st->decomp_out);
+    }
+}
+
 void v42ec_get_status(const v42ec_t *e, v42ec_status_t *st)
 {
     const v42lapm_t *l = &e->l.lapm;
@@ -1046,29 +1098,17 @@ void v42ec_get_status(const v42ec_t *e, v42ec_status_t *st)
         st->rx_unknown = m->rx_unknown; st->rx_unknown_id = m->rx_unknown_id;
         st->peer_ld_reason = m->peer_ld_reason;
         st->peer_busy = m->state == MNP_S_CONNECTED && m->credit == 0;
+        if (e->comp_alg != V42EC_COMP_NONE) comp_stats(e, st);    /* the XID's, over MNP-HST (#66) */
         return;
     }
     st->k_tx = l->k_tx; st->k_rx = l->k_rx;
     st->n401_tx = l->n401_tx; st->n401_rx = l->n401_rx;
     st->peer_busy = l->peer_busy;
-    if (l->v44_tx || l->v44_rx) {
-        st->comp_alg = V42EC_COMP_V44;
-        st->comp_tx = l->v44_tx; st->comp_rx = l->v44_rx;
-        st->v44_n2_tx = l->v44_n2_tx; st->v44_n7_tx = l->v44_n7_tx; st->v44_n8_tx = l->v44_n8_tx;
-        st->v44_n2_rx = l->v44_n2_rx; st->v44_n7_rx = l->v44_n7_rx; st->v44_n8_rx = l->v44_n8_rx;
-    } else {
-        st->comp_alg = (l->comp_tx || l->comp_rx) ? V42EC_COMP_V42BIS : V42EC_COMP_NONE;
-        st->comp_tx = l->comp_tx; st->comp_rx = l->comp_rx;
-        st->comp_n2 = l->comp_n2; st->comp_n7 = l->comp_n7;
-    }
     st->fcs32 = l->fcs32;
     st->unacked = v42lapm_unacked(l);
     st->tx_i = l->tx_i; st->tx_i_retx = l->tx_i_retx;
     st->rx_i = l->rx_i; st->rx_i_dropped = l->rx_i_dropped;
     st->tx_rej = l->tx_rej; st->rx_rej = l->rx_rej;
     st->t401_expiries = l->t401_expiries; st->violations = l->violations;
-    if (e->comp_alg != V42EC_COMP_NONE) {
-        if (e->comp_tx) ops(e)->enc_counts(e, &st->comp_in, &st->comp_out);
-        if (e->comp_rx) ops(e)->dec_counts(e, &st->decomp_in, &st->decomp_out);
-    }
+    comp_stats(e, st);
 }

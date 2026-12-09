@@ -457,6 +457,14 @@ is the type. From the firmware's receive path 8FBB:1892 and frame builders at
   LT of one octet, its N(S) the one nearest V(R) with those 4 high bits; a
   frame `08` of 5 octets or more is an LA (N(R), N(k)) and then an LT (N(S),
   the rest). `03` stays an unknown frame (counted, not acted on). [OURS]
+- Longer short forms (hstcall3 and hstcall4, 2026-12-09, both channels):
+  `FA 7E 2F` (hstcall4-courier-calls-1, 41.397 s; sent again as `04 2F 7E
+  2F` at 42.971 s) and `9B`, `BB`, `FB 2B 2B 2B` (the `+++` before a
+  hang-up, 6 calls): an LT of n octets is `N(S)<<4 | (8 + n), octets`. We
+  took only n 1, so it sent 2F again and 30, the LT after it. [REC]
+- Ours from #66: n 1 to 7 by that rule, the frame's length 1 + n
+  (`v42/mnp.c` `usr_short`; `test_mnp_xid` `usr_short`). 4 to 7 are not
+  seen. [OURS]
 - What `03` asks (bench, 2026-12-05, six calls on 183e45e, 5a751bb and
   e388491, both directions; each of our LTs lined up with its LAs): it comes
   straight after an LA with the same N(R) and N(k), and its N(R) is the
@@ -842,6 +850,50 @@ As responder (we answer), from Annex A.7.1 (PS §3.1):
   caller"). [OURS]
 - The HST window in place of T400 and `fallback`: from the first sample until
   our training's end plus 5 s (SPEC D19). [OURS]
+- A Courier answering, holding forward at 9600 with an XID-started call
+  (eight calls on 2026-12-09: hstcall- to hstcall4-we-call-1 and -2, four
+  builds): its LT 1 at 6.17 to 6.18 s, before our back channel was up,
+  its LTs 2 to 4 at 7.17 to 7.24 s. At 8.69 to 8.73 s in every call its
+  LA `05 00 08` and then its 16-slot ring from N(S) 0xB0 to 4: 85 frames
+  5 ms apart, slot N(S) mod 16's contents (0xB1, 0xC1, 0xF1 and 0x01
+  alike), then (not in hstcall2) `03 00 08` and `05 00 08`, its LT 5 at
+  10.2 s. 1.5 s after its LT 4 is its T401; the ring is a go-back from a
+  V(A) of 0xAF: it took none of our LAs before it, whenever they went
+  (`05 04 08` at 9.40 s in hstcall2, at 7.61 s in hstcall3 and 4) and
+  whatever came first (`05 01 08` in hstcall to 3; `05 00 08` at 6.645 s
+  in hstcall4). It heard hstcall4's `05 00 08`: its frame at 6.89 s, `05
+  00 08` in the six calls before, was `08 01 00 08 0D` (its LT 1 again
+  with its LA) in both hstcall4 calls. It took our LA 04 sent again at
+  9.52 s. Our LT 1, ending at 8.76 s inside the ring, was not taken
+  (`03 00 08`); sent again at 10.67 s it was taken. ATI6's "Blocks
+  resent" is the ring and 0 to 5 more (87 and 90 of 178 and 185,
+  hstcall4; 85 of 190, 89 of 177, hstcall3; 89 in hstcall2, 103 in
+  hstcall). The same ring as `Its start-of-call run` (`Data and
+  attention`) when it calls. What starts it is not known: neither the
+  ack's time nor the confirming LA. [REC]
+- A Courier holding forward goes back at every LA repeating the N(R) of
+  the one before, 0.05 s after it on our record, the whole window from
+  N(R) + 1 each time (hstcall3-courier-calls-1 at 26.0 s: our LA 06 a
+  second time, its 07 to 0B again; at 35.3 s our LA 22 three times 0.107
+  s apart, its 23 to 28 three times; hstcall4-courier-calls-1 at 33.10
+  and 34.83 s: our LA 21 again, its 22 on again). An LA with a new N(R)
+  below its V(S) draws nothing. [REC]
+- Holding back, it sends the same way, from the LT in flight: our LA 03
+  again after our LNA (hstcall4-courier-calls-1, 18.81 s), its LT 04 again
+  right after the first. [REC]
+- Its resends, the Courier calling, each decoded from both channels
+  (hstcall2/3/4-courier-calls-1: 9, 33 and 14 resent): 4, 27 and 10 of
+  them fall in the 4 s after our 0x35, when it switched by marks with no
+  LNA and our receiver did not follow (`Rate changes`); the go-backs our
+  LAs drew in that time, the LTs it lost included, were most of round 3's.
+  In hstcall4 two more were its `FA 7E 2F` (a 2-octet short LT, `MNP
+  frames`) we did not take, and the LT after it. [REC]
+- A Courier calling, holding back at 450: its LAs go back to back while
+  the forward LTs keep coming (about 0.11 to 0.13 s apart, each 2 more),
+  and its own LT only once none is owed; that LT is 61 octets on the line
+  at most (57 of information) (hstcall2-courier-calls-1,
+  hstcall-courier-calls-1). Ours on the slow channel, either role, does the
+  same (#66, mnp.h `MNP_HST_BACK_N401`). [REC]
 
 ## Reversal
 
@@ -1053,6 +1105,19 @@ As responder (we answer), from Annex A.7.1 (PS §3.1):
   decode both rates in parallel for up to 48 symbols and switch when the new
   rate gives 24 ones in a row; with no switch within 2 s, or a training
   instead, the generic acquisition takes over. [OURS]
+- A Courier V.Everything holding forward, our 0x35 (every call, either
+  direction, hstcall2 to hstcall4, 2026-12-09: 6 of 6): it switched to
+  12000 by marks 19 to 22 ms after our LN's closing flag (heard side, our
+  back receiver's 43 ms taken off our own stamp), and sent no LNA we could
+  decode. Our pump armed the receiver for the switch only at that LNA, so
+  every frame after the switch was bad, we asked 0x25 0.9 s on, and it
+  trained 1.3 s. Our receiver armed before the switch takes it: its LTs 22
+  to 24 at 12000 clean from 32.457 s (hstcall4-courier-calls-1; armed at
+  32.29 s or later, all bad, as on the bench). [REC]
+- Ours from #66: holding back, our 0x3R by marks arms the receiver as the
+  endpoint takes it, and the switch, LNA or not, carries it out
+  (`modem/hst_pump.h` `rate_back`; `test/fixtures/replay-courier-ans.sh`).
+  [OURS]
 - 0x2R as holder: the short training at R (spec "Rate changes"). [OURS]
 - Recovery: holding the forward channel, with the back channel showing the far
   end alive but nothing acknowledged for 2 x T401, send the short training at
@@ -1212,6 +1277,12 @@ Courier settles", verbatim, questions 1 to 11; 12 from the line A review), each 
    Try: the default (no compression set), then a test build that keeps
    the V.42 bis set. Settled by: its DM, and the LTs' contents (the
    endpoint's `rx_unknown`, `violations` and the data the host reads).
+   In part [REC] 2026-12-09 (hstcall-we-call-1, a Courier answering our
+   caller): its response agrees V.42 bis (P0 3, P1 2048, P2 32) beside
+   the set, and its LTs over MNP-HST run V.42 bis, one codeword stream
+   across LTs, compressed mode (ESC ECM) from about 5 s after the switch
+   (ATI6 "Data Compression V42BIS 2048/32", 1083 chars, 461 octets).
+   Calling us, with our response leaving it out, it compresses nothing.
 4. Rates 0x7C (no 16800): does it accept them, and does it then stop at
    0x36?
    Try: the default. Settled by: its DM and its LNs (`attn_rx`, the last
@@ -1348,7 +1419,8 @@ and T400 (750 ms, held for an LR's start) stay as they are until R3.
 | answer tone, 2100 or 2225 Hz | ANSam | R1, R2 |
 | the Table A.9 N401 = 256 column and `MNP_TRT_MS` | formula; 1000 ms | R3 (time to the first LA) |
 | the Courier's 0x2R | read from `23h` | R2 |
-| MNP 5 and V.42bis over HST; HST without error control | not offered | follow-up |
+| MNP 5 over HST; HST without error control | not offered | follow-up |
+| V.42bis over MNP-HST, agreed in the XID | taken as the response agrees (calling, #66); answering, not offered | settled for a Courier answering, [REC] 2026-12-09 |
 | XID path: whether a Courier calling us puts the set in its XID, and with which settings (R2 question 1) | assumed as recorded | R2 |
 | XID path: 0xC0 flags bits 1 and 2, 0xF1 = 0x06; a response with flags 0x01 or another F1 (R2 question 2) | echoed | R2 |
 | XID path: compression over MNP-HST; a response with no V.42 bis set (R2 question 3) | no compression set offered | R2 |
