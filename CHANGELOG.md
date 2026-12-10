@@ -8,7 +8,7 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
-## Unreleased
+## 0.8.13 (2026-12-10)
 
 - V.FC answerer: a caller that starts its training in our silence, 40 ms
   or more after our zeros, now gets the longer waits that 0.8.12 gave only
