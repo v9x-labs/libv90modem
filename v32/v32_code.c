@@ -132,6 +132,28 @@ uint16_t v32_rate_word(unsigned rates)
     return w;
 }
 
+int v32_word_bis(uint16_t w)
+{
+    return (w & V32_RW_B4) && (w & V32_RW_B8);
+}
+
+unsigned v32_word_rates_far(uint16_t w)
+{
+    unsigned r;
+    if (v32_word_bis(w)) return v32_word_rates(w);
+    r = (w & (1u << 10)) ? V32_R4800 : 0u;
+    if ((w & (1u << 9)) && (w & V32_RW_B8)) r |= V32_R9600;
+    return r;
+}
+
+uint16_t v32_rate_word_v32(unsigned rates)
+{
+    uint16_t w = V32_RW_BASE & ~(V32_RW_B4 | V32_RW_B8);   /* B7 B11 B15 */
+    if (rates & V32_R4800) w |= 1u << 10;                    /* B5 */
+    if (rates & V32_R9600) w |= (1u << 9) | V32_RW_B8;       /* B6, trellis coded */
+    return w;
+}
+
 unsigned v32_word_rates(uint16_t w)
 {
     unsigned r = 0;

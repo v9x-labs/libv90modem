@@ -3,6 +3,7 @@
  * round-trip measurement, the rate signals. */
 #include "test.h"
 #include "calltest.h"
+#include "../v32_priv.h"
 
 static call_t k;
 #define T (10.0 / 3)                 /* samples per symbol */
@@ -10,10 +11,19 @@ static call_t k;
 static const char *sname[] = { "AC1", "CA", "AC2", "SILENCE", "S1", "SBAR1", "TRN1", "R1", "WAIT", "RXTRAIN",
                                "S2", "SBAR2", "TRN2", "R3", "E", "B1", "DATA", "CLEAR", "FAILED" };
 
+/* the peer slow to take our AC-CA reversal (v32call_set_deaf), set before
+ * startup(): no reversal taken before deaf_min_ac T of AC, then deaf_skip
+ * more missed */
+static int deaf_min_ac, deaf_skip;
+/* reversals we sent while waiting in CA for the caller's (a change of the
+ * transmitter's AC / CA in V32S_CA), the first not counted */
+static int rereversals;
+
 static void startup(int delay, unsigned a_rates, unsigned c_rates, int want_rate)
 {
     v32line_cfg lc;
     v32_state last = V32S_AC1;
+    v32_txmode tx_last = V32_TX_AC;
     long t0 = 0;
     int ok, rt;
     double turn, peer_turn;
@@ -22,11 +32,16 @@ static void startup(int delay, unsigned a_rates, unsigned c_rates, int want_rate
     lc.delay = delay;
     lc.near_db = 15; lc.far_db = 20; lc.c_near_db = 15; lc.c_far_db = 20;
     call_init(&k, &lc, a_rates, c_rates, 3000, 3000);
+    v32call_set_deaf(&k.c, deaf_min_ac, deaf_skip);
     rt = k.line.oneway + k.line.oneway_back;
     printf("  one-way delay %d samples (%.1f ms), rates offered %02x / %02x\n", k.line.oneway, k.line.oneway / 8.0, a_rates, c_rates);
-    ok = 0;
+    if (deaf_min_ac || deaf_skip)
+        printf("  the caller takes no reversal before %d T of AC, then misses %d\n", deaf_min_ac, deaf_skip);
+    ok = 0; rereversals = 0;
     while (k.n < 8000L * 20) {
         call_tick(&k);
+        if (k.m.state == V32S_CA && k.m.tx.mode != tx_last && last == V32S_CA) rereversals++;
+        tx_last = k.m.tx.mode;
         if (k.m.state != last) {
             if (getenv("V32_DEBUG"))
                 printf("    %6ld  %-8s %5ld samples = %7.1f symbols\n", k.n, sname[last], k.n - t0, (k.n - t0) / T);
@@ -40,6 +55,7 @@ static void startup(int delay, unsigned a_rates, unsigned c_rates, int want_rate
 
     /* --- 6.2: AC for an even number of symbols >= 128, CA for an even number --- */
     CHECK(k.m.seg_len[V32S_AC1] >= 128); CHECK_EQ_I(k.m.seg_len[V32S_AC1] & 1, 0);
+    CHECK_EQ_I(k.m.rerev, rereversals);
     CHECK_EQ_I(k.m.seg_len[V32S_CA] & 1, 0);
     /* --- the turn-round: our CA-AC transition leaves 64 +- 2 T after the
      * caller's AA-CC transition arrived (pulse centres at our line terminals) --- */
@@ -98,6 +114,38 @@ static void startup(int delay, unsigned a_rates, unsigned c_rates, int want_rate
     CHECK(k.c_chk.bits > 2 * V32_BITRATE(want_rate)); CHECK_EQ_I(k.c_chk.errs, 0);
 }
 
+/* A caller that misses every reversal we can send: we reverse twice more and
+ * end the call V32_ERR_NO_TONE 4 s after the first (T_REVERSAL), as before
+ * there was a second try */
+static void unanswered(int delay)
+{
+    v32line_cfg lc;
+    v32_txmode tx_last = V32_TX_AC;
+    long t_rev = -1;
+
+    line_defaults(&lc);
+    lc.delay = delay;
+    lc.near_db = 15; lc.far_db = 20; lc.c_near_db = 15; lc.c_far_db = 20;
+    call_init(&k, &lc, V32_RALL, V32_RALL, 3000, 3000);
+    v32call_set_deaf(&k.c, deaf_min_ac, deaf_skip);
+    rereversals = 0;
+    while (k.n < 8000L * 20 && k.m.state != V32S_FAILED) {
+        call_tick(&k);
+        if (k.m.state == V32S_CA && t_rev < 0) t_rev = k.n;
+        else if (k.m.state == V32S_CA && k.m.tx.mode != tx_last) rereversals++;
+        tx_last = k.m.tx.mode;
+    }
+    printf("  the caller misses %d reversals: we sent %d more, ended %s (error %d) %.3f s after the first\n",
+           deaf_skip, rereversals, k.m.state == V32S_FAILED ? "failed" : "running", k.m.error,
+           t_rev < 0 ? -1.0 : (k.n - t_rev) / 8000.0);
+    CHECK_EQ_I(k.m.state, V32S_FAILED);
+    CHECK_EQ_I(k.m.error, V32_ERR_NO_TONE);
+    CHECK_EQ_I(rereversals, 2); CHECK_EQ_I(k.m.rerev, REREV_MAX);
+    CHECK(t_rev >= 0);
+    CHECK_NEAR((k.n - t_rev) / 8000.0, 4.0, 0.01);
+    CHECK_EQ_I(k.c.state, VCS_AA);              /* (it never answered) */
+}
+
 int main(void)
 {
     startup(40, V32_RALL, V32_RALL, 4);
@@ -118,5 +166,25 @@ int main(void)
 #ifndef TEST_SHORT
     startup(40, V32_RALL, V32_RALL | V32_RTERBO, 4);
 #endif
+    /* A caller that takes our AC-CA reversal later than 6.1 says (a
+     * Rockwell V.32bis caller, a WebTV box, never answered ours, and a USR
+     * Courier missed one call in four on the bench): one that wants 300 T
+     * of AC first takes our first repeat (1.5 s more of AC or CA); one that
+     * misses the first reversal, or the first two, the next. The
+     * turn-round, MT and NT hold against the reversal it did answer. */
+    deaf_min_ac = 300;
+    startup(40, V32_RALL, V32_RALL, 4);
+    CHECK_EQ_I(rereversals, 1);
+    deaf_min_ac = 0; deaf_skip = 1;
+    startup(40, V32_RALL, V32_RALL, 4);
+    CHECK_EQ_I(rereversals, 1);
+#ifndef TEST_SHORT
+    deaf_skip = 2;
+    startup(400, V32_RALL, V32_RALL, 4);
+    CHECK_EQ_I(rereversals, 2);
+    deaf_skip = 3;
+    unanswered(40);
+#endif
+    deaf_skip = 0;
     T_REPORT("test_startup");
 }

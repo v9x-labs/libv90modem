@@ -36,7 +36,23 @@ extern const uint8_t v32_abcd_label[4], v32_label_abcd[4];
 #define TRN1_MIN   1280          /* 5.2.3: at least 1280 symbols */
 #define TRN1_MAX   8192          /* 5.2.3: at most 8192 symbols */
 #define C_TRN_MIN  2560          /* the calling modem's TRN, at least (v32_call.c) */
-#define T_REVERSAL MS(4000)      /* CA / second AC unanswered */
+#define T_REVERSAL MS(4000)      /* CA (from our first reversal, repeats and all) / second AC unanswered */
+/* The answerer's AC before its AC-CA reversal: 6.2 asks for at least 128 T,
+ * an even count (and the caller's 1800 Hz seen 64 T). A Rockwell V.32bis
+ * caller (a WebTV box) never answered a reversal after about 140 T of AC,
+ * and a USR Courier missed one in four calls on the bench. Repeats of the
+ * reversal: CA (or AC, after one repeat) with no reversal in reply REREV_T
+ * after ours, reverse again and take the next reply as the answer to that
+ * one, at most REREV_MAX times within T_REVERSAL (at 0, 1.5 and 3 s: the
+ * last has 1 s, past 64 T and a satellite hop's round trip). A repeat comes
+ * after 1.5 s more of AC or CA, so a caller that qualifies AC for a while
+ * before it listens for the reversal has had that by then. (AC1_MIN 512
+ * would spare such a caller the 1.5 s, at 160 ms on every call; held at
+ * 128 for now: v32/README.md decision 20) */
+#define AC1_MIN    128
+#define REREV_T    3600          /* symbols: 1.5 s */
+#define REREV_MAX  2
+typedef char v32_check_ac1[AC1_MIN >= 128 && !(AC1_MIN & 1) && !(REREV_T & 1) ? 1 : -1];
 #define T_TRAIN    MS(10000)     /* no S / R2 / E */
 #define CD_LOSS_MS 400
 /* samples from a reversed symbol's pulse centre arriving at the line to the
@@ -51,6 +67,9 @@ extern const uint8_t v32_abcd_label[4], v32_label_abcd[4];
 /* mean-square error (as v32rx_t.mse) up to which a rate is taken, and where
  * a rate in use is given up */
 extern const int32_t v32_rate_mse[V32_NRATES], v32_retrain_mse[V32_NRATES];
+/* a rate signal naming `rates` for this far end: V.32's format once it has
+ * shown itself a V.32 modem (or we are one: v32_only), else V.32bis's */
+uint16_t v32_word_for(const v32_t *m, unsigned rates);
 /* the highest rate of `common` the receiver's error allows, else the lowest */
 int     v32_pick_rate(const v32_t *m, unsigned common);
 /* 10 log10(a / b) in tenths of a dB */
