@@ -278,7 +278,8 @@ static void options_field(void)
                                      V90M_OPT_V23_HALF, V90M_OPT_V23_CALLER_FWD, V90M_OPT_DECISION_EVENTS,
                                      V90M_OPT_V32_SLIP_REPAIR, V90M_OPT_RETRAIN_CLEAN, V90M_OPT_V92_RATE_UP,
                                      V90M_OPT_V90_SLIP_REPAIR, V90M_OPT_CLICK_RENEG,
-                                     V90M_OPT_UP_SLIP_REPAIR, V90M_OPT_ECHO_SEARCH, V90M_OPT_NO_ECHO_SEARCH };
+                                     V90M_OPT_UP_SLIP_REPAIR, V90M_OPT_ECHO_SEARCH, V90M_OPT_NO_ECHO_SEARCH,
+                                     V90M_OPT_V23_EARLY };
     size_t i;
     int ok = 1;
     uint32_t h0, h1;
@@ -290,14 +291,16 @@ static void options_field(void)
         v90m_destroy(m);
     }
     CHECK(ok);
-    v90m_cfg_default(&c); c.options = V90M_MOD_V90;           /* a modulation is no option */
-    err = 99; m = v90m_create(&c, &err); CHECK(m == NULL); CHECK_EQ_I(err, V90M_EINVAL); v90m_destroy(m);
-    v90m_cfg_default(&c); c.options = 0x0010u;                 /* no option at all (0x80000000 is one since 0.8.0 F19, 0x4000, 0x0800, 0x1000, 0x0040, 0x0020, 0x0008, 0x0100 and 0x0002 since 0.9.0) */
-    err = 99; m = v90m_create(&c, &err); CHECK(m == NULL); CHECK_EQ_I(err, V90M_EINVAL); v90m_destroy(m);
+    /* (0.9.0) 0x0010, the last bit of .options that was none (V90M_MOD_V90
+     * in .modulations), is V90M_OPT_V23_EARLY: every bit there is an option
+     * now, so none is left to be refused as unknown. A modulation in
+     * .options is no longer told apart: its bit is an option's */
+    v90m_cfg_default(&c); c.options = 0xFFFFFFFFu;
+    err = 99; m = v90m_create(&c, &err); CHECK(m != NULL); CHECK_EQ_I(err, V90M_OK); v90m_destroy(m);
     v90m_cfg_default(&c);
     CHECK_EQ_I(c.options, 0);
     h0 = opt_call(0); h1 = opt_call(1);
-    printf("  every option valid in .options: %s; a modulation or an unknown bit there: V90M_EINVAL\n", ok ? "yes" : "no");
+    printf("  every option valid in .options: %s; (0.9.0) every bit there is one\n", ok ? "yes" : "no");
     printf("  V90M_OPT_NEG_EVENTS in .modulations / in .options: %ld / %ld negotiation events, the caller heard %s\n",
            neg_ev[0], neg_ev[1], h0 == h1 ? "the same" : "something else");
     CHECK(neg_ev[0] > 0); CHECK_EQ_I(neg_ev[0], neg_ev[1]); CHECK(h0 == h1);

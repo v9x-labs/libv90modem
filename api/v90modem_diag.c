@@ -317,7 +317,10 @@ void diag_track_answer(diag_track_t *t, const answer_t *a)
         if (a->connected || a->used_v8 || a->fsk_mod == ANS_MOD_BELL103) sel = (uint8_t)a->fsk_mod;
         break;
     case ANS_V23:
-        ph = legacy_phase(a->connected); sel = V90M_CONN_V23;
+        /* V.23 early's trial (a->v23_try) is a guess, as V.21 after a silent
+         * V.22 wait is: chosen once heard */
+        ph = legacy_phase(a->connected);
+        if (a->connected || !a->v23_try) sel = V90M_CONN_V23;
         break;
     case ANS_V32_SIL: case ANS_V32:
         ph = legacy_phase(a->connected); sel = V90M_CONN_V32BIS;

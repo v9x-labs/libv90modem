@@ -30,6 +30,7 @@ void ans_start_vfc(answer_t *a)
     v->id = id;
     vfc_ans_start(v, &a->v8.ansam);
     ans_enter(a, ANS_VFC); a->t = 0;
+    ans_step_at(a, ANS_MOD_VFC, a->ev.now);      /* its scheme runs on this sample (answer.c tick_v8) */
 }
 
 static int16_t tick(answer_t *a, int16_t rx)

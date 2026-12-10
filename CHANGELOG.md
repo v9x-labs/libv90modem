@@ -25,6 +25,25 @@ this library's own answering modem, never against a real modem or server.
   `V90M_CONN_V32BIS` for all three, so hosts see no change until they read
   the new ones. Both new values are appended to `v90m_conn`.
   `v90m_mem_size()` is unchanged.
+- `V90M_OPT_V23_EARLY` (new, 0x0010 in `.options` only, off by default,
+  answering): a V.23 terminal calling without V.8 connects about 13.8 s
+  after our answer tone began, in place of 33.8 s (ISP mask 0x5fff). With V.21
+  offered, V.23 gets a 3 s trial 8 s into V.22bis's wait, then V.21 runs
+  as before, 3 s later, and V.23 stays last too. A V.21 caller that
+  answers our 1300 Hz with its 980 Hz ends the trial at once. Half
+  duplex, `V90M_OPT_V23_CALLER_FWD`, and Bell 103 offered without V.21
+  keep V.23 last. docs/api.md "V.23 early" gives the reasons. Simulation
+  and own answerer only.
+- `v90m_get_step` and `v90m_step` (new, versioned by size): answering a
+  caller without V.8, the start-up last begun (HST, V.22bis, Bell 212A,
+  V.21, Bell 103, V.23, V.32bis, V.FC) and when, in ms after our answer
+  tone began, plus when the tone began. Each step raises
+  `V90M_EV_NEGOTIATION` with `V90M_OPT_NEG_EVENTS`. `v90m_mem_size()` is
+  unchanged.
+- With `V90M_OPT_V23_EARLY` in 0x0010, every bit of `v90m_cfg.options` is
+  now an option: 0x0010 there (`V90M_MOD_V90` by mistake) is no longer
+  `V90M_EINVAL`, and a later option needs another home.
+- Without the option, every call is sample-for-sample as before.
 
 ## 0.8.13 (2026-12-10)
 
