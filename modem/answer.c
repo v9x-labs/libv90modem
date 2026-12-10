@@ -188,7 +188,7 @@ void answer_init(answer_t *a, const answer_cfg *cfg)
     /* V.92 9.1: Phase 1 is that of V.90, and V.8 cannot say V.92 (the NOTE
      * there; Table 5/V.8 has one bit for "V.90 or V.92 digital modem"), so
      * nothing above depends on ANS_MODE_V92. Phase 2 says it. */
-    a->v92_both = 0; a->v92_data = 0; a->rd_gone = 0;
+    a->v92_both = 0; a->v92_data = 0; a->rd_gone = 0; a->v92_norate = 0;
     memset(&a->ev, 0, sizeof a->ev);
     a->pcm_up = local.has_pcm && (cfg->modes & ANS_MODE_V92) != 0;
     /* V.92 Quick Connect is part of V.92 (a QC1a taken: 9.2.4.1);

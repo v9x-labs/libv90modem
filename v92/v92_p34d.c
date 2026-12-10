@@ -936,6 +936,7 @@ static void design_start(v92d_t *p)
      * came back as 30666) */
     if (p->reneg_ours == RENEG_UP && (!c.max_rate || p->up_from < c.max_rate)) c.max_rate = p->up_from;
     c.kappa_q4 = p->cfg.kappa_q4;
+    c.lc_cap = p->cfg.up_lc_cap;
     v92_dsn_start(&p->dsn, &c);
     p->dsn_state = 1;
     /* the design has its copy: the estimator's work is not needed until the
@@ -1204,7 +1205,11 @@ static void tick_ph4(v92d_t *p, v90tx_sig_t sig)
             p->trn.dec_m - p->m_trn2u >= (p->in_reneg ? RENEG_REFINE : REFINE_SYMS)) design_start(p);
         if (p->dsn_state == 1 && (p->cfg.dsn_pace <= 1 || p->now % p->cfg.dsn_pace == 0)) {
             r = v92_dsn_step(&p->dsn);
-            if (r < 0) { fail(p, V92D_ERR_DESIGN); break; }
+            if (r < 0) {
+                if (r == V92_DSN_ERR_RATE) p->dsn_state = 3;
+                fail(p, V92D_ERR_DESIGN);
+                break;
+            }
             if (r == 1) {
                 p->cpd = p->dsn.cpd;
                 p->cpd.e2u_extend = 0;

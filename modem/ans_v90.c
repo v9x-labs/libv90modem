@@ -87,7 +87,7 @@ static void start_p34(answer_t *a)
     c.max_up_rate = a->max_up;
     c.down_rates = jd_rates(a);
     c.down_rms = down_rms(a);           /* (0.8.0 F20: the start-up's rate from data mode's noise) */
-    c.rx_linear = (int16_t)(a->cfg.rx_linear != 0);
+    c.rx_linear = (uint8_t)(a->cfg.rx_linear != 0);
     c.noisy_rt = (int16_t)((a->cfg.v8_opts & ANS_V8_OPT_RETRAIN_CLEAN) != 0);     /* (0.9.0, #30) */
     c.getbit = a->cfg.getbit; c.putbit = a->cfg.putbit; c.user = a->cfg.user;
     /* V.34 Table 2: carrier as a ratio of the symbol rate (3429: 4/7 on
@@ -123,9 +123,10 @@ static void start_v92(answer_t *a)
     c.down_rates = jd_rates(a);
     c.down_rms = down_rms(a);
     c.dsn_pace = V92_DESIGN_PACE;
-    c.rx_linear = a->cfg.rx_linear;
+    c.rx_linear = (uint8_t)(a->cfg.rx_linear != 0);
     c.rate_up = (uint8_t)((a->cfg.v8_opts & ANS_V8_OPT_V92_RATE_UP) != 0);     /* (0.9.0, #31) */
     c.up_slip = (uint8_t)((a->cfg.v8_opts & ANS_V8_OPT_UP_SLIP) != 0);        /* (0.9.0, #68) */
+    c.up_lc_cap = (uint8_t)((a->cfg.v8_opts & ANS_V8_OPT_V92_UP_LC) != 0);    /* (0.8.12, #88) */
     c.getbit = a->cfg.getbit; c.putbit = a->cfg.putbit; c.user = a->cfg.user;
     a->v92_data = 0;
     if (v92d_init(&a->u.v92, &c) != 0) { ans_fail(a, ans_retrain_or(a, ANS_END_FAILED)); return; }
@@ -302,6 +303,11 @@ static int16_t tick_v92(answer_t *a, int16_t rx)
             && a->retrains == 0 && !a->v92_data)
             a->v8.qc.aux |= V8A_QCX_SPENT;
         else if (m->state == V92D_FAILED || !a->v92_data || m->up_floor) a->pcm_up = 0;
+        /* (0.8.12, #88) a design that carries no rate the caller's Ja allows
+         * (V.92 Table 30: CPd names an enabled rate or none, so there is no
+         * lower one to offer it): PCM upstream given up as above, and said
+         * so in a decision record (api/v90modem.c, v92_no_rate) */
+        if (m->state == V92D_FAILED && m->dsn_state == 3) a->v92_norate = 1;
         if (m->state == V92D_RETRAIN && m->rd_unanswered == V92D_RD_RETRAIN) a->rd_gone |= ANS_RD_PENDING | ANS_RD_SPENT;
         ans_v90_retrain(a, m->state == V92D_FAILED ? WHY_OURS : m->retrain_ours); tx = 0;
     } else if (m->state == V92D_DATA) {

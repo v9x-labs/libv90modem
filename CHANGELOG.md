@@ -8,6 +8,30 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
+## Unreleased (0.8.12)
+
+- V.92 PCM upstream above 42666 bit/s (#88). The answerer's design kept
+  every modulus at most LC, so a line of some 40 points topped out at
+  42666, and a caller whose Ja enabled only higher rates (a modem pinned
+  to 45333) got no design: the call went on as V.90 with V.34 upstream and
+  nothing said why. Where Ja enables no rate that moduli of LC carry, the
+  design now goes up to 2 LC (V.92 6.4.2) with the margin it has on LC:
+  the allowance for the channel estimate's error scaled to the low
+  frequencies its final trial measures and counted so that the estimate's
+  error stands 9 deviations from the points, not 7 (`v92/v92_design.h`, 5
+  and 6). BinModem pinned to 44000 or 45333 now connects at that rate with
+  no damaged frames (46666 and 48000: refused, V.90). Where Ja enables a
+  rate LC carries, nothing changes: on the simulated lines a design above
+  LC bought one rate step for 50 to 60 % more transmit power and lost the
+  9 dB of caller level mismatch a design on LC survives. When no design
+  carries an enabled rate, the fall to V.90 (Table 30: CPd names an enabled
+  rate or none) is now a decision record, rule `v92_no_rate`
+  (`V90M_RULE_V92_NO_RATE`, appended), action retrain, cause ours.
+  `V90M_OPT_V92_UP_LC` (0x0004 in `.options`, off by default) keeps 0.8.11's
+  ceiling. Every simulated call designs as before, bit for bit; new tests
+  in `v92/test/test_design.c` and `test/api/test_v92_norate.c`.
+  `v90m_mem_size()` unchanged: `v92_dsn_t`'s counters narrowed for the new
+  state. Simulation and own answerer only.
 ## 0.8.11 (2026-12-10)
 
 The start-up spectrogram (docs/api.md "The start-up spectrogram"), for
