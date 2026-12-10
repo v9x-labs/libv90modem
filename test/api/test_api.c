@@ -29,8 +29,8 @@ static void test_cfg(void)
     static uint8_t buf[1 << 20] __attribute__((aligned(16)));
 
     /* the version: the library's string, the header's numbers, and the two agree */
-    CHECK(strcmp(v90m_version(), "0.8.10") == 0);
-    CHECK_EQ_I(V90M_VERSION_MAJOR * 10000 + V90M_VERSION_MINOR * 100 + V90M_VERSION_PATCH, 810);
+    CHECK(strcmp(v90m_version(), "0.8.11") == 0);
+    CHECK_EQ_I(V90M_VERSION_MAJOR * 10000 + V90M_VERSION_MINOR * 100 + V90M_VERSION_PATCH, 811);
     {
         char hv[32];
         snprintf(hv, sizeof hv, "%d.%d.%d", V90M_VERSION_MAJOR, V90M_VERSION_MINOR, V90M_VERSION_PATCH);
@@ -251,23 +251,25 @@ static void test_cfg(void)
          * decision records, 616; stage 2, its policy in shadow, 96; stage 3,
          * the echo search's pointer in V.34's two configurations, 16, its
          * state in the answerer's union and the caller's orig_t, which stays
-         * the smaller) leaves 11500 at least.
+         * the smaller) leaves 11500 at least; 0.8.11's start-up
+         * spectrograms (their two pointers and the call time of the cut: 24
+         * on x86-64, 16 on 32-bit ARM) 11480.
          * Pinned on x86-64 and 32-bit ARM only; elsewhere both checks hold
          * by construction (no pin), so that every target prints the same
          * count of checks */
 #if defined(__x86_64__)
-        size_t expect = 107320, was = 118824;
+        size_t expect = 107344, was = 118824;
 #elif defined(__arm__)
         /* 0.8.0 (F15): ARMv5 uClibc and ARMv7 musl under qemu, CI's armv7hf;
          * 0.9.0: 8 more with qc_level_db10 (v90m_cfg 64 -> 68);
          * 8 more with the echo search's two pointers (clang's armv5te
-         * layout) */
-        size_t expect = 107008, was = 118512;
+         * layout); 0.8.11: 16 more with the spectrograms' attach */
+        size_t expect = 107024, was = 118512;
 #else
-        size_t expect = v90m_mem_size(), was = expect + 11500;
+        size_t expect = v90m_mem_size(), was = expect + 11480;
 #endif
         CHECK_EQ_I((int)v90m_mem_size(), (int)expect);   /* (prints the size on a mismatch) */
-        CHECK(v90m_mem_size() <= was - 11500);
+        CHECK(v90m_mem_size() <= was - 11480);
     }
     /* the public structs whose size the header promises to keep (API-T1),
      * pinned by the widths of their types, not by the CPU: v90m_cfg holds

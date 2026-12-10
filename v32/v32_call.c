@@ -44,13 +44,13 @@ void v32c_start(v32_t *m)
  * answerer picks R3 by); none: a cleardown (Table 5, Note 3) */
 static uint16_t r2_word(const v32_t *m)
 {
-    unsigned common = m->cfg.rates & v32_word_rates(m->r1_word);
+    unsigned common = m->cfg.rates & v32_word_rates_far(m->r1_word);
     int top;
-    /* Table 5 Note 1: B4 or B8 clear, V.32 rules (as the answerer has it) */
-    if (!(m->r1_word & (1u << 11)) || !(m->r1_word & (1u << 7))) common &= V32_R4800;
-    if (!common) return v32_rate_word(0);
+    /* (Table 5 Note 1: B4 or B8 clear, a V.32 answerer: 4800, and 9600
+     * when trellis coded; our R2 in V.32's format, v32_word_for) */
+    if (!common) return v32_word_for(m, 0);
     top = v32_pick_rate(m, common);
-    return v32_rate_word(common & ((2u << top) - 1));
+    return v32_word_for(m, common & ((2u << top) - 1));
 }
 
 /* once per transmit symbol, before the symbol is generated: what to send */
@@ -112,7 +112,7 @@ void v32c_tx_control(v32_t *m)
          * R3's rate */
         if (m->r3_word && t->rbit == 0) {
             v32_go(m, V32S_C_E);
-            t->rword = (uint16_t)(v32_rate_word(1u << m->rate) | V32_RW_E);
+            t->rword = (uint16_t)(v32_word_for(m, 1u << m->rate) | V32_RW_E);
         }
         break;
     case V32S_C_E:
@@ -182,7 +182,7 @@ void v32c_rx_control(v32_t *m)
             if (r->s_run >= 40) v32rx_set_mode(r, V32_RX_S);
         } else if (r->mode == V32_RX_DD4 && r->rate_seen >= 2) {
             m->r1_word = r->rate_word;
-            m->v32_only = !(r->rate_word & (1u << 11)) || !(r->rate_word & (1u << 7));   /* B4, B8 */
+            m->v32_only = m->plain || !v32_word_bis(r->rate_word);        /* B4, B8: V.32's R1 */
             v32rx_set_mode(r, V32_RX_TONE);     /* (its error stays as it was on R1: R2 is made of it) */
             r->s_run = 0;
             v32_go(m, V32S_C_SNT);
@@ -197,7 +197,7 @@ void v32c_rx_control(v32_t *m)
         if (r->mode == V32_RX_TONE) {
             if (r->s_run >= 40) v32rx_set_mode(r, V32_RX_S);
         } else if (r->mode == V32_RX_DD4 && r->rate_seen >= 2 && !m->r3_word) {
-            unsigned rates = v32_word_rates(r->rate_word) & v32_word_rates(m->r2_word);
+            unsigned rates = v32_word_rates_far(r->rate_word) & v32_word_rates(m->r2_word);
             int k;
             m->r3_word = r->rate_word;
             m->rate = -1;

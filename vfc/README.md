@@ -95,6 +95,7 @@ and `test/api/test_vfc_api.c`.
 | receiver over a line | 20000 data symbols after 1500 known: clean, 21 and 17 dB SNR, +4 Hz / +20 ppm and -6 Hz / -30 ppm with mu-law | 0 bits wrong |
 | the answerer, whole calls | test_ans: vfc_ans against sim/vfccall over sim/v32line: clean; echo 25 dB, -50 dBm0 noise, +2 Hz, -20 ppm, mu-law; our echo 12 dB down (the canceller) | 60000 bits each way, 0 wrong; R 88C5 / E 004A both ways |
 | the answerer, a WebTV's layout | test_ans: sim/vfccall in it (absolute 1024, switch at 7936, 506 zeros), 28800 over the rates' line and 14400 over the line above; a caller with no E and one with no switch | switch heard at 7936; 60000 bits each way, 0 wrong; `VFCA_ERR_NO_E` at the switch + 3701, `VFCA_ERR_NO_SWITCH` at 8692 |
+| our training 1 to a WebTV (0.8.11) | test_ans: sim/vfccall's WebTV sends its mark and assumes our switch at 7936; our adaptation off for it, and for a Courier that sends the mark; test_vfc_api through the API, `V90M_OPT_NO_VFC_WEBTV_T1` | the mark heard, C0 kept; our switch heard at 7936 and the call through; off: at 8191, the WebTV lost (`VFCA_ERR_NO_S`), the Courier through |
 | the ID, the start-up, frames A0-A6 | test_s800: the ID's level and its "ROCK" frames and tail decoded back; marker, probe and channel levels and spans, the 183-bit message, the seven frames in order, A0 placed (n_idle even) | -21.25 dBm0; every bit; 1914 checks |
 | the same against the spec's reference waveforms | test_replay with `VFC_REF`: vfc_ref_id.raw, vfc_ref_ans800.raw (n_idle 264, regenerated with the channel at 3423) | 64.5 and 78.7 dB signal to error |
 | the same against what the bench sent live in vfc_p10 (CONNECT 14400/VFC) | test_replay: the capture's sent mu-law, sample by sample; the ID with the 2100 Hz tone fitted out of both in 10 ms blocks; the start-up placed by its marker, n_idle searched (242) | ID 26.2 dB at gain 1.001 from the tone's first sample; start-up 37.8 dB at gain 0.999: the mu-law limit |
@@ -568,7 +569,8 @@ from V.8's while the caller's 800 Hz lasts, then 116 ms), `VFCA_S800` (the
 found by its line at 1425 Hz, sets A0 298 ms after its onset; our frames
 are fixed, the caller's decoded for the log;
 training 1 starts A0 + 5628 samples), `VFCA_T1` (our training
-1: ones, then zeros from symbol 8628, cut 20.7 ms after the caller's S is
+1: ones, then zeros from symbol 8628, or 8373 to a caller with a WebTV's
+mark (below), cut 20.7 ms after the caller's S is
 heard), `VFCA_WAIT`, `VFCA_SEQ2` (from the caller's switch + 24.0 ms, where vfc_p10 sent it) and
 `VFCA_DATA`. The receiver is synchronised on the caller's S / S-bar,
 trained on its training 1 (known symbol by symbol through the absolute
@@ -585,6 +587,27 @@ symbols over that, the receiver collapsed (-1 dB) and the call ended
 `VFCA_ERR_NO_E`; timed from the switch heard, both layouts connect
 (test_ans, sim/vfccall's `vfccall_webtv`). The WebTV's own answer to the
 change is untried.
+
+A second field call (0.8.11) showed our receiver right (the WebTV's switch
+heard at 7936, 27-28 dB, our R FFC5) and the WebTV still sending no R or
+E. On both calls the WebTV sent a mark in its frames: after C3, five
+copies of a frame with C0's step code, then
+C4; a Courier never sends a C0 step code after C3. Its C0 differs from a
+Courier's in frame bits 20 and 36 (logged only). The hypothesis (H3): its
+receiver assumes our training 1 in its own layout, switching at 7936, so
+over our ones from 7936 to 8190 it trains on the wrong symbols and never
+locks on our sequence 2. The test: the mark heard (two copies alike, after
+two copies alike of C3; the frames end before our training 1 begins),
+our training 1's switch moves to its receiver's symbol 7936 (our 8373),
+and nothing else (S 420, S-bar 17, the 2-point and absolute segments, the
+zeros and their cut, sequence 2). The echo canceller's learning, its
+residue's window and the echo baseline for the caller's S end at the
+switch, as before. `V90M_OPT_NO_VFC_WEBTV_T1` keeps a Courier's 8191 for
+every caller. The mark goes in `cx`, C0 stays (before 0.8.11 the mark
+overwrote it). sim/vfccall's `vfccall_webtv` sends the mark and its
+receiver assumes 7936: against our switch at 8191 it never hears it and
+sends no training 1 (`VFCA_ERR_NO_S`), against 7936 the call connects
+(test_ans). Whether the WebTV itself then sends R and E is untried.
 
 **The 800-baud parts** (`vfc_s800.h`, spec 2-4, the rules verified live
 in vfc_p10: CONNECT 14400/VFC). Ours equal what p10 sent to the mu-law

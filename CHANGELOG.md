@@ -8,6 +8,95 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
+## 0.8.11 (2026-12-10)
+
+The start-up spectrogram (docs/api.md "The start-up spectrogram"), for
+v90d and the ISP to show each call's start-up audio: 64 bands of 62.5 Hz,
+50 slices a second, 20 s, one byte per band per slice on the dBm0 scale in
+0.5 dB steps (0 = -100 dBm0, 200 = 0 dBm0).
+- `v90m_spec_t` (65552 octets, no pointers), `v90m_spec_init`,
+  `v90m_spec_put`, `v90m_spec_freeze`, `v90m_spec_write` (the `V9SP`
+  record, version 1) and `V90M_SPEC_BANDS`, `_RATE`, `_SECS`, `_SLICES`,
+  `_HDR`. Integer only: a Hann window, a 256-point fixed-point real FFT,
+  a table's log.
+- `v90m_spec_attach(m, rx, tx)`: the modem feeds one with what it
+  receives and one with what it sends, and freezes both itself at the
+  first of data mode (any modulation) or the end of the call, the sample
+  of the event not kept: no audio from data mode on is ever kept.
+  `v90m_reset`, `v90m_destroy` and a detach freeze them too; no attach
+  after data mode or the end (`V90M_ESTATE`). Off unless attached (the
+  replay proof against 0.8.10: no difference).
+- `v90m_mem_size()` 24 octets more on x86-64, 16 on 32-bit ARM
+  (`V90M_MEM_SIZE` unchanged). No option bits.
+- Cost: some 1.95 million ARM instructions a second of audio for one spectrogram
+  (ARMv5; `make cost-spec`, a new count in `make cost-check`).
+
+V.32bis answering a WebTV box (a Rockwell chipset): we sent AC after its
+AA and reversed to CA after about 140 symbols, 6.2's minimum of 128; the
+WebTV never answered the reversal (AA to CC), and 4 s later the call ended
+`V32_ERR_NO_TONE`. A USR Courier V.32 caller on the bench did the same in
+one call of four. Simulation and own answerer only (a test caller that
+takes the reversal late, or misses it); the WebTV's own answer to the
+change is untried.
+- A reversal not answered 1.5 s after it was sent is sent again (CA to
+  AC, then AC to CA), twice at most, and the round trip (`mt`) and the
+  turn-round are timed from the one the caller answered. A caller that
+  answers none still ends the call `V32_ERR_NO_TONE` 4 s after the first,
+  as before. `v32_t.rerev` (new) counts the repeats. A caller that wants
+  more AC than 128 symbols before it listens for the reversal has had
+  1.5 s more of it at the first repeat. Calls whose caller answers the
+  first reversal are unchanged, sample for sample.
+
+Fixed: a plain V.32 (not bis) far end got only 4800, and our R2, R3 and E
+went out to it in V.32bis format. This held in either role, with
+V.32terbo on or off. A V.32 modem is one whose rate signal has B4 or B8
+clear; our V.32bis-format words set both, which to a V.32 modem mean
+2400 bit/s and trellis coding. It now connects at 9600 when it offers
+9600 with trellis. Simulation and own modem only (a V.32 test caller, and
+our answerer made V.32); no real V.32 modem tried.
+- From V.32 (03/93) Table 6: 9600 is taken from a V.32 far end that
+  offers it with trellis coding (B6 and B8), 4800 from B5. V.32's
+  nonredundant 9600 (B8 clear) is not done: 4800 for such a modem.
+- Once the far end is V.32, our rate signals after R1 and our E are in
+  V.32's format: B4 clear, B8 with 9600 (`v32_rate_word_v32`,
+  `v32_word_rates_far`, `v32_word_bis`, new). V.32bis far ends, terbo or
+  not, are unchanged, sample for sample. The policy's rates against a
+  V.32 far end are 4800 and 9600 (was 4800); still no renegotiation.
+- `v32_set_v32` (new, for tests): this library's V.32 engine made a V.32
+  modem.
+
+V.FC answering a WebTV box, the H3 test: a second field call showed our
+receiver right (its switch heard at 7936, our R FFC5) and the WebTV still
+sending no R or E. The hypothesis tested: its receiver assumes our
+training 1 switches where its own does, at its symbol 7936, and trains on
+the wrong symbols over our ones from there to 8190. Simulation and own
+answerer only (a test caller that assumes so); the WebTV's own answer is
+untried.
+- The answerer hears a WebTV's mark in its frames: after its C3 (two
+  copies alike), a frame with C0's step code, two copies alike (the
+  WebTV sends five, then C4; a Courier never sends one). Heard, our
+  training 1's ones -> zeros switch moves to the caller's receiver's
+  symbol 7936 (our 8373 from S) from a Courier's 8191 (8628). Nothing
+  else changes: S, S-bar, the 2-point and absolute segments, the zeros
+  and their cut, sequence 2. A caller without the mark gets the same call
+  as 0.8.10, sample for sample.
+- The mark no longer overwrites the caller's C0 in `v90m_vfc.c[0]`.
+- `V90M_OPT_NO_VFC_WEBTV_T1` (0x0001, in `.options` only; in
+  `.modulations` it is `V90M_MOD_V21`): our switch a Courier's for every
+  caller. Off by default: the adaptation is on.
+- `v90m_get_vfc_start` and `v90m_vfc_start`, new, versioned by size: the
+  answerer's start-up diagnosis for a host's log, frozen where the engine
+  stopped and kept after the call: the failure (`v90m_diag.error`'s
+  code), the caller's switch heard, its R, ours, the line estimate, the
+  known-symbol misses, the last 64 bits decoded, our switch, the mark
+  (`webtv`, `cx`), its C0 and whether it is the WebTV's. Not in
+  `v90m_status`.
+- sim/vfccall (tests only): `vfccall_webtv` sends the mark and the
+  WebTV's C0, and its receiver assumes our switch at 7936; every caller
+  hears our switch in its bits and times its training 1 from it; a
+  caller holding its zeros for `zeros_min` past our sequence 2's S-bar
+  no longer stays in them.
+
 ## 0.8.10 (2026-12-09)
 
 V.FC answering a WebTV box (a Rockwell chipset): a field call ended

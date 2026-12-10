@@ -5,10 +5,12 @@
  *   row 2); 575 ms after it, its 1025 Hz channel (the answerer's
  *   modulator with the caller's pulse, vfc_c8_g; GPC): 85 symbols of
  *   alternation, 203 ones (where a real caller sends a message), then
- *   frames: C0 until our A0 is heard and 65 ms more, C1, C2, C3 x 4, C4
+ *   frames: C0 until our A0 is heard and 65 ms more, C1, C2, C3 x 4 (then
+ *   a frame of its own, cx, when set: vfccall_webtv), C4
  *   until two copies of our echo of it are heard, then silence (spec 10
  *   rows 4-5; no marker, no probe: our answerer does not listen for them);
- *   its training 1 (GPC) 25 ms after our ones -> zeros switch reaches it,
+ *   its training 1 (GPC) 25 ms after our ones -> zeros switch reaches it
+ *   (as its receiver hears it in its bits: vfccall_t.ours_sw),
  *   its zeros cut when our sequence 2 arrives, its sequence 2 (as in
  *   vfc-p7: 34 ones, the message, 404 ones, 01010101, R x 8, E x 4) and its
  *   data. Its R offers its rate and those under it, its E names its rate
@@ -16,7 +18,8 @@
  *   rate (&N) does the same. It decodes our A frames on 2400 Hz (vfc_f8rx)
  *   and keeps them.
  *
- * Its receiver trains on our training 1 and again on our sequence 2, known
+ * Its receiver trains on our training 1 (known: ones to ours_sw_at, then
+ * zeros) and again on our sequence 2, known
  * through its absolute segment, then 4-point decisions through its
  * differential segment to our E (4 copies alike), our data at its rate
  * from the symbol after it. Not a model of a real modem's timing beyond
@@ -78,6 +81,20 @@ typedef struct {
     int32_t    zeros_min;
     uint8_t    abs_extra, abs_done;
     uint8_t    s2_heard;        /* our sequence 2's S heard (its zeros then cut) */
+    /* a frame sent after C3 (bits 15-39) and its copies (0: none, a
+     * Courier's), then C4; ch_x the copies sent so far */
+    uint32_t   cx;
+    int        cx_reps, ch_x;
+    /* our training 1 as its receiver trains on it: the switch it assumes
+     * (our symbol from S's first: 8628 a Courier's, vfccall_webtv 8373),
+     * and the switch its bits show (16 zeros after 1000 ones, on 4-point
+     * decisions from our differential segment on): ours_sw, its
+     * receiver's symbol (0 our first 2-point symbol), -1 not heard. Its
+     * training 1 goes out 74 symbols after ours_sw */
+    int32_t    ours_sw_at;
+    int32_t    ours_sw;
+    uint16_t   sw_ones;
+    uint8_t    sw_zeros;
 } vfccall_t;
 
 
@@ -91,7 +108,13 @@ void    vfccall_rate(vfccall_t *c, const vfc_rate_t *rate);
  * Courier's 1023) and the same in sequence 2, its ones -> zeros switch at
  * the answerer's receiver's symbol 7936 (0: its first 2-point symbol; the
  * Courier's 8191), and at least 506 zeros before its sequence 2 even when
- * ours arrives sooner. Its sequence 2's content stays the Courier's */
+ * ours arrives sooner. Its sequence 2's content stays the Courier's.
+ * Its frames as that box's: its own C0 and, after C3, five copies of a
+ * frame with C0's step code (vfccall_t.cx) before C4. And its receiver
+ * assumes OUR training 1 in its own layout (ones until our symbol 7936,
+ * vfccall_t.ours_sw_at; the H3 hypothesis of the field calls, not
+ * confirmed): an answerer whose switch is a Courier's leaves it training
+ * on the wrong symbols over 7936-8190 */
 void    vfccall_webtv(vfccall_t *c);
 int16_t vfccall_tick(vfccall_t *c, int16_t rx);
 /* 1 once it decodes our data (its sequence 2 sent, ours received) */

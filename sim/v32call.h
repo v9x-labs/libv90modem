@@ -127,6 +127,9 @@ typedef struct {
     double   erle_db;
     double   zr, zi;                 /* last equalised point */
     unsigned rsv;                    /* ORed into every rate word it sends (v32call_set_reserved) */
+    int      rev_min_ac;             /* v32call_set_deaf: a reversal after less AC than this (T) not taken */
+    int      rev_skip;               /* ... and this many more that would be taken, not taken */
+    int      v32;                    /* v32call_set_v32: a V.32 (not bis) caller */
 } v32call_t;
 
 void   v32call_init(v32call_t *c, const vc_cfg *cfg);
@@ -137,6 +140,23 @@ void   v32call_init(v32call_t *c, const vc_cfg *cfg);
  * a strict V.32bis peer, which this is by default, never sets them. A test
  * of what a modem does with a far end that does (v32/test/test_reserved.c) */
 void   v32call_set_reserved(v32call_t *c, unsigned bits);
+/* After v32call_init (which clears both): a caller slower to take the
+ * answerer's AC-CA reversal than 6.1's, which takes the first one. A
+ * reversal that comes before AC has been heard for `min_ac` symbol
+ * intervals is not taken (a caller that qualifies AC before it arms its
+ * reversal detector), and then the first `skip` reversals that would be
+ * taken are not either (a caller that misses one outright). Either way the
+ * peer goes on with AA and takes the next reversal as the first. A test of
+ * the answerer's AC length and its repeated reversal (test_startup) */
+void   v32call_set_deaf(v32call_t *c, int min_ac, int skip);
+/* After v32call_init (which clears it): a V.32 caller, not V.32bis. Its R2
+ * and E are V.32's (Table 6/V.32: B4 clear, B5 4800, B6 9600 with B8 for
+ * its trellis coding), its rates 4800 and 9600 of those configured. The
+ * 9600 it sends and takes is the trellis-coded one (V.32 Figure 3 has the
+ * labels of sim/v32spec.h's v32spec_9600, point for point); V.32's
+ * nonredundant 9600 (B6 with B8 clear) is not modelled. A test of how a
+ * V.32bis answerer meets one */
+void   v32call_set_v32(v32call_t *c);
 double v32call_tick(v32call_t *c, double rx);
 /* data mode: start a retrain (7.1) */
 int    v32call_retrain(v32call_t *c);

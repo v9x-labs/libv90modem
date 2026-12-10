@@ -1,0 +1,28 @@
+ 500 Hz -10 dBm0: band  8 (want  8) 178 = -11.0 dBm0, the tone  -1.0 dB, the reference -0.4 steps; bands -2..+2:   0 164 178   0   0; worst within 80 dB 0.4 steps
+ 500 Hz -30 dBm0: band  8 (want  8) 138 = -31.0 dBm0, the tone  -1.0 dB, the reference -0.4 steps; bands -2..+2:   0 124 138   0   0; worst within 80 dB 0.4 steps
+1800 Hz -10 dBm0: band 29 (want 29) 175 = -12.5 dBm0, the tone  -2.5 dB, the reference -0.2 steps; bands -2..+2: 110 173 175 114  82; worst within 80 dB 1.1 steps
+1800 Hz -30 dBm0: band 29 (want 29) 135 = -32.5 dBm0, the tone  -2.5 dB, the reference -0.2 steps; bands -2..+2:  70 133 135  74  42; worst within 80 dB 0.4 steps
+2100 Hz -10 dBm0: band 33 (want 33) 177 = -11.5 dBm0, the tone  -1.5 dB, the reference -0.1 steps; bands -2..+2:  76 111 177 169  97; worst within 80 dB 0.6 steps
+2100 Hz -30 dBm0: band 33 (want 33) 137 = -31.5 dBm0, the tone  -1.5 dB, the reference -0.1 steps; bands -2..+2:  36  71 137 129  57; worst within 80 dB 0.5 steps
+3000 Hz -10 dBm0: band 48 (want 48) 178 = -11.0 dBm0, the tone  -1.0 dB, the reference -0.4 steps; bands -2..+2:   0 164 178   0   0; worst within 80 dB 0.4 steps
+3000 Hz -30 dBm0: band 48 (want 48) 138 = -31.0 dBm0, the tone  -1.0 dB, the reference -0.4 steps; bands -2..+2:   0 124 138   0   0; worst within 80 dB 0.9 steps
+1000 Hz at full scale: band 16 200, band 15 191
+silence: 100 slices, all 0: 1
+26 s fed: 1000 slices, 160000 samples taken
+attach: NULL, the same twice, a pair replaced, reset and destroy: as documented
+V.90, attached before the first sample: attached at 0.00 s; caller V.90 at 9.695 s (end -1), answerer V.90 at 9.697 s (end -1); 12.70 s run
+  caller rx  :  484 slices,  77560 samples taken (want  77560), start     0 ms, frozen 1, as the host's own: yes
+  caller tx  :  484 slices,  77560 samples taken (want  77560), start     0 ms, frozen 1, as the host's own: yes
+  answerer rx:  484 slices,  77572 samples taken (want  77572), start     0 ms, frozen 1, as the host's own: yes
+  answerer tx:  484 slices,  77572 samples taken (want  77572), start     0 ms, frozen 1, as the host's own: yes
+V.34, attached 1 s into the start-up: attached at 1.00 s; caller V.34 at 8.379 s (end -1), answerer V.34 at 8.392 s (end -1); 11.39 s run
+  caller rx  :  368 slices,  59035 samples taken (want  59035), start  1000 ms, frozen 1, as the host's own: yes
+  caller tx  :  368 slices,  59035 samples taken (want  59035), start  1000 ms, frozen 1, as the host's own: yes
+  answerer rx:  369 slices,  59137 samples taken (want  59137), start  1000 ms, frozen 1, as the host's own: yes
+  answerer tx:  369 slices,  59137 samples taken (want  59137), start  1000 ms, frozen 1, as the host's own: yes
+nothing in common: frozen at the end: attached at 0.00 s; caller - at -0.000 s (end 22199), answerer - at -0.000 s (end 22201); 5.78 s run
+  caller rx  :  138 slices,  22199 samples taken (want  22199), start     0 ms, frozen 1, as the host's own: yes
+  caller tx  :  138 slices,  22199 samples taken (want  22199), start     0 ms, frozen 1, as the host's own: yes
+  answerer rx:  138 slices,  22201 samples taken (want  22201), start     0 ms, frozen 1, as the host's own: yes
+  answerer tx:  138 slices,  22201 samples taken (want  22201), start     0 ms, frozen 1, as the host's own: yes
+spec: 1576 checks, 0 failures

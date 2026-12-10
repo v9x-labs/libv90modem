@@ -606,6 +606,36 @@ static void policy_refused(void)
 
 
 
+/* Our V.32terbo caller against an answerer without it: a V.32bis one, or a
+ * V.32 one (this directory's answering mode made V.32 by v32_set_v32: R1
+ * in V.32's format, 4800 and trellis-coded 9600). Data at the answerer's
+ * best rate both ways, no errors; no terbo rate in our R2; to a V.32
+ * answerer our R2 and E in V.32's format (Table 6/V.32: B4 clear) */
+static void against(const char *name, int a_v32, int want)
+{
+    v32line_cfg lc;
+    int ok, rbit = 1 << want;
+    line_cfg(&lc, 160, 0);
+    start(&lc, V32_RALL | V32_RTERBO, V32_RALL);
+    if (a_v32) v32_set_v32(&A);
+    ok = to_data(30000);
+    printf("  %s: ", name);
+    CHECK(ok);
+    if (!ok) { printf("NO CONNECTION: caller state %d error %d, answerer state %d error %d\n", C.state, C.error, A.state, A.error); return; }
+    printf("data at %d bit/s; R1 %04x, our R2 %04x (it took %02x), R3 %04x, E %04x / %04x\n", C.bitrate, C.r1_word, C.r2_word,
+           A.r2_rates, C.r3_word, A.rx.e_word, C.rx.e_word);
+    CHECK_EQ_I(C.bitrate, V32_BITRATE(want)); CHECK_EQ_I(A.bitrate, V32_BITRATE(want));
+    CHECK_EQ_I(C.v32_only, a_v32); CHECK_EQ_I(A.v32_only, a_v32);
+    CHECK_EQ_I(C.r1_word, a_v32 ? 0x0791 : v32_rate_word(V32_RALL));
+    CHECK_EQ_I(C.r2_word & (V32_RW_B4 * a_v32 | 0x0006u), 0);
+    CHECK_EQ_I(A.r2_rates & V32_RTERBO, 0);
+    CHECK_EQ_I(A.r2_rates, v32_word_rates(C.r2_word) & (a_v32 ? V32_R4800 | V32_R9600 : V32_RALL));
+    CHECK_EQ_I(C.r3_word, a_v32 ? v32_rate_word_v32(rbit) : v32_rate_word(rbit));
+    CHECK_EQ_I(A.rx.e_word, (a_v32 ? v32_rate_word_v32(rbit) : v32_rate_word(rbit)) | V32_RW_E);
+    CHECK_EQ_I(C.rx.e_word, (a_v32 ? v32_rate_word_v32(rbit) : v32_rate_word(rbit)) | V32_RW_E);
+    data("data", V32_BITRATE(want));
+}
+
 int main(void)
 {
     v32line_cfg lc;
@@ -628,6 +658,9 @@ int main(void)
     startup("V.32terbo both, 16800 the top", 400, 0, V32_RALL | V32_R16800, V32_RALL | V32_RTERBO, 5);
     startup("V.32terbo both, the impaired line, -60 dBm0 noise", 160, 2, V32_RALL | V32_RTERBO, V32_RALL | V32_RTERBO, 3);
 #endif
+    /* our V.32terbo caller falls back to what the answerer has */
+    against("V.32terbo caller, a V.32bis answerer", 0, 4);
+    against("V.32terbo caller, a V.32 answerer", 1, 2);
     retrain(0);
     retrain(1);
     if (reneg_call("rate renegotiation, clean line", 160, 0, V32_RALL)) {

@@ -16,7 +16,7 @@ inside `v90m_process_*()` on the calling thread.
 What a callback may do to the modem that calls it: `v90m_retrain`, `v90m_renegotiate`,
 `v90m_cleardown`, `v90m_get_state`, `v90m_get_stats`, `v90m_get_diag`,
 `v90m_get_v34_cap`, `v90m_get_restarts`, `v90m_get_k56`, `v90m_get_qc`,
-`v90m_get_data_end`, `v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2`, `v90m_get_mp_snr`, `v90m_get_echo`, `v90m_get_vfc`, `v90m_get_decision`, `v90m_link_report` (and anything on another object: every `v90m_ec_*` and `v90m_async_*` function).
+`v90m_get_data_end`, `v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2`, `v90m_get_mp_snr`, `v90m_get_echo`, `v90m_get_vfc`, `v90m_get_vfc_start`, `v90m_get_decision`, `v90m_link_report`, `v90m_spec_attach` to detach (both NULL) (and anything on another object: every `v90m_ec_*`, `v90m_async_*` and `v90m_spec_*` function).
 `v90m_reset` returns `V90M_ESTATE` and changes nothing. `v90m_destroy`
 takes effect at the end of the sample under way: no event after it, the
 rest of the block is silence (linear 0, mu-law 0xFF, A-law 0xD5), the
@@ -30,7 +30,7 @@ that goes on. `v90m_init` on the modem's own memory is not allowed.
 NULL: every function checks the object it is given (and the struct that
 `v90m_get_state`, `v90m_get_stats`, `v90m_get_diag`, `v90m_get_v34_cap`,
 `v90m_get_restarts`, `v90m_get_k56`, `v90m_get_qc`, `v90m_get_data_end`,
-`v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2`, `v90m_get_echo`, `v90m_get_vfc` and `v90m_ec_get_status` fill): with
+`v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2`, `v90m_get_echo`, `v90m_get_vfc`, `v90m_get_vfc_start` and `v90m_ec_get_status` fill): with
 NULL a function returning `int` returns `V90M_EINVAL`, one returning
 `size_t` or `unsigned long` 0, a `void` one does nothing. Except the four
 called for every bit, `v90m_ec_tx_bit`, `v90m_ec_rx_bit`,
@@ -48,8 +48,8 @@ length above 0 is refused the same way: `v90m_process_*` return
 
 | | |
 |---|---|
-| `V90M_VERSION_MAJOR`, `V90M_VERSION_MINOR`, `V90M_VERSION_PATCH` | the header's version: 0, 8, 10 |
-| `const char *v90m_version(void)` | "0.8.10": the version of the library linked in (may differ from the header) |
+| `V90M_VERSION_MAJOR`, `V90M_VERSION_MINOR`, `V90M_VERSION_PATCH` | the header's version: 0, 8, 11 |
+| `const char *v90m_version(void)` | "0.8.11": the version of the library linked in (may differ from the header) |
 
 ## Error codes
 
@@ -167,6 +167,7 @@ values. The rule:
 | `V90M_OPT_UP_SLIP_REPAIR` | 0x0100 | (added in 0.9.0, #68) in `.options` only (in `.modulations` 0x0100 is `V90M_MOD_X2`), off by default, answering V.90 and V.92, and V.34 in either role (not x2 or K56flex): the slip watch of our V.34 receiver and of V.92's PCM upstream, a sample dropped or repeated on a packet bearer repaired in place, V.90's V.34 upstream and V.34's receiver in data mode and in Phases 3 and 4, V.92's PCM upstream in data mode; calling V.90 or V.92: ignored; see "The slip watch" |
 | `V90M_OPT_HST_ADAPT` | 0x0080 | (added in 0.9.0, #51) in `.options` only (in `.modulations` 0x0080 is `V90M_MOD_BELL212A`), off by default, HST in either role (calling since #66), holding the forward channel: our forward ceiling the supervisor's, lifted from 9600 to 14400 and put back by the share of our frames sent again, in place of the fixed 9600 (`V90M_OPT_HST_FWD_FULL`, when also set, wins: no ceiling), and our level, 3 to 9 dB under the configured one by the same share (`V90M_OPT_HST_FULL_LEVEL`, when also set, wins: the configured level); see "HST's forward ceiling and level" |
 | `V90M_OPT_CLICK_RENEG` | 0x0008 | (added in 0.9.0, #29) in `.options` only (in `.modulations` 0x0008 is `V90M_MOD_V34`), off by default, calling, V.90 and V.92 (not x2 or K56flex): a receiver lost to a click (its decision feedback running away) comes back by a renegotiation at the same rates instead of a retrain; answering: ignored; see "The click renegotiation" |
+| `V90M_OPT_NO_VFC_WEBTV_T1` | 0x0001 | (added in 0.8.11) in `.options` only (in `.modulations` 0x0001 is `V90M_MOD_V21`), answering V.FC: our training 1 as a Courier's (its switch at the caller's receiver's symbol 8191) whatever the caller. Without it (the default) a caller whose frames carry a WebTV box's mark (after its C3, a frame with C0's step code, two copies alike; a Courier never sends one) gets our switch at 7936, where a WebTV's own training 1 switches: the test of the hypothesis (H3) that its receiver assumes ours there. Nothing else changes, and a caller without the mark gets the same call as before, sample for sample. The mark is heard and logged either way; see "V.FC's start-up diagnosis"; calling: ignored |
 | `V90M_OPT_K56_REAL` | 0x800000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56`: K56flex's training with a real server's lengths (Gough Lui's server, measured: TRN1C 16416, Js until the client's S is heard and 0.3 s more, TRN2A 8320, TRN2B at least 4080) instead of SM56's; no S within 11 s of Js: `V90M_END_K56_FAILED`. `v90m_k56.profile` says which ran; calling: ignored |
 | `V90M_OPT_K56_V1_NO_TRN1B` | 0x1000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_OPT_K56_V1`: a client whose MS selected version 1 gets the training without TRN1B, the grid of 24 then counted from TRN1C (our choice). Alone it changes nothing; for a live WebTV test. `v90m_k56.trn1b` says whether TRN1B went out; calling: ignored |
 | `V90M_OPT_K56_ALAW` | 0x4000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56` on an A-law line: K56flex offered there too (V.8bis with the CL's law octet 0xc0, INFO1c 0x009 taken, INFO1a 0x005, the training on A-law codes, data on the A-law tables at 0 dB; a 3 or 6 dB pad ends the call at the client's J24); see [limits.md](limits.md). Without it an A-law line offers no K56flex. Calling (0.8.0): our K56flex client on an A-law line (our MS's law octet A-law, INFO1c 0x009, MICA's data sign); without it an A-law line calls without K56flex |
@@ -818,6 +819,47 @@ The 0.7 getters (`v90m_get_state`, `v90m_get_stats`, `v90m_get_diag`,
 parts `v90m_get_status` is made of (owner's ruling D-F3): nsdiald, v90d
 and every 0.7 program build unchanged. They are deprecated for new code
 in favour of `v90m_get_status`; none is dropped in 0.8.
+
+## V.FC's start-up diagnosis: `v90m_get_vfc_start`
+
+Added in 0.8.11. `int v90m_get_vfc_start(const v90m_t *m, v90m_vfc_start *s, size_t size)`
+tells what the answering modem's V.FC receiver made of the caller's
+training 1 and sequence 2, and whether the caller's frames carried a WebTV
+box's mark, for a host's log of a start-up that failed (`VFCA_ERR_NO_E`,
+`VFCA_ERR_NO_SWITCH`) or went through. Answering only: frozen where the
+engine stopped (nothing runs after a failure), kept after the end until
+`v90m_reset`; `valid` 0, and every member 0 but those that say -1 below,
+in any other call (calling too) and before the caller's 800 Hz. A struct
+of its own (not appended to `v90m_vfc`, which `v90m_status` holds whole),
+versioned by size as `v90m_get_echo` is: the library fills min(`size`,
+its own sizeof) octets, zeroes the rest of a larger `size`, sets `size` to
+the octets filled and returns its own sizeof; `V90M_EINVAL` for NULL `m`
+or `s` or a `size` under `sizeof(size_t)`. Symbols are our receiver's, 0
+the caller's first 2-point symbol (a Courier's switch is 8191, a
+WebTV's 7936).
+
+| member | |
+|---|---|
+| `size_t size` | the octets filled |
+| `int valid` | 1 once the caller's 800 Hz was heard (as `v90m_vfc.valid`) |
+| `int error` | the engine's failure as `v90m_diag.error` codes it (`v90m_err_name` gives "VFCA_ERR_NO_E" ...); 0 none, or not yet |
+| `int rx_sw` | the caller's ones -> zeros switch, heard in its bits; -1 none |
+| `int r_far` | the caller's R as heard (16 bits); 0 none |
+| `int r_ours` | our R as sent; 0 before our sequence 2 |
+| `int line_db10` | the start-up's estimate of the line, 0.1 dB (our R's rates come from it); -1 before our sequence 2 |
+| `int known_bad` | the caller's absolute segment from its symbol 600: 4-point decisions that were not its known symbols (a lock check; 0 on a good line) |
+| `int t1_sw` | our training 1's switch at the caller's receiver's symbol: 8191, or 7936 to a caller with the mark (not with `V90M_OPT_NO_VFC_WEBTV_T1`); fixed as our training 1 begins, 0 before |
+| `int webtv` | 1: the caller's frames carried the mark (two copies alike), the option set or not |
+| `int c0_webtv` | 1: its C0 is the WebTV's (frame bits 20 and 36 differ from the Courier's); logged only |
+| `uint32_t c0` | its C0 (bits 15-39 as in `v90m_vfc`; the mark never overwrites it); 0 none |
+| `uint32_t cx` | the mark as last decoded, bits 15-39; 0 none |
+| `uint64_t win` | the last 64 bits our receiver decoded, from the caller's training 1's differential segment on, the newest in bit 63 |
+| `int win_bits` | bits decoded so far, 64 at most: the newest `win_bits` of `win` are valid |
+| `int reserved0` | always 0, as `v90m_echo`'s |
+
+Cheap; safe from a callback. `test/api/test_vfc_api.c` reads it after a
+caller with no E (`VFCA_ERR_NO_E`) and with the mark, the option on and
+off.
 
 ## V.90 / V.92 Phase 2: `v90m_get_phase2`
 
@@ -1848,6 +1890,140 @@ costs the same: the option is read only when the receiver is lost, and
 the hunt runs for the 90 ms or so it takes. The caller's state is 1064
 bytes larger on ARM (`orig_t` 102352 to 103416; x86-64 102544 to
 103616), within `v90m_mem_size()`, which is unchanged.
+
+
+## The start-up spectrogram
+
+(0.8.11) A picture of a call's start-up, for a host to show next to the
+call's log: the level of 64 bands from 0 to 4000 Hz, 50 times a second,
+for the first 20 s of what one direction of the line carried, one byte
+per band per slice. For firmware on a small target (the HT802) and an ISP
+server alike: fixed size, integer only, no allocation.
+
+| | |
+|---|---|
+| `V90M_SPEC_BANDS` | 64: 62.5 Hz each |
+| `V90M_SPEC_RATE` | 50 slices a second (a 160-sample hop at 8 kHz) |
+| `V90M_SPEC_SECS`, `V90M_SPEC_SLICES` | 20 s, 1000 slices |
+| `v90m_spec_t` | `start_ms`, `n` (slices filled), `frozen`; the window's state (the library's); `lvl[1000][64]`. 65552 octets on every target, no pointers: a static, or a member of the host's own call struct |
+| `void v90m_spec_init(v90m_spec_t *s)` | empty, not frozen, `start_ms` 0 |
+| `void v90m_spec_put(v90m_spec_t *s, const int16_t *pcm, unsigned n)` | n samples, 16-bit linear at 8 kHz: a slice every 160. Nothing when frozen or full. For the host's own samples (a recording, a test); an attached modem feeds its own |
+| `void v90m_spec_freeze(v90m_spec_t *s)` | no more samples; the window's samples cleared, a partial hop dropped |
+| `int v90m_spec_attach(v90m_t *m, v90m_spec_t *rx, v90m_spec_t *tx)` | the modem feeds `rx` (what it receives) and `tx` (what it sends), either NULL for none; both NULL detaches (and freezes them) |
+| `size_t v90m_spec_write(const v90m_spec_t *s, uint8_t *buf, size_t len)` | the record below; returns its size |
+
+All five take NULL as the rest of the API does (nothing, 0, or
+`V90M_EINVAL`).
+
+### Attached to a modem: the privacy rule
+
+No audio from data mode on may ever be kept, and the host must not be able
+to forget that. So the freeze is the library's: a modem with spectrograms
+attached feeds them at the end of each `v90m_process_*` block with that
+block's samples, and at the first of
+
+- data mode reached, any modulation: the sample whose
+  `V90M_EV_CONNECTED` comes;
+- the end of the call: the sample of `V90M_EV_ENDED`;
+- `v90m_reset`, `v90m_destroy` (from a callback too: that block is not
+  fed), or a detach,
+
+it feeds only the samples before that sample (never that one), freezes
+both and lets go of them. From then on, in this call, it feeds nothing:
+not into the same spectrograms made afresh with `v90m_spec_init`, not
+into new ones (`v90m_spec_attach` returns `V90M_ESTATE` after data mode
+or the end; retrains and renegotiations come after data mode, so they are
+never in it). A frozen spectrogram holds levels only, no samples. What
+the modem feeds is the line's samples as linear values: those given to
+and returned by `v90m_process_linear` and `_lin_rx`, and
+`v90m_process_g711`'s codewords decoded (`v90m_g711_decode`).
+
+`start_ms` is the call's time of the first sample fed, in ms of the
+modem's own sample clock (its first sample after create or reset is 0):
+0 when attached before the call's first sample, which is how to see all
+of a start-up. A modem's call time of slice j is then `start_ms + 20 (j +
+1)` ms at the window's end (its centre 16 ms earlier).
+
+Attach from the host's thread between blocks, not from a callback
+(`V90M_ESTATE`; a detach is fine from one). A new pair replaces the old;
+an old one that the new pair does not name again is frozen. `rx == tx`
+(not NULL) is `V90M_EINVAL`. The host reads the levels at any time
+between blocks; it keeps the spectrograms' memory until the freeze or a
+detach. Off unless attached: a modem without spectrograms runs exactly as
+before (the replay proof of 0.8.11 against 0.8.10: no difference).
+
+```c
+static v90m_spec_t rx, tx;              /* 2 x 65552 octets */
+v90m_spec_init(&rx); v90m_spec_init(&tx);
+v90m_spec_attach(m, &rx, &tx);          /* before the call's first sample */
+/* ... the call: v90m_process_* as ever ... */
+if (rx.frozen) {                        /* data mode or the end came */
+    uint8_t buf[V90M_SPEC_HDR + V90M_SPEC_SLICES * V90M_SPEC_BANDS];
+    size_t len = v90m_spec_write(&rx, buf, sizeof buf);   /* 14 + 64 n */
+    /* store or send buf[0 .. len) */
+}
+```
+
+### The transform and the levels
+
+256 samples (32 ms) through a Hann window every 160 (20 ms); a
+fixed-point FFT (a 128-point complex radix-2 one and the real split, Q15
+twiddles from the library's sine table, each slice scaled to its own peak
+first so that a quiet one keeps its precision); the power of bin pairs:
+band b is FFT bins 2b and 2b + 1, centred on 62.5 b and 62.5 b + 31.25
+Hz, so it reads from 62.5 b - 15.6 Hz to 62.5 b + 46.9 Hz (label a band
+on an axis by 62.5 b + 15.6 Hz). Slice j covers the 256 samples ending
+with sample 160 (j + 1) of those fed, zeros before the first; so 20 s of
+samples fill the 1000 slices exactly.
+
+A level is the band's share of the signal's power (Parseval over half the
+spectrum, the window's mean square 3/8), so that the bands of a slice add
+up to the signal's power, on the library's dBm0 scale (0 dBm0 an RMS of
+15770 in 16-bit linear units: [line-interface.md](line-interface.md), `DESIGN.md` 4.3): one
+byte, 0.5 dB a step, `byte = 2 (dBm0 + 100)`, 0 for -100 dBm0 or less
+(silence), 200 for 0 dBm0 or more; 255 is never written. White noise at N
+dBm0 reads about N - 18 dB in each band (64 of them). A pure tone reads
+0.2 to 3.0 dB under its level in its strongest band: the window spreads it
+over some four bins, and its strongest band holds 50 to 96 % of it (3.0
+dB when it sits on the edge between two bands). The test
+(`test/api/test_spec.c`): 500, 1800, 2100 and 3000 Hz at -10 and -30
+dBm0 land in bands 8, 29, 33 and 48 and read 1.0, 2.5, 1.5 and 1.0 dB
+under the tone; every band within 80 dB of the strongest is within 1 dB
+(2 steps) of the same transform in double precision (1.1 steps at worst);
+the bands next to the strongest are at least 1 dB lower (1800 Hz is near
+the edge of 28 and 29: 1 dB, 2 steps), two bands away 25 dB, further 40
+dB.
+
+### The record: `v90m_spec_write`
+
+Little-endian:
+
+| octets | |
+|---|---|
+| 0..3 | `V9SP` |
+| 4 | version, 1 |
+| 5 | bands, 64 |
+| 6 | slices a second, 50 |
+| 7 | 0 (reserved) |
+| 8..9 | n, the slices that follow (0..1000) |
+| 10..13 | `start_ms` |
+| 14 .. 14 + 64 n - 1 | the levels: slice 0's 64 bands (band 0 first), then slice 1's, ... |
+
+`v90m_spec_write` returns the record's size, `14 + 64 n`
+(`V90M_SPEC_HDR` is 14), always; it writes the record only when `buf` is
+not NULL and `len` is at least that size, and otherwise writes nothing
+(ask with `buf` NULL for the size). 0 only for `s` NULL. It may be called
+at any time: a record of an unfrozen spectrogram is what it holds so far.
+
+### Cost
+
+One spectrogram: some 1.95 million ARM instructions a second of audio (ARMv5,
+`make cost-spec`, in `make cost-check`), a modem with both attached
+twice that until its data mode, nothing after (the V.90 answerer alone in
+data mode: some 31 million). Memory: 65552 octets each,
+the host's; the modem's own grows by its two pointers and the call time
+of the cut (`v90m_mem_size()` 24 octets more on x86-64, 16 on 32-bit
+ARM).
 
 
 ## Control calls

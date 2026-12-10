@@ -42,6 +42,10 @@ V.32bis calling modem against the answering modem
   V.32terbo both, the impaired line, -60 dBm0 noise: one-way 215 samples; data at 3.38 s, 12000 bit/s
     segments: S(NT) 194, S 256, S-bar 16, TRN 2816, R2 1808, E 8 T; echo attenuation 23.0 dB; R2 0fff
     data: caller -> answerer 35375 bits 0 errors, answerer -> caller 35370 bits 0 errors
+  V.32terbo caller, a V.32bis answerer: data at 14400 bit/s; R1 0ff9, our R2 0ff9 (it took 1f), R3 0999, E f999 / f999
+    data: caller -> answerer 42517 bits 0 errors, answerer -> caller 42511 bits 0 errors
+  V.32terbo caller, a V.32 answerer: data at 9600 bit/s; R1 0791, our R2 0791 (it took 05), R3 0391, E f391 / f391
+    data: caller -> answerer 28323 bits 0 errors, answerer -> caller 28319 bits 0 errors
   retrain asked for by the answerer: both ends retraining 97 ms later; data again after 3.48 s at 9600 bit/s
     after the retrain: caller -> answerer 28283 bits 0 errors, answerer -> caller 28283 bits 0 errors
   retrain asked for by the caller: both ends retraining 94 ms later; data again after 3.46 s at 9600 bit/s
@@ -253,4 +257,4 @@ V.32bis calling modem against the answering modem
   nothing in common: R2 0991; caller state 18 error 3, answerer error 3
   R3 calling for a cleardown: caller state 18 error 3
   no answerer: caller state 18 error 1
-test_caller: 2459 checks, 0 failures
+test_caller: 2491 checks, 0 failures

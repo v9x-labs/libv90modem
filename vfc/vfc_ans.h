@@ -10,7 +10,10 @@
  *              (+298.25 ms), and its frames C0-C4 are decoded for the log
  *              (spec 3, 4)
  *   VFCA_T1    our training 1 (GPA), ones then zeros, cut 20.7 ms after the
- *              caller's S is heard (spec 5)
+ *              caller's S is heard (spec 5); to a caller with a WebTV's
+ *              mark in its frames (vfc_ans_webtv), its ones end at its
+ *              receiver's symbol 7936 as a WebTV's own do (a Courier's:
+ *              8191)
  *   VFCA_WAIT  silent while the caller trains; our receiver trains on its
  *              training 1 (GPC): known symbol by symbol through its absolute
  *              segment, then on 4-point decisions, the descrambled bits
@@ -100,6 +103,19 @@ typedef struct {
     uint32_t cf[5];
     uint8_t  cf_n[5];
     uint8_t  cf_other;
+    /* a WebTV box's mark (two field calls, 2026-12-09): after its C3 it
+     * sends a frame with C0's step code, five copies, then C4; a Courier
+     * never does. c3_heard: two copies of a C3 alike in a row; from then a
+     * C0 step code is that frame (cx, cx_n as cf, cf_n), C0 kept. webtv:
+     * two copies of it alike in a row (decided before our training 1:
+     * the frames end there). webtv_t1 (vfc_ans_webtv; 1 at init): our
+     * training 1 then in its layout, the switch t1_sw */
+    uint8_t  c3_heard;
+    uint8_t  cx_n;
+    uint8_t  webtv, webtv_t1;
+    uint32_t cx;
+    uint16_t t1_sw;                 /* our training 1's ones -> zeros switch, our symbol from S's
+                                       first: T1_SWITCH (8628), a WebTV's 8373; 0 before it begins */
     /* training 1, sequence 2 and data mode */
     vfc_mod_t mod;
     vfc_trn_t trn;
@@ -128,7 +144,7 @@ typedef struct {
     int32_t  res_n, far_n;
     int32_t  max_bps;               /* 0: none */
     int16_t  line_db10;             /* -1: not yet */
-    uint16_t r_ours;
+    uint16_t r_ours;                /* 0 until our sequence 2 begins */
     const vfc_rate_t *rate;
     /* the receiver */
     v34_params_t shell;
@@ -161,6 +177,14 @@ void    vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_f
  * sample sent to its echo starting back (-1: measured on our training 1);
  * max_bps, the fastest rate to offer (0: any) */
 void    vfc_ans_line(vfc_ans_t *v, int echo_delay, int max_bps);
+/* After vfc_ans_init (on there): a WebTV's mark heard (vfc_ans_t.webtv),
+ * our training 1's switch at its receiver's symbol 7936 as its own is (1),
+ * or a Courier's 8191 whatever the caller (0). Only the switch moves: S,
+ * S-bar, the 2-point and absolute segments, the zeros and sequence 2 stay */
+void    vfc_ans_webtv(vfc_ans_t *v, int on);
+/* the WebTV's C0 (frame bits 15-39, as vfc_ans_t.cf): frame bits 20 and
+ * 36 not the Courier's. Logged only (v90m_get_vfc_start c0_webtv) */
+#define VFC_C0_WEBTV 0x1E13ED0u
 /* While V.8's answer tone runs (from before its first sample): the ID
  * under it (vfc_ans_id, one sample a sample of the tone, from its first;
  * add it to the tone) and the 800 Hz watch (spec 2, 3.1): 1 once the 800
