@@ -18,6 +18,12 @@ static const uint32_t c_default[5] = {    /* spec 10 row 5, bit i = frame bit 15
     0x1C13EF0u, 0x1E25E55u, 0x1417E12u, 0x1C00E03u, 0x1207EF7u
 };
 static const uint8_t step_of[4] = { 3, 0, 2, 1 };       /* spec 3.4: first | second << 1 -> step */
+/* our training 1's S-bar not before A0 heard + 5,855 (5,628 + 427 - 200):
+ * our frames before it, scrambled on from the idle ones (as many as the
+ * onset heard set), can pass for S and a reversal to the detector, as one
+ * did with the onset 30 samples earlier (test_ans's line calls with the
+ * 800 Hz reversed). Not heard as S until then: vfc_call's RX_S_FROM */
+#define S_FROM_A0 5400
 #define RX_PRE    (VFC_S1_LEN + VFC_SBAR_LEN)
 #define RX_KNOWN  (VFC_TWO_LEN + VFC_ABS_LEN)       /* our training 1's symbols before its ones */
 /* the WebTV box's frames (a field call, 2026-12-09): its C0 (frame bits 20
@@ -148,7 +154,7 @@ static void receive(vfccall_t *c, int16_t x)
             s2_begin(c);
             if (!c->s2_heard) return;
         }
-        if (vfc_rx_sdet(&c->rx, x)) {
+        if (vfc_rx_sdet(&c->rx, x) && (c->rx_stage != 0 || c->n >= c->a0_heard + S_FROM_A0)) {
             int i;
             vfc_rx_sync(&c->rx, 2 * VFC_SBAR_LEN + 1);
             if (c->rx_stage == 0) { vfc_trn_init(&c->known, V34_GPA, VFC_S1_LEN); for (i = 0; i < RX_PRE; i++) vfc_trn_next(&c->known, 3); }
@@ -298,6 +304,8 @@ int16_t vfccall_tick(vfccall_t *c, int16_t x)
         } else {
             int32_t t = c->n - c->n0;
             c->tone = -1;
+            /* (0.8.13) its phase reversed rev800 samples before its end */
+            if (c->rev800 > 0 && t == C_800_LEN - c->rev800) c->ph += 0x80000000u;
             if (t < C_800_LEN) y = tone(c, 800, 6000);
             else if (t >= C_800_LEN + C_CH_GAP) y = ch_tx(c);
         }

@@ -98,7 +98,7 @@
 static void tone_init(vfc_tone_t *t, uint32_t hz, unsigned len, unsigned need, unsigned share4)
 {
     t->ph = 0; t->dph = (uint32_t)(((uint64_t)hz << 32) / VFC_FS);
-    t->re = t->im = 0; t->pw = 0; t->n = 0; t->len = (uint16_t)len;
+    t->re = t->im = 0; t->pw = 0; t->m2 = 0; t->n = 0; t->len = (uint16_t)len;
     t->run = 0; t->need = (uint8_t)need; t->share4 = (uint8_t)share4; t->on = 0;
 }
 
@@ -114,12 +114,126 @@ static int tone_tick(vfc_tone_t *t, int16_t x)
         /* a tone of power P: |sum|^2 = N^2 P / 2, so its share of the
          * block is 2 |sum|^2 / (N sum x^2) */
         int64_t m2 = (int64_t)t->re * t->re + (int64_t)t->im * t->im;
+        t->m2 = m2;
         int on = t->pw > (int64_t)t->len * 10000 && 8 * m2 >= (int64_t)t->share4 * t->len * t->pw;
         t->run = on ? (uint8_t)(t->run < 255 ? t->run + 1 : 255) : 0;
         t->on = t->run >= t->need;
     }
     t->re = t->im = 0; t->pw = 0; t->n = 0;
     return 1;
+}
+
+/* ---- the caller's 800 Hz reversal (0.8.13) ----
+ * A Courier and a WebTV calling both reverse their 800 Hz's phase about
+ * 21 ms before it ends (bench and field captures, 2026-12-10), and a
+ * Courier answering ends its answer tone 21-27 samples after that
+ * reversal reaches it and begins its marker 797-801 after it, whatever
+ * the tone does next (our caller's 12-08 captures, which replayed the
+ * Courier's own 800 Hz). Our block watch (t800) hears the reversal as the
+ * tone's end at some block offsets and the real end at the others, and
+ * then waits ANS_TAIL: 117-147 ms late, 30 ms apart. So: what we hear
+ * shifted down 800 Hz and summed over REV_MA samples (z: its image at
+ * 1600 Hz, period 5, gone; our echo's answer tone and ID, near 1300 and
+ * 1200 Hz in z, some 13 dB down), and the reversal where the sums of z
+ * either side differ most, |sum z[c-h,c) - sum z[c,c+h)|: the reversal's
+ * first sample is r = c - REV_MA_LAG (z's step is centred that late).
+ * Only with the difference over REV_RATIO times the sum (a phase step of
+ * 143 degrees or more; a steady tone, its end or a change of level give
+ * a ratio near 1 or under), over REV_FLOOR, and each half within 6 dB of
+ * the tone as the watch last heard it on (rev_ref: once the tone has
+ * ended, our echo's leak into the sums can pass the ratio on its own, as
+ * it did on test_ans's line with our echo 12 dB down). Heard with h =
+ * REV_HF (rev_fast) REV_PAST samples after the best, at r + 21: our
+ * answer tone ends REV_ANS_END after r (or at once, were that past).
+ * Then placed with h = REV_HP (rev_at), the best within REV_LOOK of
+ * rev_fast, in our silence: the marker's first sample at rev_at +
+ * REV_MARKER. No reversal (a plain tone, as our own caller sends): the
+ * block watch and ANS_TAIL as ever. */
+#define REV_ANS_END 24
+#define REV_MARKER  799
+#define REV_MA      5
+#define REV_MA_LAG  2
+#define REV_HF      16
+#define REV_HP      40
+#define REV_RING    (2 * REV_HP)
+#define REV_PAST    4
+#define REV_LOOK    8
+#define REV_RATIO   3
+#define REV_FLOOR   50000000LL      /* |difference|^2, h = REV_HF, of a reversed 800 Hz of amplitude
+                                       100 (-36 dBm0): (0.94 x 2 x 16 x 5 x 50)^2 = 7520^2 */
+/* the shift down 800 Hz: cos and sin at 2 pi k / 10, Q15 */
+static const int16_t rev_cos[10] = { 32767, 26509, 10126, -10126, -26509, -32767, -26509, -10126, 10126, 26509 };
+static const int16_t rev_sin[10] = { 0, 19260, 31163, 31163, 19260, 0, -19260, -31163, -31163, -19260 };
+
+static void rev_init(vfc_ans_t *v)
+{
+    memset(v->rev_x, 0, sizeof v->rev_x);
+    memset(v->rev_z, 0, sizeof v->rev_z);
+    memset(v->rev_w, 0, sizeof v->rev_w);
+    v->rev_ma[0] = v->rev_ma[1] = 0;
+    v->rev_best = v->rev_ref = 0;
+    v->rev_n = 0; v->rev_fast = v->rev_at = -1;
+    v->rev_pos = v->rev_xpos = v->rev_ph = 0; v->rev_st = VFC_REV_WATCH;
+}
+
+static int64_t rev_mag2(int32_t re, int32_t im) { return (int64_t)re * re + (int64_t)im * im; }
+
+/* one sample heard, each from VFCA_ANS's first while rev_st is
+ * VFC_REV_WATCH or VFC_REV_HEARD: 1 when it decides, VFC_REV_HEARD
+ * (rev_fast) or VFC_REV_PLACED (rev_at) */
+static int rev_tick(vfc_ans_t *v, int16_t rx)
+{
+    /* the newest sample is n; the ring holds z[n-k] at p - k (mod
+     * REV_RING), so z[n-REV_RING] at p. rev_w: the sums of z[n-2h+1 ..
+     * n-h] and z[n-h+1 .. n], h = REV_HF (0, 1) and REV_HP (2, 3) */
+    unsigned p = v->rev_pos, k;
+    int32_t n = v->rev_n, c;
+    int16_t x[2];
+    x[0] = (int16_t)(((int32_t)rx * rev_cos[v->rev_ph]) >> 15);
+    x[1] = (int16_t)(((int32_t)rx * rev_sin[v->rev_ph]) >> 15);
+    v->rev_ph = (uint8_t)(v->rev_ph == 9 ? 0 : v->rev_ph + 1);
+    for (k = 0; k < 2; k++) {
+        int32_t z, zf, zp;
+        v->rev_ma[k] += x[k] - v->rev_x[v->rev_xpos][k];
+        v->rev_x[v->rev_xpos][k] = x[k];
+        z = v->rev_ma[k];
+        zf = v->rev_z[(p + REV_RING - REV_HF) % REV_RING][k];
+        zp = v->rev_z[(p + REV_RING - REV_HP) % REV_RING][k];
+        v->rev_w[0][k] += zf - v->rev_z[(p + REV_RING - 2 * REV_HF) % REV_RING][k];
+        v->rev_w[1][k] += z - zf;
+        v->rev_w[2][k] += zp - v->rev_z[p][k];
+        v->rev_w[3][k] += z - zp;
+        v->rev_z[p][k] = z;
+    }
+    v->rev_xpos = (uint8_t)(v->rev_xpos + 1 == REV_MA ? 0 : v->rev_xpos + 1);
+    v->rev_pos = (uint8_t)(p + 1 == REV_RING ? 0 : p + 1);
+    v->rev_n = n + 1;
+    if (n < REV_RING + REV_MA - 2) return 0;    /* the windows not yet full of what was heard */
+    if (v->rev_st == VFC_REV_WATCH) {
+        /* the split at n - REV_HF + 1: rev_w[0] before it, rev_w[1] after */
+        int64_t d2 = rev_mag2(v->rev_w[0][0] - v->rev_w[1][0], v->rev_w[0][1] - v->rev_w[1][1]);
+        int64_t s2 = rev_mag2(v->rev_w[0][0] + v->rev_w[1][0], v->rev_w[0][1] + v->rev_w[1][1]);
+        /* each half's sum, for a tone of amplitude a 16 x 5 x a / 2, as
+         * t800's 80-sample one (rev_ref): at least half of that */
+        int64_t a2 = rev_mag2(v->rev_w[0][0], v->rev_w[0][1]), b2 = rev_mag2(v->rev_w[1][0], v->rev_w[1][1]);
+        c = n - REV_HF + 1 - REV_MA_LAG;
+        if (v->rev_ref > 0 && 4 * a2 >= v->rev_ref && 4 * b2 >= v->rev_ref
+            && d2 > REV_FLOOR && d2 > REV_RATIO * REV_RATIO * s2 && d2 > v->rev_best) { v->rev_best = d2; v->rev_fast = c; }
+        if (v->rev_best > 0 && c - v->rev_fast >= REV_PAST) {
+            v->rev_st = VFC_REV_HEARD; v->rev_best = 0;
+            return 1;
+        }
+        return 0;
+    }
+    if (v->rev_st != VFC_REV_HEARD) return 0;
+    /* the split at n - REV_HP + 1: rev_w[2] before it, rev_w[3] after */
+    c = n - REV_HP + 1 - REV_MA_LAG;
+    if (c >= v->rev_fast - REV_LOOK) {
+        int64_t d2 = rev_mag2(v->rev_w[2][0] - v->rev_w[3][0], v->rev_w[2][1] - v->rev_w[3][1]);
+        if (v->rev_at < 0 || d2 > v->rev_best) { v->rev_best = d2; v->rev_at = c; }
+        if (c == v->rev_fast + REV_LOOK) { v->rev_st = VFC_REV_PLACED; return 1; }
+    }
+    return 0;
 }
 
 /* ---- the engine ---- */
@@ -176,6 +290,8 @@ void vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn p
     vfc_shell_init(&v->shell, v->rate);
     vfc_rx_init(&v->rx, &v->shell, V34_GPC, put, user);
     v->onset_at = v->t1_at = -1;
+    rev_init(v);
+    memset(v->os_x, 0, sizeof v->os_x); v->os_pos = 0; v->onset_blk = -1;
     for (i = 0; i < 5; i++) { v->cf[i] = 0; v->cf_n[i] = 0; }
     v->cf_other = 0;
     v->c3_heard = 0; v->cx = 0; v->cx_n = 0;
@@ -445,11 +561,74 @@ static void c_frame(vfc_ans_t *v, uint32_t bits)
  * channel's onset by the alternation's line at 1425 Hz: 20 ms blocks, a
  * quarter of each, 2 in a row (4.3); A0 then at the first block's start +
  * 298.25 ms, training 1 at A0 + 703.5 ms (5.3) */
+/* (0.8.13) the onset watch from our probe's start once the caller's
+ * reversal has placed our marker: the caller's own marker (16 ms after
+ * its 800 Hz, 96 ms of 625, 1425, 2225 and 3025 Hz: spec 10 row 3a) holds
+ * a quarter of its power at 1425 Hz and ends 1066 samples after the
+ * reversal, our start-up's sample 1027 then; in the Courier's replays it
+ * passed for the onset at 305 and 625. Before, our start-up began 940 or
+ * more after the reversal: the marker's last 126 samples or fewer, under
+ * two blocks */
+#define ONSET_FROM_REV  (VFC_A8_MARKER + 800)
+/* (0.8.13) with the reversal placed, the onset to the sample, once the
+ * block watch has it (two blocks on, the newest sample heard the second's
+ * last, d): the 1425 Hz sum over OS_H samples (the alternation's other
+ * line, 625 Hz, 800 Hz off: OS_H whole periods of it, cancelled) ending
+ * at each sample from OS_BACK before d, and the onset OS_H / 2 - 1 before
+ * the first after the last under half the sum ending at d (the
+ * alternation by then: the second block passed). The block watch's
+ * onset is up to 80 samples early, by where the channel begins in its
+ * block (the first block passes with half of it or more), and A0 and our
+ * training 1 moved with it: 9 ms apart over three WebTV field calls.
+ * None found (not under half that far back, or only in the last block):
+ * the block watch's. In samples back from d */
+#define OS_RING     512
+#define OS_H        40
+#define OS_BACK     470
+/* sample d - j, shifted down 1425 Hz at the watch's phase then (t->ph is
+ * d + 1's), added to (sign 1) or taken from (-1) re, im */
+static void os_z(const vfc_ans_t *v, int32_t j, int sign, int32_t *re, int32_t *im)
+{
+    const vfc_tone_t *t = &v->t1425;
+    int32_t x = v->os_x[(v->os_pos + OS_RING - 1 - (uint32_t)j) % OS_RING];
+    uint32_t ph = t->ph - t->dph * (uint32_t)(j + 1);
+    int32_t c = sintab[((ph >> 22) + SIN_N / 4) & SIN_MASK], s = sintab[(ph >> 22) & SIN_MASK];
+    *re += sign * ((x * c) >> 15); *im += sign * ((x * s) >> 15);
+}
+static int32_t onset_fine(const vfc_ans_t *v)
+{
+    int32_t re = 0, im = 0, j, under = -1;
+    int64_t top;
+    for (j = 0; j < OS_H; j++) os_z(v, j, 1, &re, &im);
+    top = (int64_t)re * re + (int64_t)im * im;
+    /* the sums ending at d - OS_BACK, then each sample on to d */
+    re = im = 0;
+    for (j = OS_BACK; j < OS_BACK + OS_H; j++) os_z(v, j, 1, &re, &im);
+    for (j = OS_BACK; ; j--) {
+        if (4 * ((int64_t)re * re + (int64_t)im * im) < top) under = j;
+        if (j == 0) break;
+        os_z(v, j - 1, 1, &re, &im);
+        os_z(v, j - 1 + OS_H, -1, &re, &im);
+    }
+    /* the onset OS_H / 2 - 1 before the first sample at half or over:
+     * back under + OS_H / 2 - 2 from d; in the last block, or none: none */
+    if (under < 0 || under + OS_H / 2 - 2 < 160) return -1;
+    return under + OS_H / 2 - 2;
+}
 static void s800_rx(vfc_ans_t *v, int16_t rx)
 {
     if (vfc_f8rx_tick(&v->f8, rx)) c_frame(v, v->f8.frame);
-    if (v->onset_at < 0 && tone_tick(&v->t1425, rx) && v->t1425.on) {
-        v->onset_at = v->a8.n - 2 * 160;
+    if (v->rev_st == VFC_REV_PLACED) {
+        v->os_x[v->os_pos] = rx;
+        v->os_pos = (uint16_t)(v->os_pos + 1 == OS_RING ? 0 : v->os_pos + 1);
+    }
+    if (v->onset_at < 0 && (v->rev_st == VFC_REV_WATCH || v->a8.n > ONSET_FROM_REV)
+        && tone_tick(&v->t1425, rx) && v->t1425.on) {
+        v->onset_at = v->onset_blk = v->a8.n - 2 * 160;
+        if (v->rev_st == VFC_REV_PLACED) {
+            int32_t back = onset_fine(v);
+            if (back >= 0) v->onset_at = v->a8.n - 1 - back;
+        }
         (void)vfc_a8_place_a0(&v->a8, v->onset_at + A0_AFTER_ONSET);
     }
     if (v->t1_at < 0 && vfc_a8_a0(&v->a8) >= 0) v->t1_at = vfc_a8_a0(&v->a8) + VFC_A8_T1_AFTER_A0;
@@ -497,9 +676,17 @@ static int16_t tick_state(vfc_ans_t *v, int16_t rx)
     case VFCA_ANS:
         ansam_run(&v->ans, &y, 1);
         y = add_sat(y, vfc_ans_id(v));
-        tone_tick(&v->t800, rx);
-        if (v->t800.on) v->t_end = -1;
+        /* (0.8.13) a block with the tone on: the reversal's level (rev_tick) */
+        if (tone_tick(&v->t800, rx) && v->t800.run > 0) v->rev_ref = v->t800.m2;
+        if (v->rev_st != VFC_REV_WATCH) ;   /* our tone's end set by the reversal */
+        else if (v->t800.on) v->t_end = -1;
         else if (v->t_end < 0) v->t_end = v->t + ANS_TAIL;
+        /* (0.8.13) the caller's reversal heard (this sample is rev_n - 1):
+         * our tone's last sample REV_ANS_END - 1 after it, or this one */
+        if (v->webtv_t1 && v->rev_st != VFC_REV_PLACED && rev_tick(v, rx) && v->rev_st == VFC_REV_HEARD) {
+            int32_t left = v->rev_fast + REV_ANS_END - v->rev_n;
+            v->t_end = v->t + (left > 0 ? left : 0);
+        }
         if (v->t_end >= 0 && v->t >= v->t_end) {
             enter(v, VFCA_S800);
             vfc_a8_init(&v->a8);
@@ -511,6 +698,10 @@ static int16_t tick_state(vfc_ans_t *v, int16_t rx)
         if (v->t1_at < 0 || v->a8.n < v->t1_at) {
             y = scaled(v, vfc_a8_tx(&v->a8));
             s800_rx(v, rx);
+            /* (0.8.13) the reversal placed in our silence: the marker's
+             * first sample REV_MARKER after it (rev_n is the next sample's) */
+            if (v->rev_st == VFC_REV_HEARD && rev_tick(v, rx))
+                (void)vfc_a8_marker_in(&v->a8, v->rev_at + REV_MARKER - v->rev_n);
             break;
         }
         /* our training 1, A0 + 703.5 ms (5.3): from this sample */

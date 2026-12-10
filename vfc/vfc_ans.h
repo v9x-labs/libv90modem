@@ -66,12 +66,15 @@ enum { VFCA_OK = 0, VFCA_ERR_800,       /* the 800 Hz did not end within VFCA_80
                                            switch not heard (vfc_ans_t.rx_sw) */
 
 #define VFCA_800_MAX_MS 2000
+/* vfc_ans_t.rev_st: the caller's 800 Hz reversal (vfc_ans.c rev_tick) */
+enum { VFC_REV_WATCH, VFC_REV_HEARD, VFC_REV_PLACED };
 
 /* a block tone detector: the share of each block's power at one frequency */
 typedef struct {
     uint32_t ph, dph;
     int32_t  re, im;
     int64_t  pw;
+    int64_t  m2;                    /* the last block's |sum|^2 (0 before one) */
     uint16_t n, len;
     uint8_t  run, need, share4;     /* blocks on in a row; needed; on: share >= share4 / 4 */
     uint8_t  on;
@@ -93,12 +96,42 @@ typedef struct {
     int16_t  gain;                  /* our transmit level, Q12 of the spec's */
     ansam_t  ans;
     vfc_tone_t t800, t1425;
+    /* (0.8.13, with webtv_t1) the caller's 800 Hz phase reversal, to the
+     * sample (vfc_ans.c rev_tick): what we hear shifted down 800 Hz (its
+     * phase rev_ph, a period of 10 samples), the last 5 of it (rev_x, the
+     * oldest at rev_xpos) and their sum (rev_ma); that sum's last 80
+     * (rev_z, the oldest at rev_pos) and the sums either side of a split
+     * 16 back (rev_w[0], [1]) and 40 back ([2], [3]); rev_n the samples in
+     * so far, from VFCA_ANS's first. rev_fast: the reversal's first sample
+     * (counted as rev_n) by 16 samples either side, the best so far while
+     * VFC_REV_WATCH; heard soon enough to end our answer tone 24 samples
+     * after it as a Courier does. rev_at: by 40 either side, which places
+     * our marker 799 samples after it; -1 none yet. rev_best: the largest
+     * difference of the halves (squared) so far; rev_ref: t800's last
+     * block with the tone on, its |sum|^2 (0 none). rev_st: VFC_REV_WATCH
+     * (none heard: our answer tone's end as ever), VFC_REV_HEARD
+     * (rev_fast: our tone ends by it), VFC_REV_PLACED (rev_at: our marker
+     * placed); none of it with webtv_t1 0 */
+    int16_t  rev_x[5][2];
+    int32_t  rev_ma[2];
+    int32_t  rev_z[80][2];
+    int32_t  rev_w[4][2];
+    int64_t  rev_best, rev_ref;
+    int32_t  rev_n, rev_fast, rev_at;
+    uint8_t  rev_pos, rev_xpos, rev_ph, rev_st;
     /* the 800-baud start-up (vfc_s800.h): the ID under the answer tone,
      * our start-up after it (sample a8.n), the caller's frames */
     vfc_id_t id;
     vfc_a8_t a8;
     vfc_f8rx_t f8;
     int32_t  onset_at;              /* the 1025 Hz onset, a8's sample; -1 none */
+    /* (0.8.13) with the reversal placed (rev_st VFC_REV_PLACED): what we
+     * heard since, the last 512 samples (the newest at os_pos - 1), for
+     * the onset to the sample (vfc_ans.c onset_fine); onset_blk the block
+     * watch's onset, a8's sample (-1 none), for test_ans */
+    int16_t  os_x[512];
+    uint16_t os_pos;
+    int32_t  onset_blk;
     int32_t  t1_at;                 /* our training 1's first sample, a8's; -1 not yet */
     /* the caller's frames as decoded, for the log (v90m_get_vfc): C0-C4's
      * bits 15-39 (bit i = frame bit 15 + i), the copies of that value heard
