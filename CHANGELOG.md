@@ -8,7 +8,7 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
-## Unreleased (0.8.11)
+## 0.8.11 (2026-12-10)
 
 The start-up spectrogram (docs/api.md "The start-up spectrogram"), for
 v90d and the ISP to show each call's start-up audio: 64 bands of 62.5 Hz,
