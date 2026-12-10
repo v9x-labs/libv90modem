@@ -1828,6 +1828,11 @@ static void vfc_start_of(const v90m_t *m, v90m_vfc_start *s)
     s->cx = v->cx;
     s->win = v->win;
     s->win_bits = v->nbits < 64 ? (int)v->nbits : 64;
+    s->s_late = v->s_late;
+    s->s_drops = v->s_drops;
+    s->drop_bad = v->drop_bad;
+    s->n_rec = v->msg.n;
+    { int i; for (i = 0; i < 6; i++) s->rec[i] = v->msg.rec[i]; }
 }
 
 int v90m_get_vfc_start(const v90m_t *m, v90m_vfc_start *s, size_t size)

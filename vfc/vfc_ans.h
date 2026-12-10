@@ -180,6 +180,17 @@ typedef struct {
     uint16_t r_far, e_far;          /* its R and E (0 none yet) */
     int32_t  rx_data_at;            /* the receiver's first data symbol; -1 not yet */
     uint32_t known_bad;             /* known symbols from 600 on whose 4-point decision differed (lock) */
+    /* (0.8.13) a caller trained after our training 1 (its S heard in our
+     * silence, VFCA_WAIT: a WebTV's and D-Modem's way, never a Courier's)
+     * gets a WebTV's waits with or without the mark; a lock that failed
+     * (known_bad over KNOWN_BAD_MAX by the absolute segment's end) is
+     * dropped and the S watch runs again (s_drops, drop_bad: the last
+     * one's misses); and its message's records are read (logged; a WebTV
+     * sends six non-zero, a Courier zeros). All with webtv_t1 */
+    uint8_t  s_late;
+    uint8_t  s_drops;
+    uint16_t drop_bad;
+    vfc_msgrx_t msg;
     v34_getbit_fn get;
     v34_putbit_fn put;
     void    *user;
@@ -196,7 +207,9 @@ void    vfc_ans_line(vfc_ans_t *v, int echo_delay, int max_bps);
  * (0): our training 1's switch at its receiver's symbol 7936 as its own
  * is (S, S-bar, the 2-point and absolute segments, the zeros and sequence
  * 2 stay), and (0.8.12) its training 1 and its E waited for after ours
- * (vfc_ans.c S_WAIT_WEBTV, E_AFTER_SW_WEBTV) */
+ * (vfc_ans.c S_WAIT_WEBTV, E_AFTER_SW_WEBTV); (0.8.13) the same waits to
+ * any caller that trains in our silence (s_late), a failed lock dropped
+ * (s_drops) and the caller's records read (msg). 0: none of it */
 void    vfc_ans_webtv(vfc_ans_t *v, int on);
 /* the WebTV's C0 (frame bits 15-39, as vfc_ans_t.cf): frame bits 20 and
  * 36 not the Courier's. Logged only (v90m_get_vfc_start c0_webtv) */

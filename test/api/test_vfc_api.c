@@ -70,7 +70,9 @@ static void test_cfg(void)
         CHECK_EQ_I(V90M_OPT_NO_VFC_WEBTV_T1, 0x0001);
         /* (0.8.12) appended after reserved0, e_after_sw the last octets: no
          * padding before or after them */
-        CHECK_EQ_I(offsetof(v90m_vfc_start, e_after_sw) + sizeof(int), sizeof(v90m_vfc_start));
+        CHECK_EQ_I(offsetof(v90m_vfc_start, s_late), offsetof(v90m_vfc_start, e_after_sw) + sizeof(int));
+        /* (0.8.13) appended after e_after_sw, rec the last octets */
+        CHECK_EQ_I(offsetof(v90m_vfc_start, rec) + 6 * sizeof(uint32_t), sizeof(v90m_vfc_start));
         CHECK_EQ_I(offsetof(v90m_vfc_start, s_ms), offsetof(v90m_vfc_start, reserved0) + sizeof(int));
         for (role = 0; role < 2; role++) {
             v90m_cfg_default(&c);

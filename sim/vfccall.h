@@ -104,6 +104,10 @@ typedef struct {
      * answerer's level; set after vfccall_init for a quieter caller) */
     uint8_t    t1_late;
     int32_t    s2_abs_more;
+    /* (0.8.13) a late caller's training 1 this many samples (a multiple of
+     * 40) after our carrier has gone (0 at init: at once): a WebTV field
+     * call of 2026-12-10 began its own 2.6 s after ours had ended */
+    int32_t    t1_wait;
     int        tx_gain;
     int64_t    q_acc; int q_n;
 } vfccall_t;

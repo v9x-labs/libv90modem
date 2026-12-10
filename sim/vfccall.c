@@ -122,7 +122,8 @@ static void receive(vfccall_t *c, int16_t x)
     if (c->t1_late && c->stage == 0 && c->ours_sw >= 0) {
         c->q_acc += (int32_t)x * x;
         if (++c->q_n == 40) {
-            if (c->q_acc < 12400LL * 40) t1_begin(c);
+            if (c->q_acc < 12400LL * 40 && c->t1_wait <= 0) t1_begin(c);
+            else if (c->q_acc < 12400LL * 40) c->t1_wait -= 40;
             c->q_acc = 0; c->q_n = 0;
         }
     }

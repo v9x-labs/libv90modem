@@ -638,6 +638,34 @@ dBm0, the S heard too late: `VFCA_ERR_NO_SBAR`), and silent after its
 frames (no S heard in our echo or the noise: `VFCA_ERR_NO_S` at 3 s).
 A Courier's start-up is unchanged, sample for sample.
 
+(0.8.13) The mark is not what makes a caller train after us. D-Modem
+(AT+MS=128, a local SIP call, black box: our side's status and timing
+only) sends no mark, trains in a Courier's layout (switch 8191), and
+trains after us, its S 169 ms after our zeros; a WebTV whose mark was
+missed would too. So the waits go by behaviour as well: a caller whose S
+is heard `LATE_AFTER` (40 ms) or more after our zeros were cut gets the
+WebTV's (S-bar timed from its S, E 30000 symbols), and over our silence
+the S watch reads against our echo's residue under -43 dBm0 for every
+caller. A Courier's S comes over our zeros or within 15 ms of their end
+(test_ans), so a Courier keeps its start-up. A 0.8.12 field call (the
+mark heard) latched the WebTV's S but never locked on its training:
+`known_bad` 503 of 679, chance's three quarters; a false switch at 6525
+followed and `VFCA_ERR_NO_E` 11 s later. A lock whose decisions on the
+absolute segment are off more than `KNOWN_BAD_MAX` (170) times is now
+dropped and the S watch run again in the same wait (`s_drops`,
+`drop_bad`). And the caller's message records are read (`rec`, `n_rec`):
+a Courier's are zero; the WebTV's three recorded calls (0.8.12) sent six
+non-zero records and R 88C5, reached data, and left it 0.1 to 3.3 s
+later. What those records ask of the answerer is not known (spec 12.7:
+unsupported); they are logged only. test_ans: a caller with no mark that
+trains after us (connects; with the adaptations off, `VFCA_ERR_NO_E` at
+3700), and one 1.2 s later behind a decoy (S, S-bar and no training):
+the decoy's lock (507 misses) dropped and the call through; off, the
+decoy's lock kept and the call lost. D-Modem itself still ends
+`VFCA_ERR_NO_E`: after its absolute segment it sends ones and no message,
+R or E, whatever our sequence 2's timing (switch + 56, 700 or 2100
+symbols), our training 1's layout or our ones before 01010101.
+
 **The 800-baud parts** (`vfc_s800.h`, spec 2-4, the rules verified live
 in vfc_p10: CONNECT 14400/VFC). Ours equal what p10 sent to the mu-law
 limit. Checking that found the channel 40 samples later than spec 3.2
