@@ -8,6 +8,19 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
+## Unreleased
+
+- V.FC answerer: a caller that starts its training in our silence, 40 ms
+  or more after our zeros, now gets the longer waits that 0.8.12 gave only
+  to WebTV-marked callers (S-bar from its S, E 30000 symbols), and the S
+  watch against our echo residue. A Courier's timing is unchanged.
+- V.FC answerer: a lock that misses more than 170 of the caller's 679
+  known symbols is dropped and the S watch runs again, rather than
+  failing VFCA_ERR_NO_E on a false switch (a 0.8.12 WebTV field call).
+- `v90m_vfc_start` gains `s_late`, `s_drops`, `drop_bad`, `n_rec` and
+  `rec[6]` (appended): the caller's sequence-2 message records, logged
+  only. `V90M_OPT_NO_VFC_WEBTV_T1` still turns all of this off.
+
 ## 0.8.12 (2026-12-10)
 
 - V.92 PCM upstream above 42666 bit/s (#88). The answerer's design kept
