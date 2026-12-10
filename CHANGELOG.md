@@ -8,6 +8,24 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
+## Unreleased
+
+- The V.92 answerer's `v92_no_rate` record, made in the call's first
+  start-up (before any data mode), now carries the call's time in `ms`,
+  `modulation` V.92, the downstream rate if the caller's CPu had come
+  (else 0), and in `snr_db10` the PCM upstream training receiver's signal
+  to error. Before, it read 0 ms, modulation none, rates 0/0 and every
+  figure `V90M_NA`. A renegotiation's record is unchanged.
+- `v90m_get_conn()` (new) names the connection exactly: `V90M_CONN_V32`
+  (new, `"V.32"`) when the far end's rate signal has B4 or B8 clear,
+  `V90M_CONN_V32TERBO` (new, `"V.32terbo"`) at 16800 or 19200 bit/s,
+  otherwise `v90m_state.modulation`. `v90m_decision` gains `conn`
+  (appended), the same for each record. `v90m_state.modulation`,
+  `v90m_diag.selected` and `v90m_decision.modulation` still read
+  `V90M_CONN_V32BIS` for all three, so hosts see no change until they read
+  the new ones. Both new values are appended to `v90m_conn`.
+  `v90m_mem_size()` is unchanged.
+
 ## 0.8.13 (2026-12-10)
 
 - V.FC answerer: a caller that starts its training in our silence, 40 ms

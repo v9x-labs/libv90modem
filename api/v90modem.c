@@ -818,16 +818,31 @@ static const supnote_t *note_of(const v90m_t *m, uint8_t *src)
     return NULL;
 }
 
-/* a record of note nt (the oldest dropped when four wait), and
- * V90M_EV_DECISION; shadow: the supervisor's (stage 2), numbered on its own */
-static void dec_push(v90m_t *m, const supnote_t *nt, int shadow)
+/* (Unreleased) the V.32 family named exactly (v90m_get_conn, a record's
+ * conn): c the connection's modulation (V90M_CONN_*), bps its rate. Its
+ * engine is the union's whenever the connection is V.32bis's, through its
+ * retrains and after the end (no other engine takes the union then) */
+static uint8_t conn_exact(const v90m_t *m, int c, int bps)
+{
+    const v32_t *v;
+    if (c != V90M_CONN_V32BIS) return (uint8_t)c;
+    if (bps > 14400) return V90M_CONN_V32TERBO;
+    v = ORIGINATING(m) ? &m->u.o.e.leg.v32 : &m->u.a.u.v32;
+    return v->v32_only ? V90M_CONN_V32 : V90M_CONN_V32BIS;
+}
+
+/* a new record of note nt (the oldest dropped when four wait), its
+ * V90M_EV_DECISION not yet told (dec_tell); shadow: the supervisor's
+ * (stage 2), numbered on its own */
+static dec_rec_t *dec_new(v90m_t *m, const supnote_t *nt, int shadow)
 {
     dec_rec_t *r;
     if (m->dec.n == DEC_Q) { m->dec.head = (uint8_t)((m->dec.head + 1) % DEC_Q); m->dec.n--; }
     r = &m->dec.q[(m->dec.head + m->dec.n) % DEC_Q];
     m->dec.n++;
     r->seq = shadow ? ++m->dec.sseq : ++m->dec.seq;
-    r->rule = nt->rule; r->action = nt->action; r->cause = nt->cause; r->mod = (uint8_t)m->was_mod;
+    r->rule = nt->rule; r->action = nt->action; r->cause = nt->cause;
+    r->mod = conn_exact(m, m->was_mod, m->was_tx);      /* (v90m_get_decision: modulation and conn) */
     r->to100 = nt->to100; r->b1 = nt->evid; r->shadow = (uint8_t)(shadow != 0);
     r->tx_bps = m->was_tx; r->rx_bps = m->was_rx;
     if (shadow || sup_measured(m)) r->meas = m->sup.m;
@@ -842,7 +857,20 @@ static void dec_push(v90m_t *m, const supnote_t *nt, int shadow)
         if (v >= 0) r->meas.snr_db10 = (int16_t)v;
     }
     r->link = m->dec.link;
+    return r;
+}
+
+/* V90M_EV_DECISION for the record just made, where the host asked for it */
+static void dec_tell(v90m_t *m)
+{
     if (m->cfg.options & V90M_OPT_DECISION_EVENTS) event(m, V90M_EV_DECISION);
+}
+
+/* a record of note nt, told at once */
+static void dec_push(v90m_t *m, const supnote_t *nt, int shadow)
+{
+    (void)dec_new(m, nt, shadow);
+    dec_tell(m);
 }
 
 /* a new decision in the note of the engine in force: a record of it. A
@@ -898,15 +926,41 @@ static void armed_check(v90m_t *m)
  * enables (answer_t.v92_norate, modem/ans_v90.c): one record, rule
  * v92_no_rate, action retrain, cause ours. From here, not the engine's
  * note: a start-up's engine is no connection's (note_of finds none before
- * data mode), and its retrain has begun when the block ends */
+ * data mode), and its retrain has begun when the block ends.
+ * (Unreleased) In the call's first start-up, before any data mode, the
+ * record had nothing of its own (at 0 ms, modulation none, rates 0, every
+ * figure none): it now carries the call's time, V.92, the downstream rate
+ * the caller's CPu chose (0 before it), no upstream rate (none was
+ * designed), and as snr the PCM upstream training receiver's signal to
+ * error (its 2- and 4-level symbols have a mean square of LU^2,
+ * modem/v92_rx.h); the other figures are data mode's: none. The engine is
+ * read where it still is: the retrain's 70 ms of silence and its Phase 2
+ * (and an end in either) leave the union alone */
+#define NORATE_SYM_PW ((int64_t)V92_SYM_UNIT * V92_SYM_UNIT)
 static void norate_check(v90m_t *m)
 {
+    const answer_t *a = &m->u.a;
     supnote_t nt;
-    if (ORIGINATING(m) || !m->u.a.v92_norate) return;
+    dec_rec_t *r;
+    if (ORIGINATING(m) || !a->v92_norate) return;
     m->u.a.v92_norate = 0;
     memset(&nt, 0, sizeof nt);
     nt.rule = SUPR_V92_NO_RATE; nt.action = SUPA_RETRAIN; nt.cause = (uint8_t)CEV_OF(WHY_OURS);
-    dec_push(m, &nt, 0);
+    r = dec_new(m, &nt, 0);
+    if (!m->was_connected) {
+        int eng = a->phase == ANS_RETRAIN || a->phase == ANS_P2 || a->phase == ANS_FAILED;
+        const v92d_t *p = &a->u.v92;
+        r->mod = V90M_CONN_V92;
+        r->tx_bps = eng && p->got_cpu ? p->down_rate : 0;
+        r->rx_bps = 0;
+        sup_raw_clear(&r->meas);
+        r->meas.ms = a->ev.now / 8;
+        if (eng && p->trn.mse > 0) {
+            int v = probe_db10(NORATE_SYM_PW, (int64_t)p->trn.mse);
+            r->meas.snr_db10 = (int16_t)(v < 0 ? 0 : v > 600 ? 600 : v);
+        }
+    }
+    dec_tell(m);
 }
 
 static int block_end(v90m_t *m, size_t i, size_t n, uint8_t *tx8, int16_t *tx16)
@@ -1182,6 +1236,14 @@ void v90m_get_state(const v90m_t *m, v90m_state *st)
     st->used_v8 = orig ? m->u.o.used_v8 : m->u.a.used_v8;
     st->odp_bypass = orig ? 0 : answer_odp_bypass(&m->u.a);
     st->end = end_of(m);
+}
+
+v90m_conn v90m_get_conn(const v90m_t *m)
+{
+    int orig;
+    if (!m) return V90M_CONN_NONE;
+    orig = ORIGINATING(m);
+    return (v90m_conn)conn_exact(m, mod_of(m, orig), tx_of(m, orig));
 }
 
 void v90m_get_stats(const v90m_t *m, v90m_stats *st)
@@ -1874,7 +1936,10 @@ int v90m_get_decision(v90m_t *m, v90m_decision *d, size_t size)
     r = &m->dec.q[m->dec.head];
     memset(&t, 0, sizeof t);
     t.seq = r->seq; t.ms = r->meas.ms; t.shadow = r->shadow;
-    t.modulation = (v90m_conn)r->mod; t.cause = (v90m_cause)r->cause; t.action = (v90m_action)r->action;
+    /* r->mod is the exact name (conn); modulation as before 0.9.0's records, V.32bis for the family */
+    t.conn = (v90m_conn)r->mod;
+    t.modulation = t.conn == V90M_CONN_V32 || t.conn == V90M_CONN_V32TERBO ? V90M_CONN_V32BIS : t.conn;
+    t.cause = (v90m_cause)r->cause; t.action = (v90m_action)r->action;
     t.rule = (v90m_rule)r->rule;
     t.rx_bps = r->rx_bps; t.tx_bps = r->tx_bps; t.rx_bps_to = r->to100 * 100;
     t.snr_db10 = na_or(r->meas.snr_db10, 1); t.avg_db10 = na_or(r->meas.avg_db10, 1);

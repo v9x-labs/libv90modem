@@ -4,7 +4,8 @@
  * from 15 s into the call, the option off and on at both ends.
  *   - drift+100 and drift-100 (a sample dropped or repeated every 1.25 s
  *     each way): off, no slip repair; on, repairs at both ends (each a
- *     record: rule v32_slip, action repair, cause rx_frames, not shadow),
+ *     record: rule v32_slip, action repair, cause rx_frames, not shadow,
+ *     modulation V.32bis, and conn V.32terbo above 14400, else V.32bis),
  *     the call up, at least 900 per mille delivered right and more than
  *     off delivered;
  *   - clean and loss: on, no repair at all and the same bits as off (the
@@ -33,6 +34,9 @@ static void drain(v90m_t *m, int *slips, int *bad)
         if (d.rule != V90M_RULE_V32_SLIP) continue;
         (*slips)++;
         if (d.action != V90M_ACT_REPAIR || d.cause != V90M_CAUSE_RX_FRAMES || d.shadow) (*bad)++;
+        /* (Unreleased) modulation V.32bis as before; conn by the rate in force */
+        if (d.modulation != V90M_CONN_V32BIS
+            || d.conn != (d.tx_bps > 14400 ? V90M_CONN_V32TERBO : V90M_CONN_V32BIS)) (*bad)++;
     }
 }
 

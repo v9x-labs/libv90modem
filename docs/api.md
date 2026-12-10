@@ -16,7 +16,7 @@ inside `v90m_process_*()` on the calling thread.
 What a callback may do to the modem that calls it: `v90m_retrain`, `v90m_renegotiate`,
 `v90m_cleardown`, `v90m_get_state`, `v90m_get_stats`, `v90m_get_diag`,
 `v90m_get_v34_cap`, `v90m_get_restarts`, `v90m_get_k56`, `v90m_get_qc`,
-`v90m_get_data_end`, `v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2`, `v90m_get_mp_snr`, `v90m_get_echo`, `v90m_get_vfc`, `v90m_get_vfc_start`, `v90m_get_decision`, `v90m_link_report`, `v90m_spec_attach` to detach (both NULL) (and anything on another object: every `v90m_ec_*`, `v90m_async_*` and `v90m_spec_*` function).
+`v90m_get_data_end`, `v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2`, `v90m_get_mp_snr`, `v90m_get_echo`, `v90m_get_vfc`, `v90m_get_vfc_start`, `v90m_get_decision`, `v90m_get_conn`, `v90m_link_report`, `v90m_spec_attach` to detach (both NULL) (and anything on another object: every `v90m_ec_*`, `v90m_async_*` and `v90m_spec_*` function).
 `v90m_reset` returns `V90M_ESTATE` and changes nothing. `v90m_destroy`
 takes effect at the end of the sample under way: no event after it, the
 rest of the block is silence (linear 0, mu-law 0xFF, A-law 0xD5), the
@@ -262,9 +262,33 @@ send on, `rx_bps` the one we receive; they swap at a channel reversal;
 `tx_bps` 9600 at `CONNECTED`, the opening rate, then the best agreed rate
 after the retrain that follows MNP's LRs), `V90M_CONN_V23` 13 (V.23: `tx_bps` 1200
 and `rx_bps` 75 answering, the other way round calling), `V90M_CONN_VFC` 14
-(V.FC, either role: `tx_bps` and `rx_bps` 14400). The last seven were
+(V.FC, either role: `tx_bps` and `rx_bps` 14400), and (Unreleased)
+`V90M_CONN_V32` 15 and `V90M_CONN_V32TERBO` 16. The last nine were
 appended;
 the values above them stay as they were.
+
+`V90M_CONN_V32BIS` is the connection of V.32, V.32bis and V.32terbo alike
+in `v90m_state.modulation`, `v90m_diag.selected` and
+`v90m_decision.modulation`, as it always was. The two values after
+`V90M_CONN_VFC` name the family exactly, and only `v90m_get_conn` and
+`v90m_decision.conn` give them:
+
+`v90m_conn v90m_get_conn(const v90m_t *m)` (Unreleased): the connection in
+force (during a retrain the one before, after the end the last), as
+`v90m_state.modulation` but for `V90M_CONN_V32` where the far end's rate
+signal (R2 answering, R1 calling) had B4 or B8 clear (V.32bis
+Table 5 Note 1: a V.32 modem, 4800 or 9600 bit/s), and `V90M_CONN_V32TERBO`
+where the rate in force is 16800 or 19200 bit/s (a renegotiation to 14400
+or below reads `V90M_CONN_V32BIS` again).
+`V90M_CONN_NONE` for NULL. Cheap; safe from a callback. For a host's
+CONNECT line and banner, through `v90m_conn_name` (`V.32`, `V.32terbo`).
+
+Bell 212A is told apart already: `V90M_CONN_BELL212A` is a 1200 bit/s
+call whose caller started on our 2225 Hz Bell answer tone (with
+`V90M_MOD_BELL212A`, 4 s into the V.22 wait); a caller that starts on
+our V.22 unscrambled ones before that tone gets the V.22 handshake and is
+`V90M_CONN_V22`, whatever the modem calls itself (no Bell 212A
+specification was to hand to tell its caller from V.22's: docs/limits.md).
 
 ### `v90m_end`
 
@@ -368,7 +392,8 @@ if (st.end != V90M_END_NONE && !d.data_reached)
 *v90m_conn_name(v90m_conn c)`: short names for a log line, never NULL,
 `"?"` outside the enum, the same within 0.7.x. Modulations: `none`,
 `V.21`, `V.22`, `V.22bis`, `V.90`, `V.34`, `V.32bis`, `V.92`, `Bell 103`,
-`Bell 212A`, `x2`, `K56flex`, `HST`.
+`Bell 212A`, `x2`, `K56flex`, `HST`, `V.23`, `V.FC`, and (Unreleased) `V.32`,
+`V.32terbo`.
 
 `const char *v90m_err_name(int code)`: the name of an `error`, `"none"`
 for 0, `"?"` for a number that is no error; never NULL. The names are
@@ -1014,7 +1039,7 @@ their own) shows the gap.
 | member | |
 |---|---|
 | `seq` | the decision's number this call, from 1 (the shadow records numbered on their own, from 1) |
-| `ms` | data mode this call, ms, at the end of the block it came in (it stands still in a renegotiation or retrain) |
+| `ms` | data mode this call, ms, at the end of the block it came in (it stands still in a renegotiation or retrain). (Unreleased) A record made in a start-up, before the call's first data mode (`v92_no_rate`): the call's time, ms from its first sample |
 | `modulation` | the connection's |
 | `rule` | `v90m_rule`, the branch taken (`V90M_RULE_*`, only ever appended to): `v90m_rule_name` (below) |
 | `action` | `v90m_action`: `V90M_ACT_NONE` (nothing: a request refused, an up-step our own measure turned down), `_RENEG_SAME`, `_RATE_DOWN`, `_RETRAIN`, `_RATE_UP`, `_GIVE_UP`; `_COAST` (an alarm waits for the echo search) and `_REPAIR` (the canceller moved, the receiver put back) with the echo search (on unless `V90M_OPT_NO_ECHO_SEARCH`); `_REPAIR` also with `V90M_OPT_V32_SLIP_REPAIR` (the V.32 receiver moved back in step after a slip), `V90M_OPT_V90_SLIP_REPAIR` (the V.90 downstream's symbols numbered again) and `V90M_OPT_UP_SLIP_REPAIR` (the V.90 upstream's or V.34's receiver, or the V.92 PCM upstream's decoder, moved back in step) |
@@ -1033,6 +1058,7 @@ their own) shows the gap.
 | `evid` | `V90M_EVID_*`: `STEP`, `LEVEL` (3 dB from the data mode's own), `COLLAPSE` (the error 12 dB over the limit), `DEAD`, `LOST`, `HOLE` (within a second), `HOST_GAP`, `HOST_SLIP` (the host's reports within a second), `FRAMES` (the frame watch's suspicion), `B1_BAD`; with the echo search (within a second): `ECHO_MOVED` (it moved a canceller), `TX_SLIP` (it read a slip on the path to the far end) |
 | `echo_move` | with `V90M_EVID_ECHO_MOVED`, what the echo search last moved a canceller by, samples; 0 none |
 | `link` | the host's last `v90m_link_report`; `link.size` 0: none yet (`v90m_link_counts` ends with a `reserved0`, as `v90m_echo` does) |
+| `conn` | (appended, Unreleased) `modulation` named exactly, as `v90m_get_conn` names it, by the record's rates: `V90M_CONN_V32` or `V90M_CONN_V32TERBO` where `modulation` is `V90M_CONN_V32BIS`; else `modulation` itself |
 
 A figure the modulation in force does not measure reads `V90M_NA`
 (-32768): the V.90 / V.92 caller has its watch's margin and the SNR only,
@@ -1077,7 +1103,7 @@ The rules (`V90M_RULE_*`, appended to only; `v90m_rule_name`):
 | `hst_louder` | HST's level (`V90M_OPT_HST_ADAPT`) | ... a step louder |
 | `vfc_lost` | V.FC, either role (0.9.0, #52) | the far carrier gone 1 s in data mode: the end (give up, cause `rx_lost`; the call ends `V90M_END_LOST`) |
 | `echo_armed` | V.34's echo search (0.9.0, #69) | a start-up reached data mode with the search on: it runs from here (none; once a start-up), so a call's log shows it on a line where it never finds anything. Made as data mode begins: its `ms` is 0 and its measurements are not yet taken (`V90M_NA`) |
-| `v92_no_rate` | the V.92 answerer's design of the PCM upstream (0.8.12, #88) | the design carries none of the upstream rates the caller's Ja enables (V.92 Table 30: CPd names an enabled rate or none): PCM upstream given up for the call, a retrain to V.90 with V.34 upstream (`V90M_ACT_RETRAIN`, cause `ours`). Made when the start-up or renegotiation ends; see "The V.92 upstream design" |
+| `v92_no_rate` | the V.92 answerer's design of the PCM upstream (0.8.12, #88) | the design carries none of the upstream rates the caller's Ja enables (V.92 Table 30: CPd names an enabled rate or none): PCM upstream given up for the call, a retrain to V.90 with V.34 upstream (`V90M_ACT_RETRAIN`, cause `ours`). Made when the start-up or renegotiation ends; see "The V.92 upstream design". (Unreleased) Made in the call's first start-up, before any data mode, it carries the call's time in `ms`, `modulation` V.92, `tx_bps` the downstream rate the caller's CPu chose (0 when the design ended before CPu), `rx_bps` 0 (no upstream rate was designed), and `snr_db10` the PCM upstream training receiver's signal to error; the other figures are data mode's, `V90M_NA` (up to 0.8.13 it carried 0 ms, modulation none, rates 0 and every figure `V90M_NA`). A renegotiation's carries data mode's, as every other record |
 | `sup_dead`, `sup_lost`, `sup_slip`, `sup_hole`, `sup_step`, `sup_long`, `sup_unknown`, `sup_noise`, `sup_room` | the supervisor, in shadow (0.9.0, stage 2; `shadow` 1 only) | the cause it named: below |
 
 `int v90m_link_report(v90m_t *m, const v90m_link_counts *c)`: the host's
