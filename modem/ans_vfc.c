@@ -25,6 +25,7 @@ void ans_start_vfc(answer_t *a)
     if (a->max_up > 0 && (cap <= 0 || a->max_up < cap)) cap = a->max_up;
     vfc_ans_init(v, ans_vfc_gain(a), a->cfg.getbit, a->cfg.putbit, a->cfg.user);
     vfc_ans_line(v, a->echo_delay, cap);
+    vfc_ans_webtv(v, !(a->cfg.v8_opts & ANS_V8_OPT_NO_VFC_WEBTV_T1));
     v->t800 = keep;
     v->id = id;
     vfc_ans_start(v, &a->v8.ansam);

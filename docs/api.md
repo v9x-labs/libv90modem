@@ -16,7 +16,7 @@ inside `v90m_process_*()` on the calling thread.
 What a callback may do to the modem that calls it: `v90m_retrain`, `v90m_renegotiate`,
 `v90m_cleardown`, `v90m_get_state`, `v90m_get_stats`, `v90m_get_diag`,
 `v90m_get_v34_cap`, `v90m_get_restarts`, `v90m_get_k56`, `v90m_get_qc`,
-`v90m_get_data_end`, `v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2`, `v90m_get_mp_snr`, `v90m_get_echo`, `v90m_get_vfc`, `v90m_get_decision`, `v90m_link_report` (and anything on another object: every `v90m_ec_*` and `v90m_async_*` function).
+`v90m_get_data_end`, `v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2`, `v90m_get_mp_snr`, `v90m_get_echo`, `v90m_get_vfc`, `v90m_get_vfc_start`, `v90m_get_decision`, `v90m_link_report` (and anything on another object: every `v90m_ec_*` and `v90m_async_*` function).
 `v90m_reset` returns `V90M_ESTATE` and changes nothing. `v90m_destroy`
 takes effect at the end of the sample under way: no event after it, the
 rest of the block is silence (linear 0, mu-law 0xFF, A-law 0xD5), the
@@ -30,7 +30,7 @@ that goes on. `v90m_init` on the modem's own memory is not allowed.
 NULL: every function checks the object it is given (and the struct that
 `v90m_get_state`, `v90m_get_stats`, `v90m_get_diag`, `v90m_get_v34_cap`,
 `v90m_get_restarts`, `v90m_get_k56`, `v90m_get_qc`, `v90m_get_data_end`,
-`v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2`, `v90m_get_echo`, `v90m_get_vfc` and `v90m_ec_get_status` fill): with
+`v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2`, `v90m_get_echo`, `v90m_get_vfc`, `v90m_get_vfc_start` and `v90m_ec_get_status` fill): with
 NULL a function returning `int` returns `V90M_EINVAL`, one returning
 `size_t` or `unsigned long` 0, a `void` one does nothing. Except the four
 called for every bit, `v90m_ec_tx_bit`, `v90m_ec_rx_bit`,
@@ -167,6 +167,7 @@ values. The rule:
 | `V90M_OPT_UP_SLIP_REPAIR` | 0x0100 | (added in 0.9.0, #68) in `.options` only (in `.modulations` 0x0100 is `V90M_MOD_X2`), off by default, answering V.90 and V.92, and V.34 in either role (not x2 or K56flex): the slip watch of our V.34 receiver and of V.92's PCM upstream, a sample dropped or repeated on a packet bearer repaired in place, V.90's V.34 upstream and V.34's receiver in data mode and in Phases 3 and 4, V.92's PCM upstream in data mode; calling V.90 or V.92: ignored; see "The slip watch" |
 | `V90M_OPT_HST_ADAPT` | 0x0080 | (added in 0.9.0, #51) in `.options` only (in `.modulations` 0x0080 is `V90M_MOD_BELL212A`), off by default, HST in either role (calling since #66), holding the forward channel: our forward ceiling the supervisor's, lifted from 9600 to 14400 and put back by the share of our frames sent again, in place of the fixed 9600 (`V90M_OPT_HST_FWD_FULL`, when also set, wins: no ceiling), and our level, 3 to 9 dB under the configured one by the same share (`V90M_OPT_HST_FULL_LEVEL`, when also set, wins: the configured level); see "HST's forward ceiling and level" |
 | `V90M_OPT_CLICK_RENEG` | 0x0008 | (added in 0.9.0, #29) in `.options` only (in `.modulations` 0x0008 is `V90M_MOD_V34`), off by default, calling, V.90 and V.92 (not x2 or K56flex): a receiver lost to a click (its decision feedback running away) comes back by a renegotiation at the same rates instead of a retrain; answering: ignored; see "The click renegotiation" |
+| `V90M_OPT_NO_VFC_WEBTV_T1` | 0x0001 | (added in 0.8.11) in `.options` only (in `.modulations` 0x0001 is `V90M_MOD_V21`), answering V.FC: our training 1 as a Courier's (its switch at the caller's receiver's symbol 8191) whatever the caller. Without it (the default) a caller whose frames carry a WebTV box's mark (after its C3, a frame with C0's step code, two copies alike; a Courier never sends one) gets our switch at 7936, where a WebTV's own training 1 switches: the test of the hypothesis (H3) that its receiver assumes ours there. Nothing else changes, and a caller without the mark gets the same call as before, sample for sample. The mark is heard and logged either way; see "V.FC's start-up diagnosis"; calling: ignored |
 | `V90M_OPT_K56_REAL` | 0x800000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56`: K56flex's training with a real server's lengths (Gough Lui's server, measured: TRN1C 16416, Js until the client's S is heard and 0.3 s more, TRN2A 8320, TRN2B at least 4080) instead of SM56's; no S within 11 s of Js: `V90M_END_K56_FAILED`. `v90m_k56.profile` says which ran; calling: ignored |
 | `V90M_OPT_K56_V1_NO_TRN1B` | 0x1000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_OPT_K56_V1`: a client whose MS selected version 1 gets the training without TRN1B, the grid of 24 then counted from TRN1C (our choice). Alone it changes nothing; for a live WebTV test. `v90m_k56.trn1b` says whether TRN1B went out; calling: ignored |
 | `V90M_OPT_K56_ALAW` | 0x4000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56` on an A-law line: K56flex offered there too (V.8bis with the CL's law octet 0xc0, INFO1c 0x009 taken, INFO1a 0x005, the training on A-law codes, data on the A-law tables at 0 dB; a 3 or 6 dB pad ends the call at the client's J24); see [limits.md](limits.md). Without it an A-law line offers no K56flex. Calling (0.8.0): our K56flex client on an A-law line (our MS's law octet A-law, INFO1c 0x009, MICA's data sign); without it an A-law line calls without K56flex |
@@ -818,6 +819,47 @@ The 0.7 getters (`v90m_get_state`, `v90m_get_stats`, `v90m_get_diag`,
 parts `v90m_get_status` is made of (owner's ruling D-F3): nsdiald, v90d
 and every 0.7 program build unchanged. They are deprecated for new code
 in favour of `v90m_get_status`; none is dropped in 0.8.
+
+## V.FC's start-up diagnosis: `v90m_get_vfc_start`
+
+Added in 0.8.11. `int v90m_get_vfc_start(const v90m_t *m, v90m_vfc_start *s, size_t size)`
+tells what the answering modem's V.FC receiver made of the caller's
+training 1 and sequence 2, and whether the caller's frames carried a WebTV
+box's mark, for a host's log of a start-up that failed (`VFCA_ERR_NO_E`,
+`VFCA_ERR_NO_SWITCH`) or went through. Answering only: frozen where the
+engine stopped (nothing runs after a failure), kept after the end until
+`v90m_reset`; `valid` 0, and every member 0 but those that say -1 below,
+in any other call (calling too) and before the caller's 800 Hz. A struct
+of its own (not appended to `v90m_vfc`, which `v90m_status` holds whole),
+versioned by size as `v90m_get_echo` is: the library fills min(`size`,
+its own sizeof) octets, zeroes the rest of a larger `size`, sets `size` to
+the octets filled and returns its own sizeof; `V90M_EINVAL` for NULL `m`
+or `s` or a `size` under `sizeof(size_t)`. Symbols are our receiver's, 0
+the caller's first 2-point symbol (a Courier's switch is 8191, a
+WebTV's 7936).
+
+| member | |
+|---|---|
+| `size_t size` | the octets filled |
+| `int valid` | 1 once the caller's 800 Hz was heard (as `v90m_vfc.valid`) |
+| `int error` | the engine's failure as `v90m_diag.error` codes it (`v90m_err_name` gives "VFCA_ERR_NO_E" ...); 0 none, or not yet |
+| `int rx_sw` | the caller's ones -> zeros switch, heard in its bits; -1 none |
+| `int r_far` | the caller's R as heard (16 bits); 0 none |
+| `int r_ours` | our R as sent; 0 before our sequence 2 |
+| `int line_db10` | the start-up's estimate of the line, 0.1 dB (our R's rates come from it); -1 before our sequence 2 |
+| `int known_bad` | the caller's absolute segment from its symbol 600: 4-point decisions that were not its known symbols (a lock check; 0 on a good line) |
+| `int t1_sw` | our training 1's switch at the caller's receiver's symbol: 8191, or 7936 to a caller with the mark (not with `V90M_OPT_NO_VFC_WEBTV_T1`); fixed as our training 1 begins, 0 before |
+| `int webtv` | 1: the caller's frames carried the mark (two copies alike), the option set or not |
+| `int c0_webtv` | 1: its C0 is the WebTV's (frame bits 20 and 36 differ from the Courier's); logged only |
+| `uint32_t c0` | its C0 (bits 15-39 as in `v90m_vfc`; the mark never overwrites it); 0 none |
+| `uint32_t cx` | the mark as last decoded, bits 15-39; 0 none |
+| `uint64_t win` | the last 64 bits our receiver decoded, from the caller's training 1's differential segment on, the newest in bit 63 |
+| `int win_bits` | bits decoded so far, 64 at most: the newest `win_bits` of `win` are valid |
+| `int reserved0` | always 0, as `v90m_echo`'s |
+
+Cheap; safe from a callback. `test/api/test_vfc_api.c` reads it after a
+caller with no E (`VFCA_ERR_NO_E`) and with the mark, the option on and
+off.
 
 ## V.90 / V.92 Phase 2: `v90m_get_phase2`
 

@@ -48,9 +48,16 @@ static int compare(const uint8_t *got, uint32_t n_got, uint32_t seed, uint32_t n
 /* rate: the test caller's (0: 14400); max: our ceiling (vfc_ans_line; 0
  * none); peer: the test caller as it is (a Courier's layout), in a WebTV's
  * (vfccall_webtv), with no E in its sequence 2 (we end VFCA_ERR_NO_E), or
- * with no switch in its training 1 (VFCA_ERR_NO_SWITCH) */
-enum { PEER_COURIER, PEER_WEBTV, PEER_NO_E, PEER_NO_SWITCH };
+ * with no switch in its training 1 (VFCA_ERR_NO_SWITCH); a WebTV with
+ * our adaptation off (vfc_ans_webtv 0: our switch a Courier's, which its
+ * receiver, trained to 7936, never finds: no training 1 from it,
+ * VFCA_ERR_NO_S); a Courier sending a WebTV's mark, our adaptation off
+ * (our switch a Courier's again, the call through) */
+enum { PEER_COURIER, PEER_WEBTV, PEER_NO_E, PEER_NO_SWITCH, PEER_WEBTV_OFF, PEER_MARK_OFF };
 typedef struct { const char *name; double echo_db, c_echo_db, noise, foff, ppm; int mulaw, delay, off3429, rate, max, peer; } call_case;
+
+/* the frame a WebTV sends after its C3 (sim/vfccall.c) */
+#define WEBTV_CX 0x1700E08u
 
 static void print_bits(uint32_t b) { int i; for (i = 0; i < 25; i++) putchar('0' + (int)((b >> i) & 1u)); }
 
@@ -73,7 +80,8 @@ static void test_call(const call_case *cc)
     cio.g.s = 0xCA11u; cio.g.n = 0; cio.s.b = got_c; cio.s.n = 0; cio.s.max = NBITS;
     vfccall_init(&c, io_get, io_put, &cio);
     vfccall_rate(&c, want);
-    if (cc->peer == PEER_WEBTV) vfccall_webtv(&c);
+    if (cc->peer == PEER_WEBTV || cc->peer == PEER_WEBTV_OFF) vfccall_webtv(&c);
+    if (cc->peer == PEER_MARK_OFF) { c.cx = WEBTV_CX; c.cx_reps = 5; }
     if (cc->peer == PEER_NO_E) c.s2.e_reps = 0;
     if (cc->peer == PEER_NO_SWITCH) c.t1_sw = INT32_MAX;
     /* 3429 off: C0's frame bits 28 and 36 flip (spec 4.2); and a C2 as the
@@ -82,6 +90,7 @@ static void test_call(const call_case *cc)
     io.g.s = 0x5EED1u; io.g.n = 0; io.s.b = got_a; io.s.n = 0; io.s.max = NBITS;
     vfc_ans_init(&v, 4096, io_get, io_put, &io);
     if (cc->max) vfc_ans_line(&v, -1, cc->max);
+    if (cc->peer == PEER_WEBTV_OFF || cc->peer == PEER_MARK_OFF) vfc_ans_webtv(&v, 0);
     memset(&cfg, 0, sizeof cfg);
     cfg.loss_db = 6; cfg.delay = cc->delay; cfg.mulaw = cc->mulaw;
     cfg.near_db = cc->echo_db; cfg.c_near_db = cc->c_echo_db; cfg.far_db = cfg.c_far_db = 300;
@@ -105,13 +114,39 @@ static void test_call(const call_case *cc)
     printf("  answerer: state %d err %d, caller's R %04X E %04X, ours %04X (the line %.1f dB), data at %.2f s, %.1f dB; %u shell errors, %u trellis violations\n",
            v.state, v.err, (unsigned)v.r_far, (unsigned)v.e_far, (unsigned)v.r_ours, v.line_db10 / 10.0, data_n / (double)FS,
            vfc_ans_snr_db10(&v) / 10.0, (unsigned)v.rx.shell_bad, (unsigned)v.rx.viol);
+    {
+        /* a WebTV's mark (its frame with C0's step code after C3) and our
+         * training 1's switch: at its receiver's symbol 7936 (our 8373)
+         * when heard and on, else 8191 (8628); as the test caller's
+         * receiver heard it in its bits */
+        int mark = cc->peer == PEER_WEBTV || cc->peer == PEER_WEBTV_OFF || cc->peer == PEER_MARK_OFF;
+        int adapted = cc->peer == PEER_WEBTV;
+        printf("  the mark: %s (", v.webtv ? "heard" : "none"); print_bits(v.cx);
+        printf(" x%d), C0 %s a WebTV's; our switch at its receiver's symbol %d, heard there at %d\n", v.cx_n,
+               v.cf[0] == VFC_C0_WEBTV ? "is" : "not", (int)v.t1_sw - (VFC_S1_LEN + VFC_SBAR_LEN), (int)c.ours_sw);
+        CHECK_EQ_I(v.webtv, mark);
+        CHECK_EQ_I(v.cx, mark ? WEBTV_CX : 0u);
+        CHECK(mark ? v.cx_n >= 2 : v.cx_n == 0);
+        CHECK_EQ_I(v.cf[0] == VFC_C0_WEBTV, cc->peer == PEER_WEBTV || cc->peer == PEER_WEBTV_OFF);
+        CHECK_EQ_I(v.t1_sw, adapted ? 8373 : 8628);
+        if (cc->peer == PEER_WEBTV_OFF) {
+            /* H3 in the test caller: trained on "zeros" over our ones from
+             * 7936, it never hears our switch at 8191 nor sends its
+             * training 1 */
+            CHECK_EQ_I(c.ours_sw, -1);
+            CHECK_EQ_I(v.state, VFCA_FAILED); CHECK_EQ_I(v.err, VFCA_ERR_NO_S);
+            CHECK(data_n < 0);
+            return;
+        }
+        CHECK_EQ_I(c.ours_sw, adapted ? 7936 : 8191);
+    }
     if (cc->peer == PEER_NO_SWITCH) {
         /* ones on and on: no switch by a Courier's + 500 symbols, nothing
          * of ours after our training 1 */
         printf("  no switch: failed at our receiver's symbol %d, known-symbol misses %u\n", (int)(v.rx.q.nsym - 1), (unsigned)v.known_bad);
         CHECK_EQ_I(v.state, VFCA_FAILED); CHECK_EQ_I(v.err, VFCA_ERR_NO_SWITCH);
         CHECK_EQ_I(v.rx_sw, -1); CHECK_EQ_I(v.rx.q.nsym - 1, 8191 + 501);
-        CHECK_EQ_I(v.line_db10, -1); CHECK_EQ_I(v.r_far, 0); CHECK(data_n < 0);
+        CHECK_EQ_I(v.line_db10, -1); CHECK_EQ_I(v.r_far, 0); CHECK_EQ_I(v.r_ours, 0); CHECK(data_n < 0);
         return;
     }
     /* its switch as our receiver heard it: its first zero symbol */
@@ -208,6 +243,11 @@ int main(void)
              * diagnosis), no switch */
             { "no E", 25, 25, -50, 2.0, -20, 1, 120, 0, 0, 0, PEER_NO_E },
             { "no switch", 25, 25, -50, 2.0, -20, 1, 120, 0, 0, 0, PEER_NO_SWITCH },
+            /* our adaptation off (V90M_OPT_NO_VFC_WEBTV_T1): our switch a
+             * Courier's, for a WebTV (H3: it is lost) and for a Courier
+             * that sends the mark (through, as without the mark) */
+            { "WebTV layout, adaptation off", 25, 25, -50, 2.0, -20, 1, 120, 0, 0, 0, PEER_WEBTV_OFF },
+            { "the mark from a Courier, adaptation off", 25, 25, -50, 2.0, -20, 1, 120, 0, 0, 0, PEER_MARK_OFF },
         };
         for (i = 0; i < sizeof peers / sizeof peers[0]; i++) test_call(&peers[i]);
     }

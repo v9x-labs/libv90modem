@@ -28,7 +28,7 @@
  * v90m_renegotiate, v90m_cleardown, v90m_get_state, v90m_get_stats, v90m_get_diag,
  * v90m_get_v34_cap, v90m_get_restarts, v90m_get_k56, v90m_get_qc,
  * v90m_get_data_end, v90m_get_negotiation, v90m_get_x2, v90m_get_status, v90m_get_phase2, v90m_get_mp_snr,
- * v90m_get_echo, v90m_get_vfc, v90m_get_decision, v90m_link_report (and anything on another object: every v90m_ec_* and
+ * v90m_get_echo, v90m_get_vfc, v90m_get_vfc_start, v90m_get_decision, v90m_link_report (and anything on another object: every v90m_ec_* and
  * v90m_async_* function).
  * v90m_reset returns V90M_ESTATE and changes nothing. v90m_destroy takes effect at the end of
  * the sample under way: no event after it, the rest of the block is
@@ -43,7 +43,7 @@
  * NULL: every function checks the object it is given (and the struct that
  * v90m_get_state, v90m_get_stats, v90m_get_diag, v90m_get_v34_cap,
  * v90m_get_restarts, v90m_get_k56, v90m_get_qc, v90m_get_data_end,
- * v90m_get_negotiation, v90m_get_x2, v90m_get_status, v90m_get_phase2, v90m_get_echo, v90m_get_vfc and v90m_ec_get_status fill): with NULL a function returning int returns V90M_EINVAL, one
+ * v90m_get_negotiation, v90m_get_x2, v90m_get_status, v90m_get_phase2, v90m_get_echo, v90m_get_vfc, v90m_get_vfc_start and v90m_ec_get_status fill): with NULL a function returning int returns V90M_EINVAL, one
  * returning size_t or unsigned long 0, a void one does nothing; the three that
  * read as yes or no give the answer that ends a wait on them: v90m_ec_tx_idle
  * 1 (nothing is owed), v90m_ec_tx_busy and v90m_ec_get_break 0. A NULL buffer with a length above 0 is refused the same way:
@@ -698,6 +698,22 @@ typedef enum {
  * costs the 500 ms: on a packet bearer use it with V90M_OPT_V90_SLIP_REPAIR.
  * Off by default (docs/api.md "The click renegotiation") */
 #define V90M_OPT_CLICK_RENEG    0x0008u
+
+/* (0.8.11) An option, in v90m_cfg.options only (in .modulations 0x0001 is
+ * V90M_MOD_V21): answering V.FC, our training 1 as a Courier's whatever
+ * the caller. Without it (the default), a caller whose frames carry a
+ * WebTV box's mark (after its C3 a frame with C0's step code, two copies
+ * alike: two field calls, 2026-12-09; a Courier never sends one) gets our
+ * training 1 with its ones -> zeros switch at its receiver's symbol 7936,
+ * where a WebTV's own training 1 switches, in place of a Courier's 8191:
+ * the test of the hypothesis that its receiver assumes our switch where
+ * its own is (H3; it sent no R or E on both calls). Nothing else of the
+ * training or the call changes, and a caller without the mark gets the
+ * same call as before, sample for sample. With it, the switch stays at
+ * 8191 for every caller; the mark is still heard and logged
+ * (v90m_get_vfc_start). Calling: ignored (docs/api.md "V.FC's start-up
+ * diagnosis") */
+#define V90M_OPT_NO_VFC_WEBTV_T1 0x0001u
 
 /* the modulation of a connection (v90m_state.modulation) */
 typedef enum {
@@ -1810,6 +1826,54 @@ typedef struct {
     int      reserved0;         /* always 0, as v90m_echo's */
 } v90m_vfc;
 int      v90m_get_vfc(const v90m_t *m, v90m_vfc *f, size_t size);
+
+/* V.FC's start-up as the answerer saw it (0.8.11, with V90M_MOD_VFC): for
+ * the host's log of a start-up that failed (error VFCA_ERR_NO_E or
+ * VFCA_ERR_NO_SWITCH above all), what our receiver made of the caller's
+ * training 1 and sequence 2, and whether its frames carried a WebTV's mark
+ * (V90M_OPT_NO_VFC_WEBTV_T1). Answering only; frozen where the engine
+ * stopped (nothing runs after a failure) and kept after the end until
+ * v90m_reset; valid 0 and every member 0 but the ones that say -1 below
+ * in any other call (calling too) and before the caller's 800 Hz. A
+ * struct of its own, not appended to v90m_vfc (which v90m_status holds
+ * whole) nor to v90m_status. Versioned by size as v90m_get_echo is: give
+ * sizeof(v90m_vfc_start) as the program knows it; the library fills
+ * min(size, its own sizeof) octets, zeroes the rest of a larger size, sets
+ * s->size to the octets filled and returns its own sizeof (later releases
+ * append members at the end only, after reserved0); V90M_EINVAL for NULL m
+ * or s or a size under sizeof(size_t). Cheap; safe from a callback.
+ * Symbols are our receiver's, 0 the caller's first 2-point symbol of its
+ * training 1 (a Courier's switch 8191, a WebTV's 7936). */
+typedef struct {
+    size_t   size;              /* octets filled (set by v90m_get_vfc_start) */
+    int      valid;             /* 1 once the caller's 800 Hz was heard (as v90m_vfc.valid) */
+    int      error;             /* the engine's failure as v90m_diag.error codes it
+                                   (v90m_err_name: "VFCA_ERR_NO_E" ...); 0 none (yet) */
+    int      rx_sw;             /* the caller's ones -> zeros switch heard; -1 none */
+    int      r_far;             /* the caller's R heard (16 bits); 0 none */
+    int      r_ours;            /* our R as sent; 0 before our sequence 2 */
+    int      line_db10;         /* the start-up's estimate of the line, 0.1 dB, our R's
+                                   rates from it; -1 before our sequence 2 */
+    int      known_bad;         /* the caller's absolute segment from its symbol 600:
+                                   4-point decisions not its known symbols (a lock check) */
+    int      t1_sw;             /* our training 1's switch at the caller's receiver's symbol:
+                                   8191, or 7936 for a caller with a WebTV's mark (not with
+                                   V90M_OPT_NO_VFC_WEBTV_T1); fixed when it begins, 0 before */
+    int      webtv;             /* 1: the caller's frames carried a WebTV's mark (cx, two
+                                   copies alike), with or without the option */
+    int      c0_webtv;          /* 1: its C0 is the WebTV's (frame bits 20 and 36 not the
+                                   Courier's); logged only */
+    uint32_t c0;                /* its C0 as v90m_vfc.c[0] (bits 15-39; the mark never
+                                   overwrites it); 0 none */
+    uint32_t cx;                /* the mark: a frame with C0's step code after two copies of
+                                   C3, bits 15-39, as last decoded; 0 none */
+    uint64_t win;               /* the last 64 bits our receiver decoded from the caller's
+                                   training 1's differential segment on, the newest in bit 63 */
+    int      win_bits;          /* bits decoded so far, 64 at most (win's newest win_bits
+                                   are valid) */
+    int      reserved0;         /* always 0, as v90m_echo's */
+} v90m_vfc_start;
+int      v90m_get_vfc_start(const v90m_t *m, v90m_vfc_start *s, size_t size);
 
 /* Every status above in one call (0.8.0, API-I1; owner D-F3). The members
  * are the structs the separate getters fill, field for field the same
