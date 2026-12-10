@@ -20,6 +20,13 @@ this library's own answering modem, never against a real modem or server.
 - `v90m_vfc_start` gains `s_late`, `s_drops`, `drop_bad`, `n_rec` and
   `rec[6]` (appended): the caller's sequence-2 message records, logged
   only. `V90M_OPT_NO_VFC_WEBTV_T1` still turns all of this off.
+- V.FC answerer: our reply to the caller's 800 Hz is timed to its phase
+  reversal, to the sample, as a Courier answerer times it: ANS ends 24
+  samples after the reversal and our marker starts 799 after it. Before,
+  it was 117 to 147 ms late, on an 80-sample block grid. The caller's
+  1025 Hz onset is also found to the sample. Bench: a USR Courier calling
+  in connected 5 of 5 at 28800 (the earlier timing gave 14400), with 0
+  BLERs. `V90M_OPT_NO_VFC_WEBTV_T1` restores the old timing.
 
 ## 0.8.12 (2026-12-10)
 
