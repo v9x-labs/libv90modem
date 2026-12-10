@@ -3,7 +3,11 @@
  * that answers the answer tone with AA; data both ways, the rate ceiling,
  * our retrain, loss of the caller; and V.32bis not offered. V.32terbo
  * (ANS_V8_OPT_V32TERBO, issue #42): 19200 through V.8, AA and no V.8 at
- * all, the ceiling, and either end without it (14400). */
+ * all, the ceiling, and either end without it (14400). Our terbo answerer
+ * falling back: a V.32bis caller (14400) and a V.32 one (sim/v32call made
+ * V.32: 9600, V.32's R3 and E), with V.8, AA and no V.8 at all, callers
+ * that miss our first reversal or two (sent again), and one that never
+ * answers it (V32_ERR_NO_TONE 4 s after the first). */
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -134,6 +138,71 @@ static unsigned terbo(const char *what, int with_v8, int max_down, unsigned v8_o
     return A.u.v32.cfg.rates;
 }
 
+/* Our V.32terbo answerer (ANS_V8_OPT_V32TERBO) and a caller without it: a
+ * V.32bis caller (all rates) or a V.32 one (v32call_set_v32: 4800 and
+ * trellis-coded 9600, V.32's rate signals), with V.8, with AA in our
+ * answer tone, or with no V.8 at all; `skip` of our reversals missed by
+ * the caller (v32call_set_deaf). Data at the caller's best rate, `want`,
+ * both ways for 3 s, no errors; no terbo rate in what the caller offered
+ * or heard, and our R3 and E in the caller's own format (V.32's for a V.32
+ * caller: B4 clear) */
+static void fallback(const char *what, int with_v8, unsigned v8_opts, int v32, int skip, int want)
+{
+    const unsigned ALL = ANS_MODE_V90 | V8_MOD_V34 | V8_MOD_V32 | V8_MOD_V22 | V8_MOD_V21;
+    unsigned rbit = want == 14400 ? V32_R14400 : want == 9600 ? V32_R9600 : V32_R4800;
+    int ok;
+    start_opts(ALL, with_v8, 0, 0, ANS_V8_OPT_V32TERBO | v8_opts, V32_RALL);
+    if (v32) v32call_set_v32(&C);
+    v32call_set_deaf(&C, 0, skip);
+    ok = to_data(30000);
+    CHECK_EQ_I(ok, 1);
+    if (!ok) { printf("  %s: NO DATA (v32 state %d error %d, caller state %d)\n", what, A.u.v32.state, A.u.v32.error, C.state); return; }
+    run(8000L * 3);
+    printf("  %s: %d / %d bit/s, reversals repeated %d; caller's R2 %02x of our rates %02x, it heard R3 %04x, E %04x; %ld / %ld bits, %ld / %ld bad\n",
+           what, A.bitrate, A.rx_bitrate, A.u.v32.rerev, A.u.v32.r2_rates, A.u.v32.cfg.rates, C.rate_word, C.e_word,
+           c_chk.bits, a_chk.bits, c_chk.errs, a_chk.errs);
+    CHECK_EQ_I(A.phase, ANS_V32); CHECK_EQ_I(A.used_v8, with_v8);
+    CHECK_EQ_I(A.modulation, ANS_MOD_V32BIS);
+    CHECK_EQ_I(A.u.v32.cfg.rates, (int)(V32_RALL | V32_RTERBO));
+    CHECK_EQ_I(A.bitrate, want); CHECK_EQ_I(A.rx_bitrate, want);
+    CHECK(a_chk.bits > (long)want * 2); CHECK(c_chk.bits > (long)want * 2);
+    CHECK_EQ_I(a_chk.errs, 0); CHECK_EQ_I(c_chk.errs, 0);
+    CHECK_EQ_I(A.u.v32.rerev, skip);
+    /* what the caller offered: its own rates, never terbo */
+    CHECK_EQ_I(A.u.v32.r2_rates & V32_RTERBO, 0);
+    CHECK_EQ_I(A.u.v32.r2_rates, (int)(v32 ? V32_R4800 | V32_R9600 : V32_RALL));
+    CHECK_EQ_I(A.u.v32.v32_only, v32);
+    /* what it heard: R3 and E naming `want` alone, no terbo bit; V.32's
+     * words for a V.32 caller (Table 6/V.32: B4 clear, B8 with trellis
+     * 9600), V.32bis's (B4 and B8 set) for the other */
+    CHECK_EQ_I(v32_word_rates((uint16_t)C.rate_word), (int)rbit);
+    CHECK_EQ_I(C.rate_word & 0x0006u, 0);
+    CHECK_EQ_I((int)C.e_word, v32 ? (want == 9600 ? 0xF391 : 0xF511) : (int)(v32_rate_word(rbit) | V32_RW_E));
+    CHECK_EQ_I((int)C.rate_word, v32 ? (want == 9600 ? 0x0391 : 0x0511) : (int)v32_rate_word(rbit));
+}
+
+/* ... and one that answers none of our reversals (a WebTV box on the
+ * field, against 0.8.10): no data, and the call over 4 s after the first
+ * (V32_ERR_NO_TONE) after two repeats, not left hanging */
+static void never_reverses(const char *what, int v32)
+{
+    const unsigned ALL = ANS_MODE_V90 | V8_MOD_V34 | V8_MOD_V32 | V8_MOD_V22 | V8_MOD_V21;
+    long t_ca = -1, t;
+    start_opts(ALL, 1, 0, 0, ANS_V8_OPT_V32TERBO, V32_RALL);
+    if (v32) v32call_set_v32(&C);
+    v32call_set_deaf(&C, 0, 1000);
+    for (t = 0; t < 8000L * 30 && A.phase != ANS_FAILED; t++) {
+        run(1);
+        if (A.phase == ANS_V32 && A.u.v32.state == V32S_CA && t_ca < 0) t_ca = now;
+    }
+    printf("  %s: phase %d, V.32 error %d, %d repeats, over %.3f s after our first reversal\n", what, A.phase,
+           A.u.v32.error, A.u.v32.rerev, t_ca < 0 ? -1.0 : (now - t_ca) / 8000.0);
+    CHECK_EQ_I(A.phase, ANS_FAILED); CHECK_EQ_I(A.connected, 0);
+    CHECK_EQ_I(A.u.v32.error, V32_ERR_NO_TONE); CHECK_EQ_I(A.u.v32.rerev, 2);
+    CHECK(t_ca >= 0);
+    CHECK_NEAR((now - t_ca) / 8000.0, 4.0, 0.01);
+}
+
 int main(void)
 {
     long t;
@@ -199,5 +268,19 @@ int main(void)
         terbo("our V.32terbo answerer, a V.32bis caller", 1, 0, ANS_V8_OPT_V32TERBO, V32_RALL, 14400);
         CHECK_EQ_I(A.u.v32.r2_rates & V32_RTERBO, 0);
     }
+    /* V.32terbo on our side falls back to what the caller has: V.32bis at
+     * 14400, V.32 at 9600, with V.8, AA or no V.8 at all; and when the
+     * caller misses our first reversal (we send it again) */
+    fallback("terbo answerer, V.32bis caller, V.8", 1, 0, 0, 0, 14400);
+    fallback("terbo answerer, V.32bis caller, AA", 0, 0, 0, 0, 14400);
+    fallback("terbo answerer, V.32bis caller, no V.8 at all", 0, ANS_V8_OPT_NO_V8, 0, 0, 14400);
+    fallback("terbo answerer, V.32 caller, V.8", 1, 0, 1, 0, 9600);
+    fallback("terbo answerer, V.32 caller, AA", 0, 0, 1, 0, 9600);
+    fallback("terbo answerer, V.32 caller, no V.8 at all", 0, ANS_V8_OPT_NO_V8, 1, 0, 9600);
+    fallback("terbo answerer, V.32bis caller missing our first reversal", 1, 0, 0, 1, 14400);
+    fallback("terbo answerer, V.32 caller missing our first reversal", 0, 0, 1, 1, 9600);
+    fallback("terbo answerer, V.32 caller missing our first two", 0, ANS_V8_OPT_NO_V8, 1, 2, 9600);
+    never_reverses("terbo answerer, a V.32bis caller that never reverses", 0);
+    never_reverses("terbo answerer, a V.32 caller that never reverses", 1);
     T_REPORT("answer_v32");
 }

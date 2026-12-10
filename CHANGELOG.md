@@ -8,6 +8,42 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
+## Unreleased (0.8.11)
+
+V.32bis answering a WebTV box (a Rockwell chipset): we sent AC after its
+AA and reversed to CA after about 140 symbols, 6.2's minimum of 128; the
+WebTV never answered the reversal (AA to CC), and 4 s later the call ended
+`V32_ERR_NO_TONE`. A USR Courier V.32 caller on the bench did the same in
+one call of four. Simulation and own answerer only (a test caller that
+takes the reversal late, or misses it); the WebTV's own answer to the
+change is untried.
+- A reversal not answered 1.5 s after it was sent is sent again (CA to
+  AC, then AC to CA), twice at most, and the round trip (`mt`) and the
+  turn-round are timed from the one the caller answered. A caller that
+  answers none still ends the call `V32_ERR_NO_TONE` 4 s after the first,
+  as before. `v32_t.rerev` (new) counts the repeats. A caller that wants
+  more AC than 128 symbols before it listens for the reversal has had
+  1.5 s more of it at the first repeat. Calls whose caller answers the
+  first reversal are unchanged, sample for sample.
+
+Fixed: a plain V.32 (not bis) far end got only 4800, and our R2, R3 and E
+went out to it in V.32bis format. This held in either role, with
+V.32terbo on or off. A V.32 modem is one whose rate signal has B4 or B8
+clear; our V.32bis-format words set both, which to a V.32 modem mean
+2400 bit/s and trellis coding. It now connects at 9600 when it offers
+9600 with trellis. Simulation and own modem only (a V.32 test caller, and
+our answerer made V.32); no real V.32 modem tried.
+- From V.32 (03/93) Table 6: 9600 is taken from a V.32 far end that
+  offers it with trellis coding (B6 and B8), 4800 from B5. V.32's
+  nonredundant 9600 (B8 clear) is not done: 4800 for such a modem.
+- Once the far end is V.32, our rate signals after R1 and our E are in
+  V.32's format: B4 clear, B8 with 9600 (`v32_rate_word_v32`,
+  `v32_word_rates_far`, `v32_word_bis`, new). V.32bis far ends, terbo or
+  not, are unchanged, sample for sample. The policy's rates against a
+  V.32 far end are 4800 and 9600 (was 4800); still no renegotiation.
+- `v32_set_v32` (new, for tests): this library's V.32 engine made a V.32
+  modem.
+
 ## 0.8.10 (2026-12-09)
 
 V.FC answering a WebTV box (a Rockwell chipset): a field call ended

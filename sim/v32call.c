@@ -573,6 +573,17 @@ static unsigned rate_word(unsigned rates)
     return w;
 }
 
+/* V.32's own (Table 6/V.32): B4 2400 (for further study: never set here),
+ * B5 4800, B6 9600, B8 trellis coding at the highest rate of B4-6, B9-14
+ * 0 0 1 0 0 0; B4 and B8 both one is V.32bis's mark, which this never sends */
+static unsigned rate_word_v32(unsigned rates)
+{
+    unsigned w = 0x0111u;                   /* 0000 ---1 ---1 0001 */
+    if (rates & 1) w |= 1u << 10;           /* B5: 4800 */
+    if (rates & 4) w |= 1u << 9 | 1u << 7;  /* B6: 9600, B8: trellis coded */
+    return w;
+}
+
 static unsigned word_rates(unsigned w)
 {
     return ((w >> 10) & 1) | ((w >> 6) & 1) << 1 | ((w >> 9) & 1) << 2 | ((w >> 5) & 1) << 3 | ((w >> 3) & 1) << 4
@@ -614,6 +625,18 @@ void v32call_init(v32call_t *c, const vc_cfg *cfg)
 }
 
 void v32call_set_reserved(v32call_t *c, unsigned bits) { c->rsv = bits & 0xFFFFu; }
+
+void v32call_set_v32(v32call_t *c)
+{
+    c->v32 = 1;
+    c->cfg.rates &= 1 | 4;
+}
+
+void v32call_set_deaf(v32call_t *c, int min_ac, int skip)
+{
+    c->rev_min_ac = min_ac > 0 ? min_ac : 0;
+    c->rev_skip = skip > 0 ? skip : 0;
+}
 
 int v32call_retrain(v32call_t *c)
 {
@@ -662,7 +685,7 @@ static void tx_control(v32call_t *c)
         if (c->seg > c->trn_run) {
             c->erle_db = 10 * log10((c->ec_in + 1e-9) / (c->ec_out + 1e-9));
             c->mu = 0;
-            t->rword = rate_word(c->cfg.rates & word_rates(c->r1)) | c->rsv;
+            t->rword = (c->v32 ? rate_word_v32 : rate_word)(c->cfg.rates & word_rates(c->r1)) | c->rsv;
             vc_tx_set(t, VC_RATE); go(c, VCS_R2); c->seg = 1;
             c->s_run = 0;
         }
@@ -674,7 +697,7 @@ static void tx_control(v32call_t *c)
             c->rate = -1;
             for (k = 0; k < VC_NRATES; k++) if (common & (1u << k)) c->rate = k;
             if (c->rate < 0) { vc_tx_set(t, VC_SILENCE); go(c, VCS_FAILED); break; }
-            t->rword = rate_word(1u << c->rate) | 0xF000u | c->rsv;
+            t->rword = (c->v32 ? rate_word_v32 : rate_word)(1u << c->rate) | 0xF000u | c->rsv;
             go(c, VCS_E); c->seg = 1;
         }
         break;
@@ -696,6 +719,10 @@ static void rx_control(v32call_t *c)
 {
     switch (c->state) {
     case VCS_AA:
+        /* v32call_set_deaf: a reversal not taken, AA goes on (ac_run: half
+         * symbols of AC, held still over the reversal itself) */
+        if (c->rev_count >= 1 && c->ac_run < 2 * c->rev_min_ac) c->rev_count = 0;
+        else if (c->rev_count >= 1 && c->rev_skip > 0) { c->rev_skip--; c->rev_count = 0; }
         if (c->rev_count >= 1) {
             c->t_rev1 = c->rev_t - (long)lrint(VC_REV_LAT);
             go(c, VCS_AA64);

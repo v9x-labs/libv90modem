@@ -90,27 +90,27 @@ static int32_t margin_db10(int32_t mse, int32_t thr)
  * rates as enabled; answering, the caller's R2, which also left out what
  * its receiver did not take then: R2 is a subset of what it has). For a
  * raise: ours, calling within R1 (an answerer cannot know what its caller
- * has above R2; the far R5 says). With a V.32 peer 4800 alone; the rate in
- * use always. */
+ * has above R2; the far R5 says). With a V.32 peer 4800 and 9600 at most
+ * (v32_word_rates_far); the rate in use always. */
 static unsigned rates_both(const v32_t *m)
 {
     unsigned a = m->cfg.rates;
-    if (m->call) { if (m->r1_word) a &= v32_word_rates(m->r1_word); }
+    if (m->call) { if (m->r1_word) a &= v32_word_rates_far(m->r1_word); }
     else if (m->r2_rates) a &= m->r2_rates;
-    if (m->v32_only) a &= V32_R4800;
+    if (m->v32_only) a &= V32_R4800 | V32_R9600;
     return a | (m->rate >= 0 ? 1u << m->rate : 0u);
 }
 
 static unsigned rates_try(const v32_t *m)
 {
     unsigned a = m->cfg.rates;
-    if (m->call && m->r1_word) a &= v32_word_rates(m->r1_word);
+    if (m->call && m->r1_word) a &= v32_word_rates_far(m->r1_word);
     /* V.32terbo: a caller whose R2 had neither B13 nor B14 has neither
      * (V.32bis sends them 0); a raise to one would only be held at 14400 by
      * its R5, again at every hold-off. A terbo caller that left them out for
      * its receiver's sake raises by its own policy (it knows our R1) */
     if (!m->call && m->r2_rates && !(m->r2_rates & V32_RTERBO)) a &= ~V32_RTERBO;
-    if (m->v32_only) a &= V32_R4800;
+    if (m->v32_only) a &= V32_R4800 | V32_R9600;
     return a | (m->rate >= 0 ? 1u << m->rate : 0u);
 }
 
