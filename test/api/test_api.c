@@ -263,8 +263,10 @@ static void test_cfg(void)
         /* 0.8.0 (F15): ARMv5 uClibc and ARMv7 musl under qemu, CI's armv7hf;
          * 0.9.0: 8 more with qc_level_db10 (v90m_cfg 64 -> 68);
          * 8 more with the echo search's two pointers (clang's armv5te
-         * layout); 0.8.11: 16 more with the spectrograms' attach */
-        size_t expect = 107024, was = 118512;
+         * layout); 0.8.11: 16 more with the spectrograms' attach;
+         * 0.8.12: 8 more on 32-bit ARM with V.92's wider upstream design
+         * (#95; x86-64 unchanged, by padding) */
+        size_t expect = 107032, was = 118512;
 #else
         size_t expect = v90m_mem_size(), was = expect + 11480;
 #endif
