@@ -38,7 +38,7 @@ mode=${1:-}
 case $mode in check|record|agree) ;; *) echo "usage: tools/cost-check.sh check|record|agree" >&2; exit 2 ;; esac
 A5=${A5:-$(ls -d "$ROOT"/../toolchains/armv5-eabi--uclibc--*/bin/arm-linux-gcc 2>/dev/null | head -1)}
 [ -n "$A5" ] && [ -x "$A5" ] || { echo "cost-check: no armv5 compiler (A5=$A5)"; exit 1; }
-ALL="x2 k56 v34 v90a v90c v92c v92a bell hst hst-fwd hst-back v42 x2-v42"
+ALL="x2 k56 v34 v90a v90c v92c v92a bell hst hst-fwd hst-back v42 x2-v42 spec"
 TARGETS=${TARGETS:-$ALL}
 JOBS=${JOBS:-4}
 GOLD=$ROOT/test/golden/costs.txt
@@ -71,12 +71,13 @@ bell\1 \3/p' ;;
                  s/^V\.42, V\.42 bis: \([0-9]*\) ARM.*/v42.bis \1/p
                  s/^V\.42, V\.44: \([0-9]*\) ARM.*/v42.v44 \1/p' ;;
     x2-v42) sed -n 's/^x2 data mode at \([0-9]*\), V\.42 \([a-z0-9]*\): \([0-9]*\) ARM.*/x2v42.\1.\2 \3/p' ;;
+    spec) sed -n 's/^Spectrogram: \([0-9]*\) ARM.*/spec \1/p' ;;
     esac
 }
 # how many counts each target gives
 want() {
     case $1 in
-    k56|v92a) echo 1 ;; x2|v90c|v92c|hst|hst-fwd) echo 2 ;; v42) echo 3 ;;
+    k56|v92a|spec) echo 1 ;; x2|v90c|v92c|hst|hst-fwd) echo 2 ;; v42) echo 3 ;;
     v34|v90a|bell|hst-back) echo 4 ;; x2-v42) echo 6 ;; *) echo 0 ;;
     esac
 }

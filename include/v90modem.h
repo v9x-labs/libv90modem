@@ -28,8 +28,8 @@
  * v90m_renegotiate, v90m_cleardown, v90m_get_state, v90m_get_stats, v90m_get_diag,
  * v90m_get_v34_cap, v90m_get_restarts, v90m_get_k56, v90m_get_qc,
  * v90m_get_data_end, v90m_get_negotiation, v90m_get_x2, v90m_get_status, v90m_get_phase2, v90m_get_mp_snr,
- * v90m_get_echo, v90m_get_vfc, v90m_get_decision, v90m_link_report (and anything on another object: every v90m_ec_* and
- * v90m_async_* function).
+ * v90m_get_echo, v90m_get_vfc, v90m_get_decision, v90m_link_report, v90m_spec_attach to detach (both NULL)
+ * (and anything on another object: every v90m_ec_*, v90m_async_* and v90m_spec_* function).
  * v90m_reset returns V90M_ESTATE and changes nothing. v90m_destroy takes effect at the end of
  * the sample under way: no event after it, the rest of the block is
  * silence (linear 0, mu-law 0xFF, A-law 0xD5), the modem is freed (when it
@@ -1970,6 +1970,85 @@ typedef struct {
                                    member appended changes sizeof on every host */
 } v90m_phase2_t;
 int      v90m_get_phase2(const v90m_t *m, v90m_phase2_t *p, size_t size);
+
+/* ------------------------------------------- start-up spectrogram (0.8.11)
+ * A call's start-up as a picture: the level of 64 bands from 0 to 4000 Hz,
+ * 50 times a second, for the first 20 s of what one direction of the line
+ * carried. Attached to a modem (v90m_spec_attach), the modem itself feeds
+ * one spectrogram with the samples it received and one with the samples it
+ * sent, and freezes both at the first of: data mode reached (any
+ * modulation: the sample of V90M_EV_CONNECTED, not kept) or the end of the
+ * call (V90M_EV_ENDED's sample, not kept; v90m_reset, v90m_destroy and a
+ * detach end it too). That freeze is inside the library: no sample from
+ * data mode on is ever kept, whatever the host does or forgets. A frozen
+ * spectrogram holds levels only; the samples of its window are cleared.
+ * docs/api.md "The start-up spectrogram".
+ *
+ * The transform: 256 samples (32 ms) through a Hann window every 160
+ * (20 ms), a fixed-point FFT, the power of bin pairs summed: band b is FFT
+ * bins 2b and 2b + 1, centred on 62.5 b and 62.5 b + 31.25 Hz (so it
+ * reads from 62.5 b - 15.6 to 62.5 b + 46.9 Hz). Slice j covers the 256
+ * samples ending with sample 160 (j + 1) of those fed (zeros before the
+ * first). A level is the band's share of the signal's power, so that the
+ * bands of a slice add up to the signal's power: one byte, 0.5 dB steps on
+ * the library's dBm0 scale (0 dBm0 an RMS of 15770 in 16-bit linear), 0 =
+ * -100 dBm0 or less (silence), 200 = 0 dBm0 or more (255 never). A pure
+ * tone reads 0.2 to 3.0 dB under its level in its strongest band (the
+ * window's share of it there; 3.0 when it sits on the edge of two bands).
+ *
+ * Fixed size, no pointers: a host keeps one as a static or a member of its
+ * own (sizeof(v90m_spec_t) octets, 65552). Integer only; no allocation.
+ * One thread at a time per object, as the modem. */
+#define V90M_SPEC_BANDS  64                 /* 62.5 Hz each, 0 to 4000 Hz */
+#define V90M_SPEC_RATE   50                 /* slices a second: a 160-sample hop at 8 kHz */
+#define V90M_SPEC_SECS   20
+#define V90M_SPEC_SLICES (V90M_SPEC_RATE * V90M_SPEC_SECS)
+typedef struct {
+    uint32_t start_ms;      /* fed by a modem: the call's time (its own sample clock, from
+                               answer or dial: its first sample) of the first sample fed,
+                               ms. 0 after v90m_spec_init; v90m_spec_put leaves it */
+    uint16_t n;             /* slices filled, 0..V90M_SPEC_SLICES */
+    uint8_t  frozen;        /* 1: takes no more samples (v90m_spec_freeze, or the modem's
+                               freeze at data mode or the end) */
+    uint8_t  reserved0;
+    /* the window's state: the library's, never read or written by the host */
+    uint32_t fed;           /* samples taken */
+    uint16_t hop;           /* samples taken towards the next slice */
+    uint16_t reserved1;
+    int16_t  win[256];      /* the window's samples: 96 of the last slice's, then the hop */
+    int32_t  work[256];     /* the transform's work */
+    uint8_t  lvl[V90M_SPEC_SLICES][V90M_SPEC_BANDS];    /* [slice][band], slices 0..n-1 */
+} v90m_spec_t;
+/* empty, not frozen, start_ms 0. NULL: nothing */
+void   v90m_spec_init(v90m_spec_t *s);
+/* n samples, 16-bit linear at 8 kHz, into the spectrogram: a slice every
+ * 160. Nothing when it is frozen or full (V90M_SPEC_SLICES slices), or s
+ * NULL, or pcm NULL with n above 0. For a host's own samples (a recording,
+ * a test); an attached modem feeds its own */
+void   v90m_spec_put(v90m_spec_t *s, const int16_t *pcm, unsigned n);
+/* no more samples, ever (v90m_spec_init starts again); the window's
+ * samples are cleared, a partial hop is dropped. NULL: nothing */
+void   v90m_spec_freeze(v90m_spec_t *s);
+/* The modem feeds rx (the samples it receives, as linear values: the
+ * codewords of v90m_process_g711 decoded) and tx (the samples it sends,
+ * likewise), either of them NULL for none, from its next block on, and
+ * freezes both at data mode or the end of the call (above). Give
+ * v90m_spec_init'ed ones; the host reads them at any time from the same
+ * thread between blocks, and keeps them until the freeze or the detach.
+ * Both NULL: detach, freezing any attached (also from a callback). A new
+ * pair replaces the old, which is frozen. V90M_EINVAL: m NULL, or rx and tx
+ * the same; V90M_ESTATE (nothing changed): attaching from a callback, or
+ * after this call's data mode or end (the record would start after them:
+ * attach before the call's first sample to see all of its start-up) */
+int    v90m_spec_attach(v90m_t *m, v90m_spec_t *rx, v90m_spec_t *tx);
+/* The record (docs/api.md "The start-up spectrogram"): little-endian, a
+ * 14-octet header, "V9SP", version 1, V90M_SPEC_BANDS, V90M_SPEC_RATE, 0,
+ * then n (16 bits) and start_ms (32 bits); then the n slices' levels,
+ * V90M_SPEC_BANDS octets each, band 0 first. Returns the record's size,
+ * 14 + 64 n, always; it is written only when buf is not NULL and len is at
+ * least that (else nothing is written: the size needed). 0 for s NULL. */
+#define V90M_SPEC_HDR 14
+size_t v90m_spec_write(const v90m_spec_t *s, uint8_t *buf, size_t len);
 
 /* ------------------------------------- start-stop characters (V.14 basic)
  * Characters (1 start, 8 data LSB first, 1 stop, mark idle) on the bit pump
