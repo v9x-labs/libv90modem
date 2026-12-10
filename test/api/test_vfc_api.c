@@ -91,7 +91,7 @@ static void test_cfg(void)
     }
     CHECK_EQ_I(V90M_CONN_VFC, V90M_CONN_V23 + 1);
     CHECK(strcmp(v90m_conn_name(V90M_CONN_VFC), "V.FC") == 0);
-    CHECK(strcmp(v90m_conn_name((v90m_conn)(V90M_CONN_VFC + 1)), "?") == 0);
+    CHECK_EQ_I(V90M_CONN_V32, V90M_CONN_VFC + 1);      /* (Unreleased: appended after it) */
     /* off by default, either role */
     v90m_cfg_default(&c);
     CHECK(!(c.modulations & V90M_MOD_VFC));

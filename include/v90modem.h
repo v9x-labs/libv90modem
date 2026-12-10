@@ -28,7 +28,7 @@
  * v90m_renegotiate, v90m_cleardown, v90m_get_state, v90m_get_stats, v90m_get_diag,
  * v90m_get_v34_cap, v90m_get_restarts, v90m_get_k56, v90m_get_qc,
  * v90m_get_data_end, v90m_get_negotiation, v90m_get_x2, v90m_get_status, v90m_get_phase2, v90m_get_mp_snr,
- * v90m_get_echo, v90m_get_vfc, v90m_get_vfc_start, v90m_get_decision, v90m_link_report, v90m_spec_attach to detach (both NULL)
+ * v90m_get_echo, v90m_get_vfc, v90m_get_vfc_start, v90m_get_decision, v90m_get_conn, v90m_link_report, v90m_spec_attach to detach (both NULL)
  * (and anything on another object: every v90m_ec_*, v90m_async_* and v90m_spec_* function).
  * v90m_reset returns V90M_ESTATE and changes nothing. v90m_destroy takes effect at the end of
  * the sample under way: no event after it, the rest of the block is
@@ -749,7 +749,14 @@ typedef enum {
                                    one we receive (they swap at a channel reversal) */
     V90M_CONN_V23,              /* (appended) V.23: by default tx_bps 1200 answering, rx_bps 1200
                                    calling, 75 bit/s the other way (the modulation flag above) */
-    V90M_CONN_VFC               /* (appended) V.FC (V90M_MOD_VFC): one rate both ways, 14400 to 28800 bit/s */
+    V90M_CONN_VFC,              /* (appended) V.FC (V90M_MOD_VFC): one rate both ways, 14400 to 28800 bit/s */
+    /* (appended, Unreleased) the V.32 family named exactly, only by
+     * v90m_get_conn and v90m_decision.conn: v90m_state.modulation,
+     * v90m_diag.selected and v90m_decision.modulation stay V90M_CONN_V32BIS
+     * for all three, as before */
+    V90M_CONN_V32,              /* V.32: the far end's rate signal without V.32bis's bits
+                                   (B4 or B8 clear): 4800 or 9600 bit/s */
+    V90M_CONN_V32TERBO          /* V.32terbo: the rate in force 16800 or 19200 bit/s */
 } v90m_conn;
 
 typedef int  (*v90m_getbit_fn)(void *user);             /* next bit to send, 0 or 1 */
@@ -1145,9 +1152,20 @@ const char *v90m_err_name(int code);
  * not change within 0.7.x. Phases: "none", "tone", "v8", "phase2",
  * "phase3", "phase4", "train", "data". Modulations: "none", "V.21",
  * "V.22", "V.22bis", "V.90", "V.34", "V.32bis", "V.92", "Bell 103",
- * "Bell 212A", "x2", "K56flex", "HST", "V.23", "V.FC". */
+ * "Bell 212A", "x2", "K56flex", "HST", "V.23", "V.FC", "V.32",
+ * "V.32terbo". */
 const char *v90m_phase_name(v90m_phase p);
 const char *v90m_conn_name(v90m_conn c);
+/* (Unreleased) The connection in force (during a retrain the one before,
+ * after the end the last), named as exactly as the modem knows it: as
+ * v90m_state.modulation, except V90M_CONN_V32 where the far end's rate
+ * signal (R2 answering, R1 calling) had B4 or B8 clear (V.32bis Table 5
+ * Note 1: a V.32 modem), and
+ * V90M_CONN_V32TERBO where the rate in force is 16800 or 19200 bit/s (a
+ * renegotiation to 14400 or below reads V90M_CONN_V32BIS again). For a
+ * host's CONNECT line and banner, through v90m_conn_name ("V.32",
+ * "V.32terbo"). V90M_CONN_NONE for NULL. Cheap; safe from a callback. */
+v90m_conn v90m_get_conn(const v90m_t *m);
 
 /* The V.34 transmit cap's status (added in 0.6.2; V90M_OPT_V34_TX_CAP):
  * answering, V.34 (and V.34 selected by a V.90 caller's INFO1a), our
@@ -1746,7 +1764,10 @@ typedef struct {
     uint32_t    seq;            /* counts every decision this call from 1: a gap is records
                                    lost (more than four waiting, the oldest dropped). The
                                    shadow records (shadow 1) are counted on their own */
-    uint32_t    ms;             /* data mode this call, ms, at the end of the block it came in */
+    uint32_t    ms;             /* data mode this call, ms, at the end of the block it came in.
+                                   (Unreleased) A record made in a start-up, before the
+                                   call's first data mode (V90M_RULE_V92_NO_RATE): the
+                                   call's time, ms from its first sample */
     v90m_conn   modulation;
     v90m_cause  cause;
     v90m_action action;
@@ -1774,6 +1795,10 @@ typedef struct {
     int         echo_move;      /* (0.9.0, #26) the echo search's last move of a canceller,
                                    samples later (V90M_EVID_ECHO_MOVED); 0 none */
     v90m_link_counts link;      /* the host's last v90m_link_report; link.size 0: none yet */
+    v90m_conn   conn;           /* (appended, Unreleased) modulation named exactly, as
+                                   v90m_get_conn names it, by the rates above:
+                                   V90M_CONN_V32 or V90M_CONN_V32TERBO where modulation
+                                   is V90M_CONN_V32BIS; else modulation itself */
 } v90m_decision;
 /* The oldest record not yet read, taken off: returns the library's
  * sizeof(v90m_decision) (versioned by size as v90m_get_status: give

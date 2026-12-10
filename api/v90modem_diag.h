@@ -79,7 +79,7 @@ enum {
  * v90m_phase or v90m_conn needs its name in api/v90modem_diag.c and this
  * changed (tools/check-diag-names.sh checks that it is the enum's last) */
 #define DG_LAST_PHASE V90M_PHASE_DATA
-#define DG_LAST_CONN  V90M_CONN_VFC
+#define DG_LAST_CONN  V90M_CONN_V32TERBO
 #define DG_LAST_STOP  V90M_STOP_OTHER
 #define DG_LAST_STAGE V90M_STAGE_RETRAIN
 #define DG_LAST_CAUSE V90M_CAUSE_TX_AGAIN

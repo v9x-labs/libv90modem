@@ -5,7 +5,10 @@
  * (orig_renegotiate; the public API has no call for it): V90M_EV_RATES at
  * both ends, 14400, v90m_stats.renegotiations 1 / 1, no retrain. The
  * answerer's ceilings: 16800, and 14400, where terbo is not offered at all.
- * Either end without it: 14400. Linked with the development archive alone,
+ * Either end without it: 14400. (Unreleased) v90m_get_conn at both ends:
+ * V.32terbo at 16800 and 19200, V.32bis at 14400 (after the renegotiation
+ * too); a V.32 caller (its engine made V.32 as it starts): 9600, V.32 at
+ * both ends, v90m_state.modulation V.32bis. Linked with the development archive alone,
  * for the engines' handles (api/v90modem_priv.h). */
 #include <stdio.h>
 #include <string.h>
@@ -21,6 +24,7 @@ static void end_event(void *u, v90m_event ev) { if (ev == V90M_EV_RATES) ((end_t
 
 static end_t cl, an;
 static int16_t c_rx, a_rx;
+static void conn_is(v90m_conn want);
 
 #define BASE (V90M_MOD_V32BIS | V90M_MOD_V22)
 #define TERBO (BASE | V90M_MOD_V32TERBO)
@@ -106,8 +110,17 @@ static int call(const char *what, unsigned cmods, unsigned amods, int a_max, int
     CHECK_EQ_I(s1.modulation, V90M_CONN_V32BIS); CHECK_EQ_I(s2.modulation, V90M_CONN_V32BIS);
     CHECK_EQ_I(s1.tx_bps, want); CHECK_EQ_I(s1.rx_bps, want);
     CHECK_EQ_I(s2.tx_bps, want); CHECK_EQ_I(s2.rx_bps, want);
+    conn_is(want > 14400 ? V90M_CONN_V32TERBO : V90M_CONN_V32BIS);
     exchange("data");
     return 0;
+}
+
+/* (Unreleased) v90m_get_conn at both ends, printed */
+static void conn_is(v90m_conn want)
+{
+    v90m_conn c1 = v90m_get_conn(cl.m), c2 = v90m_get_conn(an.m);
+    printf("    v90m_get_conn: caller %s, answerer %s\n", v90m_conn_name(c1), v90m_conn_name(c2));
+    CHECK_EQ_I(c1, want); CHECK_EQ_I(c2, want);
 }
 
 int main(void)
@@ -140,6 +153,7 @@ int main(void)
         CHECK(cl.rates_ev > ev_c); CHECK(an.rates_ev > ev_a);
         CHECK_EQ_I(sc.renegotiations, 1); CHECK_EQ_I(sa.renegotiations, 1);
         CHECK_EQ_I(sc.retrains, 0); CHECK_EQ_I(sa.retrains, 0);
+        conn_is(V90M_CONN_V32BIS);
         exchange("after it");
         done();
     }
@@ -155,5 +169,29 @@ int main(void)
     /* either end without it */
     if (call("V.32terbo the caller only", TERBO, BASE, 0, 14400) == 0) done();
     if (call("V.32terbo the answerer only", BASE, TERBO, 0, 14400) == 0) done();
+
+    /* (Unreleased) a V.32 caller (its engine made V.32, not V.32bis, as it
+     * starts: V.32's rate signals, 4800 and 9600): 9600 both ways, and
+     * v90m_get_conn names V.32 at both ends, while v90m_state.modulation
+     * stays V90M_CONN_V32BIS */
+    end_init(&cl, V90M_ROLE_ORIGINATE, BASE, 0);
+    end_init(&an, V90M_ROLE_ANSWER, BASE, 0);
+    c_rx = a_rx = 0;
+    if (cl.m && an.m) {
+        for (k = 0; k < 8000L * 10 && v90m__orig(cl.m)->phase != ORIG_V32; k++) step();
+        CHECK_EQ_I(v90m__orig(cl.m)->phase, ORIG_V32);
+        v32_set_v32(&v90m__orig(cl.m)->e.leg.v32);
+        k = to_data(8000L * 30);
+        v90m_get_state(cl.m, &s1); v90m_get_state(an.m, &s2);
+        printf("  a V.32 caller: %s after %.2f s, caller %d/%d, answerer %d/%d bit/s, %s\n", k >= 0 ? "data" : "NO DATA",
+               k / 8000.0, s1.tx_bps, s1.rx_bps, s2.tx_bps, s2.rx_bps, v90m_conn_name(s1.modulation));
+        CHECK(k >= 0);
+        CHECK_EQ_I(s1.modulation, V90M_CONN_V32BIS); CHECK_EQ_I(s2.modulation, V90M_CONN_V32BIS);
+        CHECK_EQ_I(s1.tx_bps, 9600); CHECK_EQ_I(s2.tx_bps, 9600);
+        conn_is(V90M_CONN_V32);
+        if (k >= 0) exchange("data");
+    }
+    done();
+    CHECK_EQ_I(v90m_get_conn(NULL), V90M_CONN_NONE);
     T_REPORT("v32terbo");
 }

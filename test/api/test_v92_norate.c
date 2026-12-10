@@ -9,7 +9,11 @@
  *     V90M_OPT_V92_UP_LC they are not tried: either way one decision record,
  *     rule v92_no_rate, action retrain, cause ours (V.92 Table 30: CPd
  *     names an enabled rate or none), and the call goes on as V.90, its
- *     upstream V.34 (bit 70 of INFO1d), data in both directions;
+ *     upstream V.34 (bit 70 of INFO1d), data in both directions. (Unreleased)
+ *     The record, made in the start-up: its ms the call's time (3 s or more,
+ *     before data mode), modulation and conn V.92, tx_bps 0 or the call's
+ *     downstream, rx_bps 0, snr the PCM upstream training's (20 to 60 dB),
+ *     avg, margin and fit none;
  *   - V90M_OPT_V92_UP_LC passes the configuration's check in .options, and
  *     the rule's name is v92_no_rate.
  * The event only with V90M_OPT_DECISION_EVENTS (on here). Printed per case:
@@ -68,13 +72,25 @@ static void call(uint32_t rates, uint32_t opt, int want_v92_bps)
     v90m_get_state(e.m, &s);
     printf("%s, %d bit/s down, %d up, data at %.2f s\n", v90m_conn_name(s.modulation), s.tx_bps, s.rx_bps, data_at / 8000.0);
     while (v90m_get_decision(e.m, &d, sizeof d) > 0) {
-        printf("    record %u: %s, %s (%s)\n", (unsigned)d.seq, v90m_rule_name(d.rule), v90m_action_name(d.action),
+        printf("    record %u: %s, %s (%s)", (unsigned)d.seq, v90m_rule_name(d.rule), v90m_action_name(d.action),
                v90m_cause_name(d.cause));
         nrec++;
         if (d.rule == V90M_RULE_V92_NO_RATE) {
             norate++;
             if (d.action != V90M_ACT_RETRAIN || d.cause != V90M_CAUSE_OURS || d.shadow) bad++;
+            /* (Unreleased) made in the start-up: the call's time (before the
+             * retrain's data mode, 3 s or more into the call), V.92, the
+             * downstream the caller chose if its CPu came (0 before) and no
+             * upstream, the training's SNR; the other figures none (data
+             * mode's) */
+            printf(" at %u ms in %s (%s), %d/%d bit/s, snr %d.%d dB",
+                   (unsigned)d.ms, v90m_conn_name(d.modulation), v90m_conn_name(d.conn), d.tx_bps, d.rx_bps,
+                   d.snr_db10 / 10, d.snr_db10 % 10);
+            if (d.ms < 3000 || d.ms >= (uint32_t)(data_at / 8) || d.modulation != V90M_CONN_V92 || d.conn != V90M_CONN_V92
+                || (d.tx_bps != 0 && d.tx_bps != s.tx_bps) || d.rx_bps != 0 || d.snr_db10 < 200 || d.snr_db10 > 600
+                || d.avg_db10 != V90M_NA || d.margin_db10 != V90M_NA || d.fit_bps != V90M_NA) bad++;
         }
+        printf("\n");
     }
     CHECK(data_at >= 0);
     CHECK_EQ_I(bad, 0);
