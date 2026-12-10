@@ -118,6 +118,54 @@ uint32_t vfc_seq2_len(const vfc_seq2_t *c)
     return (uint32_t)c->ones1 + VFC_MSG_BITS + c->ones2 + 8u + 16u * c->r_reps + 16u * c->e_reps;
 }
 
+/* ---- the far end's message (spec 6.2) ---- */
+
+#define MSG_HDR16 0xD59Bu       /* 1101010110011011, the first bit high */
+enum { MSGRX_SEEK, MSGRX_REC, MSGRX_HDR, MSGRX_DONE };
+
+void vfc_msgrx_init(vfc_msgrx_t *m)
+{
+    unsigned i;
+    m->hsr = 0; m->acc = 0; m->state = MSGRX_SEEK; m->n = 0; m->bits = 0; m->bad = 0;
+    for (i = 0; i < VFC_MSG_BLOCKS; i++) m->rec[i] = 0;
+}
+
+void vfc_msgrx_bit(vfc_msgrx_t *m, unsigned bit)
+{
+    m->hsr = (m->hsr << 1) | (bit & 1u);
+    switch (m->state) {
+    case MSGRX_SEEK:
+        if ((m->hsr & 0xFFFFFFu) == (0xFF0000u | MSG_HDR16)) { m->state = MSGRX_REC; m->bits = 0; m->acc = 0; }
+        break;
+    case MSGRX_REC:
+        m->acc = (m->acc << 1) | (bit & 1u);
+        if (++m->bits == 24) {
+            m->rec[m->n++] = m->acc;
+            m->state = m->n == VFC_MSG_BLOCKS ? MSGRX_DONE : MSGRX_HDR;
+            m->bits = 0;
+        }
+        break;
+    case MSGRX_HDR:
+        if (++m->bits == 16) {
+            if ((m->hsr & 0xFFFFu) == MSG_HDR16) { m->state = MSGRX_REC; m->bits = 0; m->acc = 0; }
+            else { m->bad = 1; m->state = MSGRX_DONE; }
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+int vfc_msgrx_done(const vfc_msgrx_t *m) { return m->state == MSGRX_DONE; }
+
+int vfc_msgrx_zero(const vfc_msgrx_t *m)
+{
+    unsigned i;
+    if (m->n != VFC_MSG_BLOCKS || m->bad) return 0;
+    for (i = 0; i < VFC_MSG_BLOCKS; i++) if (m->rec[i] & 0xFFFFFu) return 0;
+    return 1;
+}
+
 /* ---- the differential segment received ---- */
 
 void vfc_tdem_init(vfc_tdem_t *d, int poly, unsigned q_prev)

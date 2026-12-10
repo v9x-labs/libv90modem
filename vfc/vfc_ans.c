@@ -66,6 +66,23 @@
  *   its switch, with no upper bound seen; 8.75 s is six times that bound,
  *   and our R goes on meanwhile (R_REPS). Nothing else times the wait:
  *   ANS_VFC has no phase backstop (modem/answer.c phase_budget) */
+/* (0.8.13) the same waits for every caller that trains after us (s_late:
+ * its S heard once our zeros were cut, in our silence), mark or none: a
+ * D-Modem (a Rockwell implementation, no mark) does, and a WebTV whose
+ * mark was not heard would. A Courier trains over our zeros and keeps
+ * 0.8.10's start-up. Over our silence the S watch's reference is our
+ * echo's residue and its floor S_FLOOR_WEBTV, for every caller.
+ * KNOWN_BAD_MAX: a lock on the caller's training 1 failed by the end of
+ * its absolute segment (a quarter of the 679 known symbols checked off; 0
+ * on the Courier's, WebTV's and D-Modem's recorded calls, 503 on a WebTV
+ * field call of 2026-12-10 that then heard a false switch at 6525 and
+ * failed VFCA_ERR_NO_E 11 s later): dropped, the S watch again */
+#define KNOWN_BAD_MAX   170
+/* "in our silence": LATE_AFTER after our zeros were cut (VFCA_WAIT). A
+ * Courier's S is heard over them or within 15 ms of their end in test_ans
+ * (our zeros 79 ms, its S 12 ms after our switch reached it); the late
+ * WebTV of test_ans at 54-64 ms, D-Modem's on a local SIP call at 169 ms */
+#define LATE_AFTER      MS8(40)
 #define S_FLOOR_WEBTV   (12400LL * E_BLOCK)
 #define S_WAIT_WEBTV    MS8(3000)
 #define E_AFTER_SW_WEBTV 30000
@@ -108,6 +125,11 @@ static int tone_tick(vfc_tone_t *t, int16_t x)
 /* ---- the engine ---- */
 
 static void enter(vfc_ans_t *v, int state) { v->state = (uint8_t)state; v->t = 0; v->t_end = -1; }
+/* (0.8.13) our zeros gone LATE_AFTER ago (none of a Courier's S then to
+ * come over them), the adaptations on */
+static int in_silence(const vfc_ans_t *v) { return v->webtv_t1 && v->state == VFCA_WAIT && v->t > LATE_AFTER; }
+/* a WebTV's waits: its mark heard, or (0.8.13) its S in our silence */
+static int waits_late(const vfc_ans_t *v) { return v->webtv_on || (v->webtv_t1 && v->s_late); }
 static void fail(vfc_ans_t *v, int err) { enter(v, VFCA_FAILED); v->err = (uint8_t)err; }
 
 static int16_t clip_gain(int gain_q12) { return (int16_t)(gain_q12 < 0 ? 0 : gain_q12 > 32767 ? 32767 : gain_q12); }
@@ -144,6 +166,8 @@ void vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn p
     v->win = 0; v->nbits = 0; v->r_far = v->e_far = 0;
     v->rx_sw = -1; v->sw_ones = 0; v->sw_zeros = 0;
     v->rx_data_at = -1; v->known_bad = 0;
+    v->s_late = 0; v->s_drops = 0; v->drop_bad = 0;
+    vfc_msgrx_init(&v->msg);
     /* our sequence 2 (6.2): 506 ones, the message, 36 ones, 01010101,
      * R x 36 and on (our rates: set when it begins), E x 4 (the caller's
      * E's rate: set when it is heard) */
@@ -223,6 +247,20 @@ static void cd_push(vfc_ans_t *v)
     if (v->clr_sym < VFC_CD_END) v->clr_sym++;
 }
 
+/* (0.8.13) the receiver did not lock on what the S watch heard: drop it,
+ * the receiver back to its start, and watch for an S again within the
+ * same wait (VFCA_WAIT's; its S-bar timed from the new S) */
+static void relisten(vfc_ans_t *v)
+{
+    v->drop_bad = (uint16_t)(v->known_bad > UINT16_MAX ? UINT16_MAX : v->known_bad);
+    if (v->s_drops < UINT8_MAX) v->s_drops++;
+    v->known_bad = 0;
+    v->s_heard = v->synced = 0;
+    v->e_acc = 0; v->e_n = 0; v->e_run = 0;
+    v->far_acc = 0; v->far_n = 0;
+    vfc_rx_init(&v->rx, &v->shell, V34_GPC, v->put, v->user);
+}
+
 /* the receiver's symbol k (spec 7.7) */
 static void rx_symbol(vfc_ans_t *v)
 {
@@ -236,7 +274,10 @@ static void rx_symbol(vfc_ans_t *v)
             v->known_bad += d != q;
         }
         vfc_rx_known(&v->rx, q, QRX_EQ | QRX_CARRIER | (k > 300 ? QRX_TIMING : 0), k < 600 ? 10 : 11);
-        if (k == RX_KNOWN - 1) vfc_tdem_init(&v->tdem, V34_GPC, q);
+        if (k == RX_KNOWN - 1) {
+            if (v->webtv_t1 && v->known_bad > KNOWN_BAD_MAX) { relisten(v); return; }
+            vfc_tdem_init(&v->tdem, V34_GPC, q);
+        }
         return;
     }
     if (v->rx_data_at < 0) {
@@ -246,7 +287,10 @@ static void rx_symbol(vfc_ans_t *v)
         for (i = 0; i < 2; i++) {
             unsigned bit = (b >> i) & 1u;
             v->win = (v->win >> 1) | ((uint64_t)bit << 63);
-            if (v->rx_sw >= 0) continue;
+            if (v->rx_sw >= 0) {
+                if (v->webtv_t1 && !vfc_msgrx_done(&v->msg)) vfc_msgrx_bit(&v->msg, bit);
+                continue;
+            }
             if (bit) { if (v->sw_ones < SW_ONES) v->sw_ones++; v->sw_zeros = 0; }
             else if (v->sw_ones >= SW_ONES && ++v->sw_zeros == SW_ZEROS) v->rx_sw = k - 7;
         }
@@ -288,7 +332,7 @@ static void rx_symbol(vfc_ans_t *v)
             }
         }
         if (v->rx_sw < 0 && k > SW_LATE) fail(v, VFCA_ERR_NO_SWITCH);
-        else if (v->rx_sw >= 0 && k > v->rx_sw + (v->webtv_on ? E_AFTER_SW_WEBTV : E_AFTER_SW)) fail(v, VFCA_ERR_NO_E);
+        else if (v->rx_sw >= 0 && k > v->rx_sw + (waits_late(v) ? E_AFTER_SW_WEBTV : E_AFTER_SW)) fail(v, VFCA_ERR_NO_E);
         return;
     }
     /* the far's cleardown heard: nothing more to decode; our carrier held
@@ -338,13 +382,16 @@ static void s_watch(vfc_ans_t *v, int16_t rx)
         v->e_base += v->e_acc; v->e_blocks++;
     } else if (v->sym >= v->t1_sw && v->e_blocks > 0) {
         int64_t base = v->e_base / v->e_blocks, floor = E_FLOOR;
-        if (v->webtv_on && v->res_n > 0) { base = v->res_acc * E_BLOCK / v->res_n; floor = S_FLOOR_WEBTV; }
+        if ((v->webtv_on || in_silence(v)) && v->res_n > 0) {
+            base = v->res_acc * E_BLOCK / v->res_n; floor = S_FLOOR_WEBTV;
+        }
         v->e_run = (v->e_acc > floor && v->e_acc > 4 * base) ? (uint8_t)(v->e_run + 1) : 0;
         if (v->e_acc > v->s_peak) v->s_peak = v->e_acc;
         if (v->e_run >= 2) {
             v->s_heard = 1;
             v->t_end = v->t + S_CUT - E_BLOCK;
             v->s_at = v->t1_n;
+            v->s_late = (uint8_t)in_silence(v);
         }
     }
     v->e_acc = 0; v->e_n = 0;
@@ -493,8 +540,8 @@ static int16_t tick_state(vfc_ans_t *v, int16_t rx)
         y = vfc_mod_out(&v->mod);
         if (!v->s_heard) {
             s_watch(v, rx);
-            if (v->t > (v->webtv_on ? S_WAIT_WEBTV : (ZEROS_MAX - ZEROS_CUT) * 7 / 3)) fail(v, VFCA_ERR_NO_S);
-        } else if (!v->synced && (v->webtv_on ? v->t1_n - v->s_at : v->t) > SBAR_MAX) fail(v, VFCA_ERR_NO_SBAR);
+            if (v->t > (waits_late(v) ? S_WAIT_WEBTV : (ZEROS_MAX - ZEROS_CUT) * 7 / 3)) fail(v, VFCA_ERR_NO_S);
+        } else if (!v->synced && (waits_late(v) ? v->t1_n - v->s_at : v->t) > SBAR_MAX) fail(v, VFCA_ERR_NO_SBAR);
         break;
     case VFCA_SEQ2:
         while (vfc_mod_want(&v->mod)) {

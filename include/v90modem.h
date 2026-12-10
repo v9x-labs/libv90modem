@@ -724,9 +724,14 @@ typedef enum {
  * and over -43 dBm0, for 3 s after our training 1; S-bar timed from its
  * S) and for its E (30000 symbols, 8.75 s, after its switch; a Courier's
  * 3700), as two field calls on 0.8.11 showed a WebTV train after us and
- * send its E late. Nothing else of the training or the call changes, and
- * a caller without the mark gets the same call as before, sample for
- * sample. With the bit, every caller gets 0.8.10's start-up: the switch at
+ * send its E late. (0.8.13) The same waits to a caller without the mark
+ * that trains after us (its S heard 40 ms or more after our zeros, in our
+ * silence: D-Modem does), the S watch over our silence as a WebTV's for
+ * every caller, a failed lock on the caller's training dropped and its S
+ * listened for again, and the caller's message records read for
+ * v90m_get_vfc_start. A Courier (its S over our zeros, its lock sound)
+ * gets the same call as before. With the bit, every caller gets 0.8.10's
+ * start-up: the switch at
  * 8191 and a Courier's S watch and waits; the mark is still heard and
  * logged (v90m_get_vfc_start). Calling: ignored (docs/api.md "V.FC's
  * start-up diagnosis") */
@@ -1911,6 +1916,20 @@ typedef struct {
     int      e_after_sw;        /* the caller's E heard, symbols after its switch (rx_sw;
                                    a Courier's some 2700, a WebTV's waited for to 30000);
                                    -1 none */
+    /* (0.8.13, appended) with the adaptations on (not
+     * V90M_OPT_NO_VFC_WEBTV_T1): a caller that trains after our training
+     * 1 gets a WebTV's waits, mark or none; a lock that failed is dropped
+     * and listened for again; the caller's message is read */
+    int      s_late;            /* 1: its S heard in our silence, after our zeros (a WebTV's
+                                   and D-Modem's way; a Courier's comes over our zeros) */
+    int      s_drops;           /* locks dropped: the receiver's decisions on its absolute
+                                   segment off more than 170 of 679 times (known_bad then
+                                   counts again from the next S) */
+    int      drop_bad;          /* the last dropped lock's known_bad; 0 none */
+    int      n_rec;             /* the records of its sequence 2's message read, 6 at most */
+    uint32_t rec[6];            /* each tag << 20 | value as sent (the first bit high): a
+                                   Courier's values 0, a WebTV's not (spec 12.7, unsupported
+                                   by us; logged only) */
 } v90m_vfc_start;
 int      v90m_get_vfc_start(const v90m_t *m, v90m_vfc_start *s, size_t size);
 

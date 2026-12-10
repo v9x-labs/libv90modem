@@ -26,12 +26,35 @@ typedef struct { src_t g; sink_t s; } io_t;
 static int io_get(void *u) { return src_bit(&((io_t *)u)->g); }
 static void io_put(void *u, int bit) { sink_bit(&((io_t *)u)->s, bit); }
 
-/* silent_t1: the caller's training 1 and all after it unheard (it runs on) */
+/* silent_t1: the caller's training 1 and all after it unheard (it runs on).
+ * (0.8.13) decoy: once started (decoy_n 0), a burst over the caller's
+ * line that looks like a training 1's start, S and S-bar, then DECOY_JUNK
+ * symbols of no training (what a lock can be taken on and fail) */
 static int silent_t1;
+#define DECOY_JUNK 1000
+static int decoy_n = -1;
+static vfc_mod_t decoy_mod;
+static vfc_trn_t decoy_trn;
+static uint32_t decoy_seed;
+static int16_t decoy_tick(void)
+{
+    if (decoy_n < 0) return 0;
+    if (decoy_n == 0) { vfc_mod_init(&decoy_mod, 2053); vfc_trn_init(&decoy_trn, V34_GPC, VFC_S1_LEN); decoy_seed = 0xDEC0u; }
+    while (vfc_mod_want(&decoy_mod)) {
+        if (decoy_n < VFC_S1_LEN + VFC_SBAR_LEN) vfc_mod_push_q(&decoy_mod, vfc_trn_next(&decoy_trn, 3));
+        else if (decoy_n < VFC_S1_LEN + VFC_SBAR_LEN + DECOY_JUNK) {
+            decoy_seed = decoy_seed * 1103515245u + 12345u;
+            vfc_mod_push_q(&decoy_mod, decoy_seed >> 30);
+        } else vfc_mod_push(&decoy_mod, 0, 0);
+        decoy_n++;
+    }
+    return vfc_mod_out(&decoy_mod);
+}
 static double caller_tick(void *u, double rxd)
 {
     long q = lrint(rxd);
     int16_t y = vfccall_tick(u, (int16_t)(q > 32767 ? 32767 : q < -32768 ? -32768 : q));
+    y = (int16_t)(y + decoy_tick());
     return silent_t1 && ((const vfccall_t *)u)->stage > 0 ? 0 : y;
 }
 
@@ -63,7 +86,17 @@ static int compare(const uint8_t *got, uint32_t n_got, uint32_t seed, uint32_t n
  * hear an S in our echo and the noise: VFCA_ERR_NO_S), and one with no E
  * (VFCA_ERR_NO_E at its switch + E_AFTER_SW_WEBTV) */
 enum { PEER_COURIER, PEER_WEBTV, PEER_NO_E, PEER_NO_SWITCH, PEER_WEBTV_OFF, PEER_MARK_OFF,
-       PEER_LATE, PEER_LATE_12, PEER_LATE_SILENT, PEER_LATE_NO_E };
+       PEER_LATE, PEER_LATE_12, PEER_LATE_SILENT, PEER_LATE_NO_E,
+       PEER_PLAIN_LATE, PEER_PLAIN_LATE_OFF, PEER_DECOY, PEER_DECOY_OFF };
+/* (0.8.13) a caller in a Courier's layout and frames, no mark, that
+ * trains after us and sends its E late (as D-Modem trains, on a local SIP
+ * call): our late waits by its S in our silence, not by a mark; our
+ * adaptations off (VFCA_ERR_NO_E at its switch + 3700). And the same 1.2
+ * s later still, a decoy (decoy_tick) 100 ms after our zeros: the lock on
+ * the decoy dropped and the caller's own S heard; off: the decoy's lock
+ * kept and the call lost */
+static int plain_late(int peer) { return peer >= PEER_PLAIN_LATE; }
+static int adapt_off(int peer) { return peer == PEER_PLAIN_LATE_OFF || peer == PEER_DECOY_OFF; }
 #define LATE_ABS 18000
 static int late(int peer) { return peer == PEER_LATE || peer == PEER_LATE_12 || peer == PEER_LATE_SILENT || peer == PEER_LATE_NO_E; }
 typedef struct { const char *name; double echo_db, c_echo_db, noise, foff, ppm; int mulaw, delay, off3429, rate, max, peer; } call_case;
@@ -98,6 +131,12 @@ static void test_call(const call_case *cc)
         c.tx_gain = cc->peer == PEER_LATE_12 ? 1029 : 2053;    /* -12 dB, -6 dB */
     }
     silent_t1 = cc->peer == PEER_LATE_SILENT;
+    decoy_n = -1;
+    if (plain_late(cc->peer)) {
+        vfccall_late(&c, LATE_ABS);
+        c.tx_gain = 2053;
+        if (cc->peer == PEER_DECOY || cc->peer == PEER_DECOY_OFF) c.t1_wait = 1200 * 8;
+    }
     if (cc->peer == PEER_MARK_OFF) { c.cx = WEBTV_CX; c.cx_reps = 5; }
     if (cc->peer == PEER_NO_E || cc->peer == PEER_LATE_NO_E) c.s2.e_reps = 0;
     if (cc->peer == PEER_NO_SWITCH) c.t1_sw = INT32_MAX;
@@ -107,7 +146,7 @@ static void test_call(const call_case *cc)
     io.g.s = 0x5EED1u; io.g.n = 0; io.s.b = got_a; io.s.n = 0; io.s.max = NBITS;
     vfc_ans_init(&v, 4096, io_get, io_put, &io);
     if (cc->max) vfc_ans_line(&v, -1, cc->max);
-    if (cc->peer == PEER_WEBTV_OFF || cc->peer == PEER_MARK_OFF) vfc_ans_webtv(&v, 0);
+    if (cc->peer == PEER_WEBTV_OFF || cc->peer == PEER_MARK_OFF || adapt_off(cc->peer)) vfc_ans_webtv(&v, 0);
     memset(&cfg, 0, sizeof cfg);
     cfg.loss_db = 6; cfg.delay = cc->delay; cfg.mulaw = cc->mulaw;
     cfg.near_db = cc->echo_db; cfg.c_near_db = cc->c_echo_db; cfg.far_db = cfg.c_far_db = 300;
@@ -125,6 +164,7 @@ static void test_call(const call_case *cc)
             continue;
         }
         a_tx = vfc_ans_tick(&v, a_rx);
+        if ((cc->peer == PEER_DECOY || cc->peer == PEER_DECOY_OFF) && decoy_n < 0 && v.state == VFCA_WAIT && v.t == 800) decoy_n = 0;
         if (data_n < 0 && vfc_ans_data(&v)) { data_n = n; end = n + 6 * FS; }
         if (v.state == VFCA_FAILED) break;
     }
@@ -169,6 +209,36 @@ static void test_call(const call_case *cc)
         CHECK(v.t1_n > (8373 + 271) * 7 / 3 + 3000 * 8 - 40 && v.t1_n < (8373 + 271) * 7 / 3 + 3000 * 8 + 40);
         CHECK(data_n < 0);
         return;
+    }
+    if (plain_late(cc->peer)) {
+        printf("  no mark: its S %s %.3f s into our training 1 (our zeros ended at %.3f s), late %d; locks dropped %u (the last's misses %u),"
+               " known-symbol misses %u; its switch at %d, E %d symbols after it; records %u%s\n",
+               v.s_heard ? "heard" : "last heard", v.s_at / 8000.0, (8628 + 271) * 7 / 3 / 8000.0, v.s_late, (unsigned)v.s_drops,
+               (unsigned)v.drop_bad, (unsigned)v.known_bad, (int)v.rx_sw,
+               v.rx_data_at >= 0 ? (int)(v.rx_data_at - 1 - v.rx_sw) : -1, (unsigned)v.msg.n, vfc_msgrx_zero(&v.msg) ? " zero" : "");
+        CHECK_EQ_I(v.webtv, 0);
+        if (cc->peer == PEER_PLAIN_LATE_OFF) {
+            /* 0.8.12's waits: its E not by its switch + 3700 */
+            CHECK_EQ_I(v.s_late, 0);
+            CHECK_EQ_I(v.state, VFCA_FAILED); CHECK_EQ_I(v.err, VFCA_ERR_NO_E);
+            CHECK_EQ_I(v.rx.q.nsym - 1, 8191 + 3701);
+            CHECK(data_n < 0);
+            return;
+        }
+        if (cc->peer == PEER_DECOY_OFF) {
+            /* the decoy's lock kept: no call */
+            CHECK_EQ_I(v.s_drops, 0);
+            CHECK_EQ_I(v.state, VFCA_FAILED);
+            CHECK(data_n < 0);
+            return;
+        }
+        CHECK_EQ_I(v.s_late, 1);
+        CHECK(v.s_at > (8628 + 271) * 7 / 3 + 320);
+        CHECK_EQ_I(v.s_drops, cc->peer == PEER_DECOY ? 1 : 0);
+        if (cc->peer == PEER_DECOY) CHECK(v.drop_bad > 170);
+        CHECK(v.known_bad < 10);
+        CHECK(v.rx_data_at - 1 - v.rx_sw > 3700 + 15000);
+        CHECK_EQ_I(v.msg.n, 6); CHECK(vfc_msgrx_zero(&v.msg));
     }
     if (cc->peer == PEER_NO_SWITCH) {
         /* ones on and on: no switch by a Courier's + 500 symbols, nothing
@@ -305,6 +375,13 @@ int main(void)
             { "late WebTV unheard, echo", 12, 25, -50, 0.0, 0, 1, 120, 0, 0, 0, PEER_LATE_SILENT },
             { "late WebTV unheard, clean", 300, 300, -70, 0.0, 0, 0, 40, 0, 0, 0, PEER_LATE_SILENT },
             { "late WebTV, no E", 25, 25, -50, 2.0, -20, 1, 120, 0, 0, 0, PEER_LATE_NO_E },
+            /* (0.8.13) late without the mark; a decoy before its S; each
+             * with our adaptations off */
+            { "late, no mark, a line", 25, 25, -50, 2.0, -20, 1, 120, 0, 0, 0, PEER_PLAIN_LATE },
+            { "late, no mark, echo", 12, 25, -50, 0.0, 0, 1, 120, 0, 0, 0, PEER_PLAIN_LATE },
+            { "late, no mark, adaptations off", 25, 25, -50, 2.0, -20, 1, 120, 0, 0, 0, PEER_PLAIN_LATE_OFF },
+            { "late, no mark, a decoy first", 25, 300, -50, 2.0, -20, 1, 120, 0, 0, 0, PEER_DECOY },
+            { "late, no mark, a decoy first, adaptations off", 25, 300, -50, 2.0, -20, 1, 120, 0, 0, 0, PEER_DECOY_OFF },
         };
         for (i = 0; i < sizeof peers / sizeof peers[0]; i++) test_call(&peers[i]);
     }

@@ -83,7 +83,10 @@
  *               "vfc: Ck BITS xCOPIES" for each of the caller's frames C0-C4
  *               and "vfc: Ak BITS" for each of ours A0-A6 (frame bits 15-39
  *               as sent); a run whose caller sent no 800 Hz prints nothing
- *               more
+ *               more. With VFC_START set in the environment, one line more:
+ *               "vfc start: ..." from v90m_get_vfc_start (the start-up's
+ *               diagnosis: error, switches, R, line, misses, mark, S, E,
+ *               late, drops, the caller's records, the last bits)
  *   -M         in data mode transmit mark only (binary 1, the idle line)
  *               in place of what the V.42 endpoint sends: "our transmit
  *               differs in 0" then proves the recording modem sent nothing
@@ -506,6 +509,18 @@ static void vfc_report(const v90m_t *m)
     for (i = 0; i < 5; i++) { printf("vfc: C%d ", i); vfc_bits(f.c[i]); printf(" x%d\n", f.c_copies[i]); }
     for (i = 0; i < 7; i++) {
         printf("vfc: A%d ", i); vfc_bits(f.a[i]); printf("\n");
+    }
+    if (getenv("VFC_START")) {
+        /* the start-up's diagnosis (v90m_get_vfc_start), on request only */
+        v90m_vfc_start s;
+        (void)v90m_get_vfc_start(m, &s, sizeof s);
+        printf("vfc start: %s, switch %d (ours %d), R %04X ours %04X line %.1f dB, misses %d, mark %d, "
+               "S %d ms %.1f dBm0 (residue %.1f) late %d, drops %d (%d), E +%d, records %d:",
+               s.error ? v90m_err_name(s.error) : "ok", s.rx_sw, s.t1_sw, (unsigned)s.r_far, (unsigned)s.r_ours,
+               s.line_db10 / 10.0, s.known_bad, s.webtv, s.s_ms, s.s_dbm10 / 10.0, s.res_dbm10 / 10.0, s.s_late,
+               s.s_drops, s.drop_bad, s.e_after_sw, s.n_rec);
+        for (i = 0; i < s.n_rec && i < 6; i++) printf(" %06X", (unsigned)s.rec[i]);
+        printf(", last %d bits %016llX\n", s.win_bits, (unsigned long long)s.win);
     }
 }
 

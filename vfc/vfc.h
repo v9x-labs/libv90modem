@@ -317,6 +317,16 @@ uint32_t vfc_seq2_len(const vfc_seq2_t *c);
 int      vfc_rate_ok(unsigned r);
 /* the bit/s an E names; 0: not an E, or not exactly one rate */
 int      vfc_rate_e_bps(unsigned e);
+/* The far end's message read from its sequence 2's bits (spec 6.2): eight
+ * ones and the header, then each record (the 4-bit tag and the 20-bit
+ * value, rec[i] = tag << 20 | value as sent, the first bit high) and the
+ * header again, six times. n: records read; bad: a header missing between
+ * two (the rest not read). Records zero (12.7): six read, every value 0 */
+typedef struct { uint32_t hsr, acc, rec[VFC_MSG_BLOCKS]; uint8_t state, n, bits, bad; } vfc_msgrx_t;
+void     vfc_msgrx_init(vfc_msgrx_t *m);
+void     vfc_msgrx_bit(vfc_msgrx_t *m, unsigned bit);
+int      vfc_msgrx_done(const vfc_msgrx_t *m);          /* 1: six read, or a header missing */
+int      vfc_msgrx_zero(const vfc_msgrx_t *m);
 
 /* The differential segment received: q in, the two descrambled data bits
  * out (the first in bit 0). The descrambler runs on the line's own bits, so
