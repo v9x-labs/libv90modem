@@ -163,6 +163,7 @@ values. The rule:
 | `V90M_OPT_V32_SLIP_REPAIR` | 0x1000 | (added in 0.9.0, #58) in `.options` only (in `.modulations` 0x1000 is `V90M_MOD_V32TERBO`), off by default, either role, V.32bis and V.32terbo: the slip watch, a sample dropped or repeated on a packet bearer repaired in place; see "The slip watch" |
 | `V90M_OPT_RETRAIN_CLEAN` | 0x0040 | (added in 0.9.0, #30) in `.options` only (in `.modulations` 0x0040 is `V90M_MOD_BELL103`), off by default, either role, V.34 when V.8 chose it and the V.90 / V.92 answerer's V.34 upstream: the training watch, a retrain once the noise a start-up trained in has gone; see "The training watch" |
 | `V90M_OPT_V92_RATE_UP` | 0x0020 | (added in 0.9.0, #31) in `.options` only (in `.modulations` 0x0020 is `V90M_MOD_V92`), off by default, answering V.92 only: its PCM upstream raised again after a drop of ours, once the line is back to the noise its start-up trained on; see "The V.92 rate-up" |
+| `V90M_OPT_V92_UP_LC` | 0x0004 | (added in 0.8.12, #88) in `.options` only (in `.modulations` 0x0004 is `V90M_MOD_V32BIS`), off by default, answering V.92 only: the PCM upstream design's moduli at most LC, as up to 0.8.11; see "The V.92 upstream design" |
 | `V90M_OPT_V90_SLIP_REPAIR` | 0x0200 | (added in 0.9.0, #61) in `.options` only (in `.modulations` 0x0200 is `V90M_MOD_K56`), off by default, calling, V.90 and V.92 (their PCM downstream; not x2 or K56flex): the downstream's slip watch, a sample dropped or repeated on a packet bearer repaired in place; answering: ignored; see "The slip watch" |
 | `V90M_OPT_UP_SLIP_REPAIR` | 0x0100 | (added in 0.9.0, #68) in `.options` only (in `.modulations` 0x0100 is `V90M_MOD_X2`), off by default, answering V.90 and V.92, and V.34 in either role (not x2 or K56flex): the slip watch of our V.34 receiver and of V.92's PCM upstream, a sample dropped or repeated on a packet bearer repaired in place, V.90's V.34 upstream and V.34's receiver in data mode and in Phases 3 and 4, V.92's PCM upstream in data mode; calling V.90 or V.92: ignored; see "The slip watch" |
 | `V90M_OPT_HST_ADAPT` | 0x0080 | (added in 0.9.0, #51) in `.options` only (in `.modulations` 0x0080 is `V90M_MOD_BELL212A`), off by default, HST in either role (calling since #66), holding the forward channel: our forward ceiling the supervisor's, lifted from 9600 to 14400 and put back by the share of our frames sent again, in place of the fixed 9600 (`V90M_OPT_HST_FWD_FULL`, when also set, wins: no ceiling), and our level, 3 to 9 dB under the configured one by the same share (`V90M_OPT_HST_FULL_LEVEL`, when also set, wins: the configured level); see "HST's forward ceiling and level" |
@@ -1066,6 +1067,7 @@ The rules (`V90M_RULE_*`, appended to only; `v90m_rule_name`):
 | `hst_louder` | HST's level (`V90M_OPT_HST_ADAPT`) | ... a step louder |
 | `vfc_lost` | V.FC, either role (0.9.0, #52) | the far carrier gone 1 s in data mode: the end (give up, cause `rx_lost`; the call ends `V90M_END_LOST`) |
 | `echo_armed` | V.34's echo search (0.9.0, #69) | a start-up reached data mode with the search on: it runs from here (none; once a start-up), so a call's log shows it on a line where it never finds anything. Made as data mode begins: its `ms` is 0 and its measurements are not yet taken (`V90M_NA`) |
+| `v92_no_rate` | the V.92 answerer's design of the PCM upstream (0.8.12, #88) | the design carries none of the upstream rates the caller's Ja enables (V.92 Table 30: CPd names an enabled rate or none): PCM upstream given up for the call, a retrain to V.90 with V.34 upstream (`V90M_ACT_RETRAIN`, cause `ours`). Made when the start-up or renegotiation ends; see "The V.92 upstream design" |
 | `sup_dead`, `sup_lost`, `sup_slip`, `sup_hole`, `sup_step`, `sup_long`, `sup_unknown`, `sup_noise`, `sup_room` | the supervisor, in shadow (0.9.0, stage 2; `shadow` 1 only) | the cause it named: below |
 
 `int v90m_link_report(v90m_t *m, const v90m_link_counts *c)`: the host's
@@ -1788,6 +1790,40 @@ The drops are recorded too (`v92_off`, `v92_mild`, `v92_frames`,
 `rx_errors`), with or without the option since #71 (before it, only with). The raise's
 renegotiation is counted in `v90m_get_restarts` as ours, as V.90's
 up-steps are. `v90m_mem_size()` unchanged (narrowed ints).
+
+### The V.92 upstream design
+
+Added in 0.8.12 (#88). The answering V.92 modem designs the caller's PCM
+upstream (`v92/v92_design.c`, its method in `v92_design.h`): a
+constellation of LC points, and moduli Mi from them. Up to 0.8.11 every
+modulus was at most LC, so a line with some 40 points topped out at
+42666 bit/s; a caller whose Ja enabled only rates above that (a modem
+pinned to 45333) got no design at all, and the call went on as V.90
+with V.34 upstream, with nothing said.
+
+V.92 6.4.2 lets a modulus go up to 2 LC (M3 up to LC): some equivalence
+classes then have a single member, and the precoder's output grows,
+most at low frequencies. The design now goes above LC only where Ja
+enables no rate that moduli of LC carry, and keeps the margin it has on
+LC: the allowance for the channel estimate's error scaled by the low
+frequencies the trial measures, and the allowance counted so that the
+estimate's error stands 9 deviations from the points rather than 7.
+On the simulated lines a design above LC took one rate
+step for 50 to 60 % more transmit power and lost the 9 dB of caller
+level mismatch that a design on LC survives, so with Ja enabling a rate
+LC carries the design stays on LC, the same with or without this
+release.
+
+When no design carries a rate Ja enables, the start-up (or
+renegotiation) gives PCM upstream up for the call and retrains to V.90,
+as before (V.92 Table 30: CPd names an enabled rate or none, so a lower
+one cannot be offered), and now records it: a decision with rule
+`v92_no_rate` (`V90M_RULE_V92_NO_RATE`), action `V90M_ACT_RETRAIN`,
+cause `V90M_CAUSE_OURS`.
+
+`V90M_OPT_V92_UP_LC` (0x0004 in `v90m_cfg.options`) keeps every modulus
+at most LC, as 0.8.11 did; the record is made either way.
+`v90m_mem_size()` unchanged.
 
 ### The click renegotiation
 

@@ -17,4 +17,11 @@
   ramp from tap 30, 40 taps: end -1 after 17 steps
   ramp from tap 40, 56 taps: end -1 after 15 steps
   peak in the last tap: end -2 after 5829 steps
-design: 203 checks, 0 failures
+  C2 every rate mu-law amp 4000 noise 1 echo 0: 42666 bit/s, M 48 of 51, 4G 72, delay 117, power 0.12 (limit 1), ISI -120.0 dB, rho 1.01, x rms max 3903, peak 2.31, 0 cuts, 3987 steps, 189888 bits, 0 errors
+  C2 Ja 44000 only mu-law amp 4000 noise 1 echo 0: 44000 bit/s, M 64 of 49, 4G 72, delay 117, power 0.53 (limit 1), ISI -120.0 dB, rho 1.02, x rms max 3903, peak 3.00, 0 cuts, 3987 steps, 195822 bits, 0 errors
+    (moduli 64 over LC 49)
+  C2 Ja 46666 only mu-law amp 4000 noise 1 echo 0: 46666 bit/s, M 71 of 49, 4G 72, delay 117, power 1.00 (limit 1), ISI -120.0 dB, rho 1.01, x rms max 3903, peak 2.81, 1 cuts, 8493 steps, 207690 bits, 0 errors
+  C2 Ja 48000 only: design failed -2
+  C2 Ja 44000 only, LC's ceiling: design failed -2
+  C2 every rate, LC's ceiling mu-law amp 4000 noise 1 echo 0: 42666 bit/s, M 48 of 51, 4G 72, delay 117, power 0.12 (limit 1), ISI -120.0 dB, rho 1.02, x rms max 3903, peak 2.31, 0 cuts, 3987 steps, 189888 bits, 0 errors
+design: 260 checks, 0 failures

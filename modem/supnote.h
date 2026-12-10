@@ -90,6 +90,9 @@ enum {
     SUPR_V34_SLIP,          /* a sample dropped or repeated: a receiver a sample away took the place (repair) */
     /* (0.9.0, #69) V.34's echo search (sup34.c) */
     SUPR_ECHO_ARMED,        /* a start-up reached data mode with it on: it runs from here (none) */
+    /* (0.8.12, #88) V.92's answerer: its design carries no upstream rate Ja enables (api/v90modem.c
+     * norate_check, from answer_t.v92_norate) */
+    SUPR_V92_NO_RATE,       /* PCM upstream given up for the call: a retrain to V.90 (retrain) */
     SUPR_COUNT
 };
 

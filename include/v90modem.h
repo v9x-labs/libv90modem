@@ -598,6 +598,17 @@ typedef enum {
  * Changes nothing on a call without a drop of ours.
  * Off by default (docs/api.md "The V.92 rate-up") */
 #define V90M_OPT_V92_RATE_UP    0x0020u
+/* (0.8.12, #88) An option, in v90m_cfg.options only (in .modulations 0x0004
+ * is V90M_MOD_V32BIS). V.92's PCM upstream, answering: the design's moduli
+ * at most LC, the number of points, as up to 0.8.11. Without it they go up
+ * to 2 LC (6.4.2) where the caller's Ja enables no rate that moduli of LC
+ * carry (a caller pinned to 45333 bit/s, say), if a trial at that power
+ * keeps the margin; with it, or when none does, the start-up gives PCM
+ * upstream up and retrains to V.90 (V.34 upstream) for the rest of the
+ * call, as before, and that is a decision with rule V90M_RULE_V92_NO_RATE
+ * either way. A design on LC is the same with or without it. Off by
+ * default (docs/api.md "The V.92 upstream design") */
+#define V90M_OPT_V92_UP_LC      0x0004u
 /* (0.9.0, #61) An option, in v90m_cfg.options only (in .modulations 0x0200
  * is V90M_MOD_K56): V.90's and V.92's downstream slip watch, calling (not
  * x2's or K56flex's; answering: ignored). A packet bearer whose clock runs
@@ -1683,8 +1694,11 @@ typedef enum {
     V90M_RULE_V34_SLIP,         /* a sample dropped or repeated on the way: our V.34 receiver
                                    moved back in step (repair) */
     /* (appended, 0.9.0, #69) V.34's echo search, either role */
-    V90M_RULE_ECHO_ARMED        /* a start-up reached data mode with the search on (none; once a
+    V90M_RULE_ECHO_ARMED,       /* a start-up reached data mode with the search on (none; once a
                                    start-up): it runs from here, whether or not it finds anything */
+    /* (appended, 0.8.12, #88) V.92's answerer, its design of the PCM upstream */
+    V90M_RULE_V92_NO_RATE       /* the design carries none of the upstream rates the caller's Ja
+                                   enables: PCM upstream given up, a retrain to V.90 (retrain) */
 } v90m_rule;
 
 /* what the decision did (v90m_decision.action), cheapest first */

@@ -63,12 +63,15 @@ typedef struct {
                                (what INFO0d bits 33:37 told the caller); 0 = -9 dBm0.
                                The echo the upstream has to live with follows from it */
     int kappa_q4;           /* constellation spacing, see v92_design.h; 0 = default */
-    int16_t rx_linear;      /* the received samples did not pass a G.711 encoder (a codec
+    uint8_t rx_linear;      /* the received samples did not pass a G.711 encoder (a codec
                                run in linear mode): no quantiser in the noise model */
     uint8_t rate_up;        /* (0.9.0, #31) V90M_OPT_V92_RATE_UP: the upstream rate raised
                                again after a drop of ours, once data mode measures the
                                line good for it (modem/sup92d.c). (With rx_linear, the
                                int that was rx_linear: v92d_t keeps its size) */
+    uint8_t up_lc_cap;      /* (0.8.12, #88) V90M_OPT_V92_UP_LC: no modulus above LC, even
+                               where Ja allows no rate on LC (v92_dsn_cfg.lc_cap; in the
+                               octet that was rx_linear's high half) */
     uint8_t up_slip;        /* (0.9.0, #68) V90M_OPT_UP_SLIP_REPAIR: the data mode's slip
                                watch (v92_p34d.c, slip_*; in the octet that was rate_up's
                                high half) */
@@ -234,7 +237,9 @@ typedef struct {
     uint32_t   t_clear;             /* sample our cleardown began */
     /* design */
     v92_dsn_t  dsn;
-    int        dsn_state;           /* 0 idle, 1 running, 2 done */
+    int        dsn_state;           /* 0 idle, 1 running, 2 done; 3 failed: no rate Ja allows
+                                       fits (V92_DSN_ERR_RATE; the answerer records it,
+                                       modem/ans_v90.c) */
     /* data mode */
     v92_cpd_t  cpd;                 /* what we told the caller to use */
     v92_dec_t  dec;

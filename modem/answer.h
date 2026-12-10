@@ -251,6 +251,10 @@ typedef enum {
 /* ... and (0.8.11) V.FC's training 1 as a Courier's for every caller, a
  * WebTV's mark heard or not (V90M_OPT_NO_VFC_WEBTV_T1; vfc_ans_webtv) */
 #define ANS_V8_OPT_NO_VFC_WEBTV_T1 0x800u
+/* ... and (0.8.12, #88) V.92's PCM upstream design: no modulus above LC, even
+ * where the caller's Ja allows no rate on LC (V90M_OPT_V92_UP_LC; v92d_cfg.up_lc_cap,
+ * v92_dsn_cfg.lc_cap) */
+#define ANS_V8_OPT_V92_UP_LC 0x1000u
 /* with ANS_MODE_HST and ANS_MODE_HST_LINKED: HST started through the V.42
  * XID on a V.22bis call (V90M_OPT_HST_XID; ans_hst.c ans_start_hst_xid) */
 #define ANS_MODE_HST_XID 0x10000000u
@@ -440,7 +444,11 @@ typedef struct {
                                 client's MS carried the K56flex block and we sent ACK(1)
                                 (x2 is then not offered in this call); the rest is read
                                 only for the report (v90m_get_k56) */
-    callev_t   ev;           /* who began the retrains and renegotiations (v90m_get_restarts);
+    uint8_t    v92_norate;   /* (0.8.12, #88) 1: a V.92 start-up or renegotiation ended because
+                                its design carries no PCM upstream rate the caller's Ja
+                                allows; the API makes the decision record (v92_no_rate) and
+                                clears it */
+    callev_t   ev;          /* who began the retrains and renegotiations (v90m_get_restarts);
                                 in the holes the order above took away (16 bytes) */
 } answer_t;
 
