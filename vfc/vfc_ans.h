@@ -20,7 +20,10 @@
  *              watched for its ones -> zeros switch (16 zeros after 1000
  *              ones): a Courier's comes at our receiver's symbol 8191, a
  *              WebTV's (a Rockwell chipset: its absolute segment 1024
- *              symbols, the Courier's 1023) at 7936
+ *              symbols, the Courier's 1023) at 7936. A WebTV trains after
+ *              our training 1, not over it (0.8.12): to a caller with its
+ *              mark, its S is watched for 3 s here, against our echo's
+ *              residue, and its E for 8.75 s after its switch
  *   VFCA_SEQ2  our sequence 2, R and E (spec 6), from the caller's ones ->
  *              zeros switch heard + 24.0 ms (as vfc_p10); the receiver follows the caller's
  *              sequence 2 on 4-point decisions and finds its R and E. Our R
@@ -52,7 +55,8 @@
 enum { VFCA_ANS, VFCA_S800, VFCA_T1, VFCA_WAIT, VFCA_SEQ2, VFCA_DATA, VFCA_FAILED };
 enum { VFCA_OK = 0, VFCA_ERR_800,       /* the 800 Hz did not end within VFCA_800_MAX_MS */
        VFCA_ERR_ONSET,                  /* no 1025 Hz channel by our training 1 (spec 4.3) */
-       VFCA_ERR_NO_S,                   /* no caller S over our zeros (0.96 s, spec 9) */
+       VFCA_ERR_NO_S,                   /* no caller S over our zeros (0.96 s, spec 9; a
+                                           WebTV's: 3 s after our training 1, 0.8.12) */
        VFCA_ERR_NO_SBAR,                /* the caller's S heard but not its S-bar */
        VFCA_ERR_NO_E,                   /* the caller's E not found in its sequence 2 */
        VFCA_ERR_BAD_E,                  /* its E names a rate not in our R or its own */
@@ -109,13 +113,23 @@ typedef struct {
      * C0 step code is that frame (cx, cx_n as cf, cf_n), C0 kept. webtv:
      * two copies of it alike in a row (decided before our training 1:
      * the frames end there). webtv_t1 (vfc_ans_webtv; 1 at init): our
-     * training 1 then in its layout, the switch t1_sw */
+     * WebTV adaptations then (webtv_on, fixed as our training 1 begins):
+     * our training 1 in its layout (the switch t1_sw), and (0.8.12) its
+     * training 1 waited for after ours (the S watch against our echo's
+     * residue, S_WAIT_WEBTV) and its E (E_AFTER_SW_WEBTV) */
     uint8_t  c3_heard;
     uint8_t  cx_n;
     uint8_t  webtv, webtv_t1;
+    uint8_t  webtv_on;
     uint32_t cx;
     uint16_t t1_sw;                 /* our training 1's ones -> zeros switch, our symbol from S's
                                        first: T1_SWITCH (8628), a WebTV's 8373; 0 before it begins */
+    /* (0.8.12) the S watch for the log (v90m_get_vfc_start): samples from
+     * our training 1's first (-1 before it), that count at the caller's S
+     * heard (-1 none), the loudest 5 ms block it measured after our switch
+     * (0 none) */
+    int32_t  t1_n, s_at;
+    int64_t  s_peak;
     /* training 1, sequence 2 and data mode */
     vfc_mod_t mod;
     vfc_trn_t trn;
@@ -178,9 +192,11 @@ void    vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_f
  * max_bps, the fastest rate to offer (0: any) */
 void    vfc_ans_line(vfc_ans_t *v, int echo_delay, int max_bps);
 /* After vfc_ans_init (on there): a WebTV's mark heard (vfc_ans_t.webtv),
- * our training 1's switch at its receiver's symbol 7936 as its own is (1),
- * or a Courier's 8191 whatever the caller (0). Only the switch moves: S,
- * S-bar, the 2-point and absolute segments, the zeros and sequence 2 stay */
+ * our WebTV adaptations (1), or a Courier's start-up whatever the caller
+ * (0): our training 1's switch at its receiver's symbol 7936 as its own
+ * is (S, S-bar, the 2-point and absolute segments, the zeros and sequence
+ * 2 stay), and (0.8.12) its training 1 and its E waited for after ours
+ * (vfc_ans.c S_WAIT_WEBTV, E_AFTER_SW_WEBTV) */
 void    vfc_ans_webtv(vfc_ans_t *v, int on);
 /* the WebTV's C0 (frame bits 15-39, as vfc_ans_t.cf): frame bits 20 and
  * 36 not the Courier's. Logged only (v90m_get_vfc_start c0_webtv) */

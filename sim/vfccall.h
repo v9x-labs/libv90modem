@@ -79,7 +79,8 @@ typedef struct {
     uint16_t   t1_s;
     int32_t    t1_sw;
     int32_t    zeros_min;
-    uint8_t    abs_extra, abs_done;
+    uint8_t    abs_extra;
+    int32_t    abs_n, abs_done;     /* this training's absolute symbols more: due, sent */
     uint8_t    s2_heard;        /* our sequence 2's S heard (its zeros then cut) */
     /* a frame sent after C3 (bits 15-39) and its copies (0: none, a
      * Courier's), then C4; ch_x the copies sent so far */
@@ -95,6 +96,16 @@ typedef struct {
     int32_t    ours_sw;
     uint16_t   sw_ones;
     uint8_t    sw_zeros;
+    /* (0.8.12) a caller that trains after us (vfccall_late): its training
+     * 1 from the first 5 ms block under -43 dBm0 after our switch is heard
+     * (q_acc, q_n: that block's sum so far); s2_abs_more symbols more in
+     * its sequence 2's absolute segment (its E that much later). tx_gain:
+     * its training 1, sequence 2 and data, Q12 (4096 at init: the
+     * answerer's level; set after vfccall_init for a quieter caller) */
+    uint8_t    t1_late;
+    int32_t    s2_abs_more;
+    int        tx_gain;
+    int64_t    q_acc; int q_n;
 } vfccall_t;
 
 
@@ -116,6 +127,13 @@ void    vfccall_rate(vfccall_t *c, const vfc_rate_t *rate);
  * confirmed): an answerer whose switch is a Courier's leaves it training
  * on the wrong symbols over 7936-8190 */
 void    vfccall_webtv(vfccall_t *c);
+/* after vfccall_init (and vfccall_webtv): the WebTV of two field calls
+ * (2026-12-10, from status data and spectrograms): its training 1 not 25
+ * ms after our switch reaches it, over our zeros, but once our training 1
+ * has ended (our carrier gone: a 5 ms block under -43 dBm0), and its E
+ * late: s2_abs_more symbols more in its sequence 2's absolute segment (a
+ * field call's ran 2950 symbols or more, 0.8.10's call 2) */
+void    vfccall_late(vfccall_t *c, int32_t s2_abs_more);
 int16_t vfccall_tick(vfccall_t *c, int16_t rx);
 /* 1 once it decodes our data (its sequence 2 sent, ours received) */
 static inline int vfccall_data(const vfccall_t *c) { return c->stage == 4 && c->rx_stage == 4; }

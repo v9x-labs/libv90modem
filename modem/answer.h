@@ -248,7 +248,8 @@ typedef enum {
  * v92_p34d.h v92slip_t); V.34's receiver, the same as V.90's (u.v34w.slip,
  * v34dx_tick_slip) */
 #define ANS_V8_OPT_UP_SLIP 0x400u
-/* ... and (0.8.11) V.FC's training 1 as a Courier's for every caller, a
+/* ... and (0.8.11) V.FC's start-up as a Courier's for every caller (our training
+ * 1's switch; 0.8.12, the waits for its training 1 and E), a
  * WebTV's mark heard or not (V90M_OPT_NO_VFC_WEBTV_T1; vfc_ans_webtv) */
 #define ANS_V8_OPT_NO_VFC_WEBTV_T1 0x800u
 /* ... and (0.8.12, #88) V.92's PCM upstream design: no modulus above LC, even

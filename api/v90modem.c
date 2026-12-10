@@ -1784,18 +1784,38 @@ int v90m_get_vfc(const v90m_t *m, v90m_vfc *f, size_t size)
     return (int)sizeof t;
 }
 
+/* sum, the squares of n samples of what the canceller left, as dBm0 x 10
+ * (vfc_ans.c's floors: a mean square of 78000 is -35 dBm0); -999 none (n
+ * 0). A sum of 0 counts as 1: under any line's noise */
+#define VFC_DBM10_NONE (-999)
+static int vfc_dbm10(int64_t sum, int64_t n)
+{
+    int d;
+    if (n <= 0) return VFC_DBM10_NONE;
+    d = probe_db10(sum > 0 ? sum : 1, n * 78000) - 350;
+    return d < VFC_DBM10_NONE + 1 ? VFC_DBM10_NONE + 1 : d;
+}
+
 /* V.FC's answerer's start-up (vfc/vfc_ans.h): the engine's record as it
  * stands, frozen at a failure (vfc_ans_tick runs no more) and kept, as
- * vfc_of's, while the answerer's union holds it */
+ * vfc_of's, while the answerer's union holds it. Its error is the
+ * start-up's: latched at data mode, where the caller's E is heard
+ * (rx_data_at; nothing fails between it and our E), so a connected
+ * call's end (VFCA_ERR_CLEARDOWN, VFCA_ERR_LOST) leaves it 0 */
 static void vfc_start_of(const v90m_t *m, v90m_vfc_start *s)
 {
     const vfc_ans_t *v = &m->u.a.u.vfc;
     memset(s, 0, sizeof *s);
     s->size = sizeof *s;
     s->rx_sw = -1; s->line_db10 = -1;
+    s->s_ms = -1; s->s_dbm10 = s->res_dbm10 = VFC_DBM10_NONE; s->e_after_sw = -1;
     if (ORIGINATING(m) || (m->u.a.phase != ANS_VFC && m->diag.iphase != ANS_VFC)) return;
     s->valid = 1;
-    s->error = v->err ? V90M_DIAG_CODE(DG_VFC, v->err) : 0;
+    s->error = v->err && v->rx_data_at < 0 ? V90M_DIAG_CODE(DG_VFC, v->err) : 0;
+    if (v->s_at >= 0) s->s_ms = v->s_at / 8;
+    if (v->s_peak > 0) s->s_dbm10 = vfc_dbm10(v->s_peak, 40);      /* a 5 ms block (vfc_ans.c E_BLOCK) */
+    s->res_dbm10 = vfc_dbm10(v->res_acc, v->res_n);
+    if (v->rx_data_at >= 0 && v->rx_sw >= 0) s->e_after_sw = v->rx_data_at - 1 - v->rx_sw;
     s->rx_sw = v->rx_sw;
     s->r_far = v->r_far;
     s->r_ours = v->r_ours;

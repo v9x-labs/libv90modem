@@ -68,8 +68,10 @@ static void test_cfg(void)
         v90m_t *m0;
         unsigned role;
         CHECK_EQ_I(V90M_OPT_NO_VFC_WEBTV_T1, 0x0001);
-        /* reserved0 its last octets: no padding after it */
-        CHECK_EQ_I(offsetof(v90m_vfc_start, reserved0) + sizeof(int), sizeof(v90m_vfc_start));
+        /* (0.8.12) appended after reserved0, e_after_sw the last octets: no
+         * padding before or after them */
+        CHECK_EQ_I(offsetof(v90m_vfc_start, e_after_sw) + sizeof(int), sizeof(v90m_vfc_start));
+        CHECK_EQ_I(offsetof(v90m_vfc_start, s_ms), offsetof(v90m_vfc_start, reserved0) + sizeof(int));
         for (role = 0; role < 2; role++) {
             v90m_cfg_default(&c);
             if (role) c.role = V90M_ROLE_ORIGINATE;
@@ -81,6 +83,7 @@ static void test_cfg(void)
             CHECK_EQ_I(st.size, sizeof st); CHECK_EQ_I(st.valid, 0); CHECK_EQ_I(st.error, 0);
             CHECK_EQ_I(st.rx_sw, -1); CHECK_EQ_I(st.line_db10, -1); CHECK_EQ_I(st.t1_sw, 0);
             CHECK_EQ_I(st.r_ours, 0); CHECK_EQ_I(st.win_bits, 0); CHECK_EQ_I(st.reserved0, 0);
+            CHECK_EQ_I(st.s_ms, -1); CHECK_EQ_I(st.s_dbm10, -999); CHECK_EQ_I(st.res_dbm10, -999); CHECK_EQ_I(st.e_after_sw, -1);
             v90m_destroy(m0);
         }
     }
@@ -548,6 +551,21 @@ static void cd_print(const char *what, int caller_first, const cd_seen_t *sa, co
            what, caller_first ? "caller" : "answerer", sa->loud_to / 8000.0, sa->end_at / 8000.0, sa->end,
            caller_first ? "answerer" : "caller", sb->loud_to / 8000.0, sb->end_at / 8000.0, sb->end);
 }
+/* (0.8.12) a connected call's end, a cleardown either way: the answerer's
+ * v90m_vfc_start error 0, the start-up's (0.8.11 showed the engine's
+ * VFCA_ERR_CLEARDOWN once it had heard the caller's: the end
+ * V90M_END_CLEARDOWN_FAR, modem/ans_vfc.c) */
+static void cd_start_error(void)
+{
+    v90m_vfc_start st;
+    v90m_diag d;
+    CHECK_EQ_I(v90m_get_vfc_start(ea.m, &st, sizeof st), (int)sizeof st);
+    v90m_get_diag(ea.m, &d);
+    printf("    the answerer's v90m_vfc_start: valid %d, error %d; v90m_diag %s\n", st.valid, st.error,
+           d.error ? v90m_err_name(d.error) : "none");
+    CHECK_EQ_I(st.valid, 1); CHECK_EQ_I(st.error, 0);
+    CHECK(st.e_after_sw > 0);
+}
 static void hangup_one(int caller_first)
 {
     cd_seen_t sa, sb;
@@ -556,6 +574,7 @@ static void hangup_one(int caller_first)
     if (!cd_open()) return;
     cd_run(caller_first, 8L * 300, &b_rc, 0, &sa, &sb);
     cd_print("one cleardown", caller_first, &sa, &sb);
+    cd_start_error();       /* the caller first: the engine's VFCA_ERR_CLEARDOWN (V90M_END_CLEARDOWN_FAR) */
     CHECK_EQ_I(sa.end, V90M_END_CLEARDOWN_OURS);
     CHECK(sa.end_at >= CD_END_SAMPLES - 8 && sa.end_at <= CD_END_SAMPLES + 8);
     CHECK(sa.loud_to >= CD_END_SAMPLES - 8 * VFC_CD_TAIL * 7 / 3);    /* its carrier on to the tail */
@@ -568,6 +587,7 @@ static void hangup_one(int caller_first)
     if (!cd_open()) return;
     cd_run(caller_first, -1, &b_rc, 2000.0, &sa, &sb);
     cd_print("its carrier on", caller_first, &sa, &sb);
+    cd_start_error();
     CHECK_EQ_I(sa.end, V90M_END_CLEARDOWN_OURS);
     CHECK_EQ_I(sb.end, V90M_END_CLEARDOWN_FAR);
     CHECK(sb.end_at >= CD_HEARD_MIN + CD_HOLD && sb.end_at <= CD_HEARD_MAX + CD_HOLD);
@@ -577,6 +597,7 @@ static void hangup_one(int caller_first)
     if (!cd_open()) return;
     cd_run(caller_first, 8L * 20, &b_rc, 0, &sa, &sb);
     cd_print("both, 20 ms apart", caller_first, &sa, &sb);
+    cd_start_error();
     CHECK_EQ_I(b_rc, V90M_OK);
     CHECK_EQ_I(sa.end, V90M_END_CLEARDOWN_OURS);
     CHECK_EQ_I(sb.end, V90M_END_CLEARDOWN_OURS);
@@ -725,7 +746,7 @@ static void ceilings(void)
 }
 
 /* ---- v90m_get_vfc_start (0.8.11): the start-up's diagnosis ---- */
-enum { SD_COURIER, SD_NO_E, SD_WEBTV, SD_MARK };
+enum { SD_COURIER, SD_NO_E, SD_WEBTV, SD_MARK, SD_LATE };
 #define WEBTV_CX 0x1700E08u     /* the frame a WebTV sends after its C3 (sim/vfccall.c) */
 
 /* our answerer (with options) against sim/vfccall as peer says, to both
@@ -744,19 +765,22 @@ static void sd_run(unsigned options, int peer, v90m_vfc_start *st, v90m_diag *d)
     CHECK_EQ_I(err, V90M_OK);
     vfccall_init(&cl, v90m_async_getbit, v90m_async_putbit, cl_a);
     if (peer == SD_NO_E) cl.s2.e_reps = 0;
-    if (peer == SD_WEBTV) vfccall_webtv(&cl);
+    if (peer == SD_WEBTV || peer == SD_LATE) vfccall_webtv(&cl);
+    if (peer == SD_LATE) { vfccall_late(&cl, 18000); cl.tx_gain = 2053; }    /* (0.8.12) after us, -6 dB, its E 6 s late */
     if (peer == SD_MARK) { cl.cx = WEBTV_CX; cl.cx_reps = 5; }
     for (k = 0; k < 8000L * 20 && !gone && !(connects && vfccall_data(&cl)); k++) step();
     CHECK_EQ_I(v90m_get_vfc_start(an, st, sizeof *st), (int)sizeof *st);
     v90m_get_diag(an, d);
     printf("  %s: %s at %.2f s; switch heard %d, R %04X, ours %04X (line %.1f dB), misses %d, our switch %d%s,"
            " the mark %d (C0 the WebTV's %d), last %d bits %016llX\n",
-           peer == SD_NO_E ? "no E" : peer == SD_WEBTV ? "a WebTV" : peer == SD_MARK ? "the mark" : "a Courier",
+           peer == SD_NO_E ? "no E" : peer == SD_WEBTV ? "a WebTV" : peer == SD_MARK ? "the mark" : peer == SD_LATE ? "a late WebTV" : "a Courier",
            st->error ? v90m_err_name(st->error) : "data", k / 8000.0, st->rx_sw, (unsigned)st->r_far,
            (unsigned)st->r_ours, st->line_db10 / 10.0, st->known_bad, st->t1_sw,
            (options & V90M_OPT_NO_VFC_WEBTV_T1) ? " (V90M_OPT_NO_VFC_WEBTV_T1)" : "", st->webtv, st->c0_webtv,
            st->win_bits, (unsigned long long)st->win);
     CHECK_EQ_I(st->size, sizeof *st); CHECK_EQ_I(st->valid, 1); CHECK_EQ_I(st->reserved0, 0);
+    printf("    its S at %d ms (%.1f dBm0, our residue %.1f dBm0), its E %d symbols after its switch\n", st->s_ms, st->s_dbm10 / 10.0,
+           st->res_dbm10 / 10.0, st->e_after_sw);
     CHECK_EQ_I(st->c0, cl.c_cf[0]);
     CHECK_EQ_I(st->known_bad < 10, 1);
 }
@@ -808,6 +832,30 @@ static void start_diag(void)
     CHECK_EQ_I(connects, 1); CHECK_EQ_I(st.error, 0);
     CHECK_EQ_I(st.rx_sw, 8191); CHECK_EQ_I(st.t1_sw, 8191); CHECK_EQ_I(cl.ours_sw, 8191);
     CHECK_EQ_I(st.webtv, 0); CHECK_EQ_I(st.cx, 0);
+    /* (0.8.12) its S over our zeros (our switch at 2516 ms, our zeros to
+     * 2595 ms), its E some 2700 symbols after its switch */
+    CHECK(st.s_ms > 2516 && st.s_ms < 2595);
+    CHECK(st.s_dbm10 > st.res_dbm10 + 60 && st.res_dbm10 > -999);
+    CHECK(st.e_after_sw > 2000 && st.e_after_sw < 3700);
+    /* (0.8.12) then its carrier gone: the call ends (VFCA_ERR_LOST, the
+     * end reason's and v90m_diag's), the start-up's error stays 0 */
+    mute = 1;
+    for (k = 0; k < 8000L * 3 && !gone; k++) step();
+    CHECK_EQ_I(gone, 1);
+    CHECK_EQ_I(v90m_get_vfc_start(an, &again, sizeof again), (int)sizeof again);
+    v90m_get_diag(an, &d);
+    printf("  the Courier gone after data: v90m_diag %s, v90m_vfc_start's error %d\n", v90m_err_name(d.error), again.error);
+    CHECK(strcmp(v90m_err_name(d.error), "VFCA_ERR_LOST") == 0);
+    CHECK_EQ_I(again.error, 0); CHECK_EQ_I(again.e_after_sw, st.e_after_sw);
+    sd_close();
+    /* (0.8.12) a WebTV that trains after our training 1, 6 dB down, its E
+     * 6 s after its switch: through, waited for */
+    sd_run(0, SD_LATE, &st, &d);
+    CHECK_EQ_I(connects, 1); CHECK_EQ_I(st.error, 0);
+    CHECK_EQ_I(st.rx_sw, 7936); CHECK_EQ_I(st.t1_sw, 7936); CHECK_EQ_I(st.webtv, 1);
+    CHECK(st.s_ms > 2442 + 79 && st.s_ms < 2442 + 79 + 200);
+    CHECK(st.s_dbm10 > st.res_dbm10 + 60 && st.s_dbm10 > -430);
+    CHECK(st.e_after_sw > 18000 && st.e_after_sw < 30000);
     sd_close();
     /* a WebTV (sim/vfccall's): its mark heard, our switch at its 7936 */
     sd_run(0, SD_WEBTV, &st, &d);

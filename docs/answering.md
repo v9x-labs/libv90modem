@@ -740,7 +740,11 @@ of the caller's training and sequence 2 (its switch, its R, ours, the
 line, the last bits decoded) is in `v90m_get_vfc_start` (0.8.11), kept
 after a failed start-up. A caller whose frames carry a WebTV box's mark
 gets our training 1's switch where a WebTV's own is (its receiver's
-symbol 7936, a Courier's 8191) unless `V90M_OPT_NO_VFC_WEBTV_T1`. Further limits: 14400 bit/s only (the caller's E must name it:
+symbol 7936, a Courier's 8191) unless `V90M_OPT_NO_VFC_WEBTV_T1`;
+and (0.8.12, the same bit) a wait for its training 1 after ours, its S
+heard over our echo's residue rather than over our echo, and a wait of
+8.75 s for its E: two field calls on 0.8.11 showed a WebTV train after
+us, quieter than a Courier, and send its E late. Further limits: 14400 bit/s only (the caller's E must name it:
 else `V90M_END_FAILED`); no retrain or rate change, and none asked for by
 the caller is understood; the loss of the caller's carrier for 1 s ends the
 call (`V90M_END_LOST`); our near echo (within 12 ms) is cancelled, learned

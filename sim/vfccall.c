@@ -41,6 +41,7 @@ void vfccall_init(vfccall_t *c, v34_getbit_fn get, v34_putbit_fn put, void *user
     c->get = get; c->user = user;
     c->t1_s = VFC_S1_LEN; c->t1_sw = 8628;
     c->ours_sw_at = 8628; c->ours_sw = -1;
+    c->tx_gain = 4096;
 }
 
 void vfccall_webtv(vfccall_t *c)
@@ -54,15 +55,22 @@ void vfccall_webtv(vfccall_t *c)
     c->ours_sw_at = RX_PRE + 7936;
 }
 
-/* a training's next symbol (vfc_trn_next), the absolute segment one symbol
- * longer when abs_extra: spec 5.2's rule once more (the scrambler on ones,
- * the absolute map), the differential segment on from that symbol */
+void vfccall_late(vfccall_t *c, int32_t s2_abs_more)
+{
+    c->t1_late = 1;
+    c->s2_abs_more = s2_abs_more < 0 ? 0 : s2_abs_more;
+}
+
+/* a training's next symbol (vfc_trn_next), the absolute segment abs_n
+ * symbols longer (abs_extra; in sequence 2 s2_abs_more too): spec 5.2's
+ * rule on (the scrambler on ones, the absolute map), the differential
+ * segment from the symbol after them */
 static unsigned trn_next(vfccall_t *c, unsigned d)
 {
     static const uint8_t abs_q[4] = { 2, 1, 3, 0 };     /* index first | second << 1 */
-    if (c->abs_extra && !c->abs_done && c->trn.seg == VFC_TS_DIFF && c->trn.k == 0) {
+    if (c->abs_done < c->abs_n && c->trn.seg == VFC_TS_DIFF && c->trn.k == 0) {
         unsigned b1 = (unsigned)vfc_scr_startup(&c->trn.scr, 1), b2 = (unsigned)vfc_scr_startup(&c->trn.scr, 1);
-        c->abs_done = 1;
+        c->abs_done++;
         c->trn.q = abs_q[b1 | b2 << 1];
         return c->trn.q;
     }
@@ -82,7 +90,7 @@ void vfccall_rate(vfccall_t *c, const vfc_rate_t *rate)
 static unsigned seq2_d(const vfccall_t *c, int k)
 {
     const vfc_seq2_t *s = &c->s2;
-    int pre = (int)vfc_trn_pre(VFC_S2_LEN) + c->abs_extra;
+    int pre = (int)vfc_trn_pre(VFC_S2_LEN) + c->abs_extra + c->s2_abs_more;
     if (k < pre) return 3;
     return (unsigned)vfc_seq2_bit(s, (uint32_t)(2 * (k - pre))) | (unsigned)vfc_seq2_bit(s, (uint32_t)(2 * (k - pre) + 1)) << 1;
 }
@@ -92,9 +100,16 @@ static unsigned seq2_d(const vfccall_t *c, int k)
 static void s2_begin(vfccall_t *c)
 {
     if (c->s2_heard && c->stage == 2 && c->sym >= (uint32_t)(c->t1_sw + c->zeros_min)) {
-        c->stage = 3; vfc_mod_init(&c->mod, 4096); vfc_trn_init(&c->trn, V34_GPC, VFC_S2_LEN); c->sym = 0;
-        c->abs_done = 0;
+        c->stage = 3; vfc_mod_init(&c->mod, c->tx_gain); vfc_trn_init(&c->trn, V34_GPC, VFC_S2_LEN); c->sym = 0;
+        c->abs_done = 0; c->abs_n = c->abs_extra + c->s2_abs_more;
     }
+}
+
+/* its training 1, from its first symbol */
+static void t1_begin(vfccall_t *c)
+{
+    c->stage = 1; vfc_mod_init(&c->mod, c->tx_gain); vfc_trn_init(&c->trn, V34_GPC, c->t1_s); c->sym = 0;
+    c->abs_done = 0; c->abs_n = c->abs_extra;
 }
 
 static void receive(vfccall_t *c, int16_t x)
@@ -103,6 +118,14 @@ static void receive(vfccall_t *c, int16_t x)
     /* its zeros held past our sequence 2's S-bar (zeros_min): its
      * receiver already on our sequence 2 */
     if (c->rx_stage > 2) s2_begin(c);
+    /* a late caller (vfccall_late): its training 1 once ours has ended */
+    if (c->t1_late && c->stage == 0 && c->ours_sw >= 0) {
+        c->q_acc += (int32_t)x * x;
+        if (++c->q_n == 40) {
+            if (c->q_acc < 12400LL * 40) t1_begin(c);
+            c->q_acc = 0; c->q_n = 0;
+        }
+    }
     /* our frames on 2400 Hz, from our start-up on */
     if (c->n0 >= 0 && c->n >= c->n0 && vfc_f8rx_tick(&c->f8, x)) {
         uint32_t f = c->f8.frame;
@@ -151,7 +174,7 @@ static void receive(vfccall_t *c, int16_t x)
         vfc_rx_known(&c->rx, q, QRX_EQ | QRX_CARRIER | (k > 300 ? QRX_TIMING : 0), k < 600 ? 10 : 11);
         if (k == RX_KNOWN - 1) vfc_tdem_init(&c->tdem, V34_GPA, q);
         /* its training 1: 25 ms after our switch reaches it (spec 5.3) */
-        if (c->ours_sw >= 0 && k == c->ours_sw + 74) { c->stage = 1; vfc_mod_init(&c->mod, 4096); vfc_trn_init(&c->trn, V34_GPC, c->t1_s); c->sym = 0; c->abs_done = 0; }
+        if (c->ours_sw >= 0 && k == c->ours_sw + 74 && !c->t1_late) t1_begin(c);
         if (c->ours_sw >= 0 && k == c->ours_sw + 200) { c->rx_stage = 2; sdet_init(&c->rx.sd, 3429, 4, 7); }
     } else if (c->rx_stage == 3) {
         /* our sequence 2 after its S-bar: known through the absolute
@@ -287,7 +310,7 @@ int16_t vfccall_tick(vfccall_t *c, int16_t x)
         break;
     case 3:
         while (vfc_mod_want(&c->mod)) {
-            if (c->sym >= 1991u + c->abs_extra) { c->stage = 4; vfc_enc_init(&c->enc, &c->sh, c->rate, V34_GPC, c->get, c->user); break; }
+            if (c->sym >= 1991u + (uint32_t)c->abs_n) { c->stage = 4; vfc_enc_init(&c->enc, &c->sh, c->rate, V34_GPC, c->get, c->user); break; }
             vfc_mod_push_q(&c->mod, trn_next(c, seq2_d(c, (int)c->sym)));
             c->sym++;
         }
