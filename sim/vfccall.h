@@ -110,6 +110,10 @@ typedef struct {
     int32_t    t1_wait;
     int        tx_gain;
     int64_t    q_acc; int q_n;
+    /* (0.8.13) its 800 Hz's phase reversed 180 degrees this many samples
+     * before the tone ends, as a Courier's and a WebTV's are (170: 21.3
+     * ms, bench captures 2026-12-09); 0 at init: none, a plain tone */
+    int32_t    rev800;
 } vfccall_t;
 
 

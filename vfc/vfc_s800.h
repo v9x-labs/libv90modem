@@ -63,6 +63,7 @@ int32_t vfc_id_tx(vfc_id_t *s);     /* Q1 */
 #define VFC_A8_IDLE_DEF 264         /* n_idle when nothing placed A0 (spec 4.3) */
 #define VFC_A8_A0(n_idle) (VFC_A8_CHAN + 1750 + 5 * (int32_t)(n_idle))
 #define VFC_A8_T1_AFTER_A0 5628     /* our training 1 after A0 (spec 5.3) */
+#define VFC_A8_MARKER   760         /* the marker's first sample (spec 3.2) */
 typedef struct {
     vfc_m8_t  m;
     v34_scr_t scr;
@@ -78,6 +79,11 @@ typedef struct {
 extern const uint32_t vfc_a8_fixed[VFC_A8_FRAMES];
 void    vfc_a8_init(vfc_a8_t *s);
 int32_t vfc_a8_tx(vfc_a8_t *s);     /* Q1 */
+/* (0.8.13) the marker's first sample `in` samples after the next one
+ * (in >= 0: the silence that long; everything after the marker follows
+ * it as ever), placed by the caller's 800 Hz reversal (vfc_ans.c
+ * rev_tick). Only in the silence: 0 once the marker has begun */
+int     vfc_a8_marker_in(vfc_a8_t *s, int32_t in);
 /* A0's symbol centred as near as can be to sample a0 (spec 4.3; n_idle
  * even, no less than the idle already sent). Only while n_idle is open:
  * 0 once it is fixed (by an earlier call, or VFC_A8_IDLE_DEF ones sent) */

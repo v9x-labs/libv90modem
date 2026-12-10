@@ -31,6 +31,9 @@ static void io_put(void *u, int bit) { sink_bit(&((io_t *)u)->s, bit); }
  * line that looks like a training 1's start, S and S-bar, then DECOY_JUNK
  * symbols of no training (what a lock can be taken on and fail) */
 static int silent_t1;
+/* (0.8.13) the test caller's 800 Hz reversed this many samples before its
+ * end (vfccall_t.rev800; 0 none) */
+static int rev800;
 #define DECOY_JUNK 1000
 static int decoy_n = -1;
 static vfc_mod_t decoy_mod;
@@ -131,6 +134,7 @@ static void test_call(const call_case *cc)
         c.tx_gain = cc->peer == PEER_LATE_12 ? 1029 : 2053;    /* -12 dB, -6 dB */
     }
     silent_t1 = cc->peer == PEER_LATE_SILENT;
+    c.rev800 = rev800;
     decoy_n = -1;
     if (plain_late(cc->peer)) {
         vfccall_late(&c, LATE_ABS);
@@ -167,6 +171,16 @@ static void test_call(const call_case *cc)
         if ((cc->peer == PEER_DECOY || cc->peer == PEER_DECOY_OFF) && decoy_n < 0 && v.state == VFCA_WAIT && v.t == 800) decoy_n = 0;
         if (data_n < 0 && vfc_ans_data(&v)) { data_n = n; end = n + 6 * FS; }
         if (v.state == VFCA_FAILED) break;
+    }
+    if (rev800) {
+        /* (0.8.13) its reversal heard (adaptations on) and our answer
+         * tone ended and our marker placed by it; or not watched (off) */
+        int on = !(cc->peer == PEER_WEBTV_OFF || cc->peer == PEER_MARK_OFF || adapt_off(cc->peer));
+        printf("  its 800 Hz reversed %d samples before its end: %s, by 16 either side at %d, by 40 at %d\n", rev800,
+               v.rev_st == VFC_REV_PLACED ? "heard, our marker placed" : v.rev_st == VFC_REV_HEARD ? "heard, not placed" : "not heard",
+               (int)v.rev_fast, (int)v.rev_at);
+        CHECK_EQ_I(v.rev_st, on ? VFC_REV_PLACED : VFC_REV_WATCH);
+        if (on) CHECK(v.rev_at - v.rev_fast >= -2 && v.rev_at - v.rev_fast <= 2);
     }
     printf("  answerer: state %d err %d, caller's R %04X E %04X, ours %04X (the line %.1f dB), data at %.2f s, %.1f dB; %u shell errors, %u trellis violations\n",
            v.state, v.err, (unsigned)v.r_far, (unsigned)v.e_far, (unsigned)v.r_ours, v.line_db10 / 10.0, data_n / (double)FS,
@@ -321,6 +335,160 @@ static void test_call(const call_case *cc)
     CHECK_EQ_I(v.rx.shell_bad, 0);
 }
 
+/* (0.8.13) the caller's 800 Hz reversal (vfc_ans.c rev_tick), on its
+ * own: an 800 Hz (amplitude amp) from REV_ON, reversed at rev (-1: none)
+ * and ended REV_TAIL after it (a plain tone: 302 ms), under our answer
+ * tone and ID, with our echo (echo, of amplitude; REV_ECHO_D samples back)
+ * and noise (uniform, +-noise). The ANS's end (the first sample of our
+ * silence) and the marker's first sample, -1 none. With ch >= 0, the
+ * caller's 1025 Hz channel's alternation from sample ch on (its lines,
+ * 625 and 1425 Hz, at 1500 each), and the onset our start-up took
+ * (onset), the block watch's (onset_blk), as samples heard, -1 none */
+#define REV_ON      400
+#define REV_TAIL    170         /* a Courier's: 21.3 ms */
+#define REV_ECHO_D  120
+typedef struct { int32_t ans_end, marker, onset, onset_blk; int st; } rev_out;
+static rev_out rev_run(int32_t rev, int32_t tone_end, int on, double amp, double echo, double noise, int32_t ch)
+{
+    static vfc_ans_t v;
+    static io_t io;
+    static int16_t txh[256];
+    ansam_t ans;
+    rev_out o = { -1, -1, -1, -1, 0 };
+    uint32_t seed = 0x5EEDu;
+    int32_t i;
+    int started = 0;
+    int16_t tx = 0;
+    memset(txh, 0, sizeof txh);
+    vfc_ans_init(&v, 4096, io_get, io_put, &io);
+    if (!on) vfc_ans_webtv(&v, 0);
+    ansam_init(&ans, FS, 4000, 1);
+    ansam_plain(&ans);
+    for (i = 0; i < REV_ON + 12000 && (ch < 0 ? o.marker < 0 : o.onset < 0); i++) {
+        double x = echo * txh[(i - REV_ECHO_D) & 255];
+        long q;
+        if (i >= REV_ON && i < tone_end)
+            x += amp * sin(6.283185307179586 * 800 * i / FS + (rev >= 0 && i >= rev ? 3.141592653589793 : 0));
+        if (ch >= 0 && i >= ch)
+            x += 1500 * (cos(6.283185307179586 * 625 * (i - ch) / FS) + cos(6.283185307179586 * 1425 * (i - ch) / FS));
+        seed = seed * 1103515245u + 12345u;
+        x += noise * ((double)(seed >> 16) / 32768.0 - 1.0);
+        q = lrint(x);
+        {
+            int16_t rx = (int16_t)(q > 32767 ? 32767 : q < -32768 ? -32768 : q);
+            if (!started) {
+                ansam_run(&ans, &tx, 1);
+                tx = (int16_t)(tx + vfc_ans_id(&v));
+                if (vfc_ans_watch(&v, rx)) { vfc_ans_start(&v, &ans); started = 1; }
+            } else {
+                int st = v.state;
+                if (st == VFCA_S800 && v.a8.n == VFC_A8_MARKER) o.marker = i;
+                tx = vfc_ans_tick(&v, rx);
+                if (st == VFCA_ANS && v.state != VFCA_ANS) o.ans_end = i + 1;
+                if (o.onset < 0 && v.onset_at >= 0) {
+                    /* a8.n - 1: this sample's */
+                    o.onset = i - (v.a8.n - 1 - v.onset_at);
+                    o.onset_blk = v.onset_blk < 0 ? -1 : i - (v.a8.n - 1 - v.onset_blk);
+                }
+                if (v.state == VFCA_FAILED) break;
+            }
+        }
+        txh[i & 255] = tx;
+    }
+    o.st = v.rev_st;
+    return o;
+}
+
+/* every one of our 800 Hz watch's block phases (its 80-sample blocks from
+ * the watch's first sample, here sample 0): the reversal at REV_AT + k,
+ * our answer tone's end at REV_ANS_END after it and the marker's first
+ * sample at REV_MARKER after it, to 2 samples; with our adaptations off
+ * (V90M_OPT_NO_VFC_WEBTV_T1) the block watch's end and ANS_TAIL as ever.
+ * And a plain tone (our own caller's, no reversal) ending at each phase:
+ * the same end and marker on as off */
+#define REV_AT      (REV_ON + 2240)     /* 280 ms in: a block's start (33 x 80) */
+static void test_rev(void)
+{
+    static const struct { const char *name; double amp, echo, noise; } lines[] = {
+        { "clean, -17 dBm0", 3000, 0, 0 },
+        { "our echo 12 dB down, noise", 3000, 0.25, 120 },
+        { "-27 dBm0, our echo 24 dB down, noise", 1000, 0.0625, 120 },
+    };
+    unsigned l;
+    int k;
+    for (l = 0; l < sizeof lines / sizeof lines[0]; l++) {
+        int e_lo = 99999, e_hi = -99999, m_lo = 99999, m_hi = -99999, o_lo = 99999, o_hi = -99999, same = 0;
+        for (k = 0; k < 80; k++) {
+            int32_t r = REV_AT + k;
+            rev_out a = rev_run(r, r + REV_TAIL, 1, lines[l].amp, lines[l].echo, lines[l].noise, -1);
+            rev_out b = rev_run(r, r + REV_TAIL, 0, lines[l].amp, lines[l].echo, lines[l].noise, -1);
+            rev_out p = rev_run(-1, r + REV_TAIL, 1, lines[l].amp, lines[l].echo, lines[l].noise, -1);
+            rev_out q = rev_run(-1, r + REV_TAIL, 0, lines[l].amp, lines[l].echo, lines[l].noise, -1);
+            int e = a.ans_end - r, m = a.marker - r, o = b.ans_end - r;
+            if (e < e_lo) e_lo = e;
+            if (e > e_hi) e_hi = e;
+            if (m < m_lo) m_lo = m;
+            if (m > m_hi) m_hi = m;
+            if (o < o_lo) o_lo = o;
+            if (o > o_hi) o_hi = o;
+            CHECK_EQ_I(a.st, VFC_REV_PLACED);
+            CHECK(e >= 24 - 2 && e <= 24 + 2);
+            CHECK(m >= 799 - 2 && m <= 799 + 2);
+            /* off: as ever, the marker 760 after our tone */
+            CHECK_EQ_I(b.st, VFC_REV_WATCH);
+            CHECK(o > 900); CHECK_EQ_I(b.marker - b.ans_end, 760);
+            /* no reversal: the same on as off */
+            CHECK_EQ_I(p.st, VFC_REV_WATCH);
+            CHECK(p.ans_end > 0); CHECK_EQ_I(p.ans_end, q.ans_end); CHECK_EQ_I(p.marker, q.marker);
+            CHECK_EQ_I(p.marker - p.ans_end, 760);
+            same += p.ans_end > 0 && p.ans_end == q.ans_end && p.marker == q.marker;
+        }
+        printf("reversal at each of the 80 block phases, %s: our tone's end r + %d..%d, marker r + %d..%d"
+               " (off: tone's end r + %d..%d, marker 760 after); a plain tone, on as off: %d of 80\n",
+               lines[l].name, e_lo, e_hi, m_lo, m_hi, o_lo, o_hi, same);
+    }
+}
+
+/* (0.8.13) the caller's 1025 Hz onset to the sample, with the reversal
+ * placed (vfc_ans.c onset_fine): the channel beginning at each tenth
+ * sample of our 160-sample onset blocks, on a clean line the onset to a
+ * sample of its start (measured: exact), with our echo 12 dB down and
+ * noise to 8 (measured: -6..+1). The block watch's, all we have with our
+ * adaptations off (or no reversal), within a block of it */
+static void test_onset(void)
+{
+    static const struct { const char *name; double echo, noise; int tol; } lines[] = {
+        { "clean", 0, 0, 1 },
+        { "our echo 12 dB down, noise", 0.25, 120, 8 },
+    };
+    unsigned l;
+    int j;
+    for (l = 0; l < sizeof lines / sizeof lines[0]; l++) {
+        int lo = 99999, hi = -99999, blo = 99999, bhi = -99999, olo = 99999, ohi = -99999;
+        for (j = 0; j < 16; j++) {
+            int32_t r = REV_AT, ch = REV_AT + 4000 + 10 * j;
+            rev_out a = rev_run(r, r + REV_TAIL, 1, 3000, lines[l].echo, lines[l].noise, ch);
+            rev_out b = rev_run(r, r + REV_TAIL, 0, 3000, lines[l].echo, lines[l].noise, ch);
+            int d = a.onset - ch, e = a.onset_blk - ch, f = b.onset - ch;
+            if (d < lo) lo = d;
+            if (d > hi) hi = d;
+            if (e < blo) blo = e;
+            if (e > bhi) bhi = e;
+            if (f < olo) olo = f;
+            if (f > ohi) ohi = f;
+            CHECK_EQ_I(a.st, VFC_REV_PLACED);
+            CHECK(a.onset > 0 && d >= -lines[l].tol && d <= lines[l].tol);
+            CHECK(a.onset_blk > 0 && e >= -160 && e <= 160);
+            /* off: the block watch's as ever */
+            CHECK_EQ_I(b.st, VFC_REV_WATCH);
+            CHECK_EQ_I(b.onset_blk, b.onset);
+            CHECK(b.onset > 0 && f >= -160 && f <= 160);
+        }
+        printf("the 1025 Hz onset at each tenth sample of a block, %s: ours %+d..%+d from the channel's start,"
+               " the block watch's %+d..%+d (off: %+d..%+d)\n", lines[l].name, lo, hi, blo, bhi, olo, ohi);
+    }
+}
+
 int main(void)
 {
     static const call_case calls[] = {
@@ -333,6 +501,8 @@ int main(void)
         { "over our ceiling", 25, 300, -65, 0.0, 0, 0, 120, 0, 28800, 21600, 0 },
     };
     unsigned i;
+    test_rev();
+    test_onset();
     for (i = 0; i < sizeof calls / sizeof calls[0]; i++) test_call(&calls[i]);
     /* each rate over 14400, the caller set to it: a line with offsets and
      * our echo 20 dB down (none of the caller's: it has no canceller, and
@@ -384,6 +554,18 @@ int main(void)
             { "late, no mark, a decoy first, adaptations off", 25, 300, -50, 2.0, -20, 1, 120, 0, 0, 0, PEER_DECOY_OFF },
         };
         for (i = 0; i < sizeof peers / sizeof peers[0]; i++) test_call(&peers[i]);
+        /* (0.8.13) the test caller's 800 Hz reversed 21.3 ms before its
+         * end, as a Courier's and a WebTV's are: our tone's end and marker
+         * by it, the calls through as without it; with our adaptations off
+         * not watched (the mark from a Courier: through as ever) */
+        rev800 = 170;
+        test_call(&calls[0]);
+        test_call(&calls[1]);
+        test_call(&calls[2]);
+        for (i = 0; i < sizeof peers / sizeof peers[0]; i++)
+            if (peers[i].peer == PEER_WEBTV || peers[i].peer == PEER_MARK_OFF || peers[i].peer == PEER_LATE
+                || peers[i].peer == PEER_PLAIN_LATE) test_call(&peers[i]);
+        rev800 = 0;
     }
     T_REPORT("vfc test_ans");
 }

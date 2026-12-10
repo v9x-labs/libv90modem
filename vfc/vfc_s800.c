@@ -85,7 +85,7 @@ int32_t vfc_id_tx(vfc_id_t *s)
 
 /* ---- the answerer's start-up (spec 3.2-3.5, 4) ---- */
 
-#define A8_MARKER   760
+#define A8_MARKER   VFC_A8_MARKER
 #define A8_PROBE    1560
 #define A8_GAP      3320
 #define A8_CHAN     VFC_A8_CHAN /* the channel's first sample; symbol 0 at + 30 */
@@ -135,6 +135,13 @@ static int a8_data(vfc_a8_t *s, uint32_t i)
     if (j >= A8_FRAMES_BITS) return -1;
     f = j / 160u; w = j % 40u;
     return w < 15 ? (int)((A8_HDR >> (14 - w)) & 1u) : (int)((vfc_a8_fixed[f] >> (w - 15)) & 1u);
+}
+
+int vfc_a8_marker_in(vfc_a8_t *s, int32_t in)
+{
+    if (s->n >= A8_MARKER) return 0;
+    s->n = A8_MARKER - (in < 0 ? 0 : in);
+    return 1;
 }
 
 int vfc_a8_place_a0(vfc_a8_t *s, int32_t a0)

@@ -1,3 +1,8 @@
+reversal at each of the 80 block phases, clean, -17 dBm0: our tone's end r + 23..25, marker r + 798..800 (off: tone's end r + 940..1179, marker 760 after); a plain tone, on as off: 80 of 80
+reversal at each of the 80 block phases, our echo 12 dB down, noise: our tone's end r + 23..25, marker r + 797..800 (off: tone's end r + 937..1176, marker 760 after); a plain tone, on as off: 80 of 80
+reversal at each of the 80 block phases, -27 dBm0, our echo 24 dB down, noise: our tone's end r + 23..25, marker r + 797..800 (off: tone's end r + 939..1178, marker 760 after); a plain tone, on as off: 80 of 80
+the 1025 Hz onset at each tenth sample of a block, clean: ours +0..+0 from the channel's start, the block watch's -71..+79 (off: -72..+78)
+the 1025 Hz onset at each tenth sample of a block, our echo 12 dB down, noise: ours -6..+1 from the channel's start, the block watch's -21..+129 (off: -62..+88)
 call clean: echo 300 / 300 dB, noise -70 dBm0, 0.0 Hz, 0 ppm, linear, delay 40; the caller's rate 14400, our ceiling 0
   answerer: state 5 err 0, caller's R 88C5 E 004A, ours FFC5 (the line 38.6 dB), data at 9.12 s, 37.8 dB; 0 shell errors, 0 trellis violations
   the mark: none (0000000000000000000000000 x0), C0 not a WebTV's; our switch at its receiver's symbol 8191, heard there at 8191
@@ -225,4 +230,122 @@ call late, no mark, a decoy first, adaptations off: echo 25 / 300 dB, noise -50 
   answerer: state 6 err 9, caller's R 0000 E 0000, ours 0000 (the line -0.1 dB), data at -0.00 s, 4.6 dB; 0 shell errors, 0 trellis violations
   the mark: none (0000000000000000000000000 x0), C0 not a WebTV's; our switch at its receiver's symbol 8191, heard there at 8191
   no mark: its S heard 2.730 s into our training 1 (our zeros ended at 2.595 s), late 0; locks dropped 0 (the last's misses 0), known-symbol misses 507; its switch at -1, E -1 symbols after it; records 0
-vfc test_ans: 815 checks, 0 failures
+call clean: echo 300 / 300 dB, noise -70 dBm0, 0.0 Hz, 0 ppm, linear, delay 40; the caller's rate 14400, our ceiling 0
+  its 800 Hz reversed 170 samples before its end: heard, our marker placed, by 16 either side at 1917, by 40 at 1917
+  answerer: state 5 err 0, caller's R 88C5 E 004A, ours FFC5 (the line 38.1 dB), data at 9.11 s, 37.8 dB; 0 shell errors, 0 trellis violations
+  the mark: none (0000000000000000000000000 x0), C0 not a WebTV's; our switch at its receiver's symbol 8191, heard there at 8191
+  onset at 4754, A0 at 7143 (n_idle 394), training 1 at 12771; frames with another step 0
+  C0 0000111101111100100000111 x8
+  C1 1010101001111010010001111 x4
+  C2 0100100001111110100000101 x4
+  C3 1100000001110000000000111 x4
+  C4 1110111101111110000001001 x10
+  caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
+call a line: echo 25 / 25 dB, noise -50 dBm0, 2.0 Hz, -20 ppm, mu-law, delay 120; the caller's rate 14400, our ceiling 0
+  its 800 Hz reversed 170 samples before its end: heard, our marker placed, by 16 either side at 1949, by 40 at 1949
+  answerer: state 5 err 0, caller's R 88C5 E 004A, ours 89C5 (the line 25.7 dB), data at 9.16 s, 21.9 dB; 0 shell errors, 0 trellis violations
+  the mark: none (0000000000000000000000000 x0), C0 not a WebTV's; our switch at its receiver's symbol 8191, heard there at 8191
+  onset at 4753, A0 at 7143 (n_idle 394), training 1 at 12771; frames with another step 0
+  C0 0000111101111100100000111 x9
+  C1 1010101001111010010001111 x4
+  C2 0100100001111110100000101 x4
+  C3 1100000001110000000000111 x4
+  C4 1110111101111110000001001 x9
+  caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
+call echo: echo 12 / 25 dB, noise -50 dBm0, 0.0 Hz, 0 ppm, mu-law, delay 120; the caller's rate 14400, our ceiling 0
+  its 800 Hz reversed 170 samples before its end: heard, our marker placed, by 16 either side at 1916, by 40 at 1917
+  answerer: state 5 err 0, caller's R 88C5 E 004A, ours 8BC5 (the line 26.1 dB), data at 9.15 s, 21.2 dB; 0 shell errors, 0 trellis violations
+  the mark: none (0000000000000000000000000 x0), C0 not a WebTV's; our switch at its receiver's symbol 8191, heard there at 8191
+  onset at 4754, A0 at 7143 (n_idle 394), training 1 at 12771; frames with another step 0
+  C0 0000111101111000100001111 x8
+  C1 1010101001111010010001111 x4
+  C2 0100000001111110100010101 x4
+  C3 1100000001110000000000111 x4
+  C4 1110111101111110000001001 x10
+  caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
+call WebTV layout: echo 20 / 300 dB, noise -65 dBm0, 1.5 Hz, 15 ppm, linear, delay 160; the caller's rate 28800, our ceiling 0
+  its 800 Hz reversed 170 samples before its end: heard, our marker placed, by 16 either side at 1948, by 40 at 1948
+  answerer: state 5 err 0, caller's R FFC5 E 400A, ours FFC5 (the line 39.1 dB), data at 9.04 s, 32.5 dB; 0 shell errors, 0 trellis violations
+  the mark: heard (0001000001110000000011101 x5), C0 is a WebTV's; our switch at its receiver's symbol 7936, heard there at 7936
+  its switch heard at our receiver's symbol 7936
+  onset at 4759, A0 at 7143 (n_idle 394), training 1 at 12771; frames with another step 0
+  C0 0000101101111100100001111 x9
+  C1 1010101001111010010001111 x4
+  C2 0100100001111110100000101 x4
+  C3 1100000001110000000000111 x4
+  C4 1110111101111110000001001 x4
+  caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
+call WebTV layout, a line: echo 25 / 25 dB, noise -50 dBm0, 2.0 Hz, -20 ppm, mu-law, delay 120; the caller's rate 14400, our ceiling 0
+  its 800 Hz reversed 170 samples before its end: heard, our marker placed, by 16 either side at 1949, by 40 at 1949
+  answerer: state 5 err 0, caller's R 88C5 E 004A, ours 8BC5 (the line 26.1 dB), data at 9.02 s, 22.2 dB; 0 shell errors, 0 trellis violations
+  the mark: heard (0001000001110000000011101 x5), C0 is a WebTV's; our switch at its receiver's symbol 7936, heard there at 7936
+  its switch heard at our receiver's symbol 7936
+  onset at 4753, A0 at 7143 (n_idle 394), training 1 at 12771; frames with another step 0
+  C0 0000101101111100100001111 x9
+  C1 1010101001111010010001111 x4
+  C2 0100100001111110100000101 x4
+  C3 1100000001110000000000111 x4
+  C4 1110111101111110000001001 x4
+  caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
+call the mark from a Courier, adaptation off: echo 25 / 25 dB, noise -50 dBm0, 2.0 Hz, -20 ppm, mu-law, delay 120; the caller's rate 14400, our ceiling 0
+  its 800 Hz reversed 170 samples before its end: not heard, by 16 either side at -1, by 40 at -1
+  answerer: state 5 err 0, caller's R 88C5 E 004A, ours 8BC5 (the line 26.2 dB), data at 9.16 s, 21.5 dB; 0 shell errors, 0 trellis violations
+  the mark: heard (0001000001110000000011101 x5), C0 not a WebTV's; our switch at its receiver's symbol 8191, heard there at 8191
+  onset at 3840, A0 at 6223 (n_idle 210), training 1 at 11851; frames with another step 0
+  C0 0000111101111100100000111 x9
+  C1 1010101001111010010001111 x4
+  C2 0100100001111110100000101 x4
+  C3 1100000001110000000000111 x4
+  C4 1110111101111110000001001 x4
+  caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
+call late WebTV -6 dB, a line: echo 25 / 25 dB, noise -50 dBm0, 2.0 Hz, -20 ppm, mu-law, delay 120; the caller's rate 14400, our ceiling 0
+  its 800 Hz reversed 170 samples before its end: heard, our marker placed, by 16 either side at 1949, by 40 at 1949
+  answerer: state 5 err 0, caller's R 88C5 E 004A, ours 88C5 (the line 20.7 dB), data at 14.33 s, 19.3 dB; 0 shell errors, 220 trellis violations
+  the mark: heard (0001000001110000000011101 x5), C0 is a WebTV's; our switch at its receiver's symbol 7936, heard there at 7936
+  its S heard 2.585 s into our training 1 (ours ended at 2.521 s), loudest block 19.8 dB over our residue; its E 20497 symbols after its switch, known-symbol misses 0
+  its switch heard at our receiver's symbol 7936
+  onset at 4753, A0 at 7143 (n_idle 394), training 1 at 12771; frames with another step 0
+  C0 0000101101111100100001111 x9
+  C1 1010101001111010010001111 x4
+  C2 0100100001111110100000101 x4
+  C3 1100000001110000000000111 x4
+  C4 1110111101111110000001001 x4
+  caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
+call late WebTV -6 dB, echo: echo 12 / 25 dB, noise -50 dBm0, 0.0 Hz, 0 ppm, mu-law, delay 120; the caller's rate 14400, our ceiling 0
+  its 800 Hz reversed 170 samples before its end: heard, our marker placed, by 16 either side at 1916, by 40 at 1917
+  answerer: state 5 err 0, caller's R 88C5 E 004A, ours 88C5 (the line 20.5 dB), data at 14.32 s, 19.4 dB; 0 shell errors, 324 trellis violations
+  the mark: heard (0001000001110000000011101 x5), C0 is a WebTV's; our switch at its receiver's symbol 7936, heard there at 7936
+  its S heard 2.575 s into our training 1 (ours ended at 2.521 s), loudest block 19.3 dB over our residue; its E 20497 symbols after its switch, known-symbol misses 0
+  its switch heard at our receiver's symbol 7936
+  onset at 4754, A0 at 7143 (n_idle 394), training 1 at 12771; frames with another step 0
+  C0 0000101101111100100001111 x8
+  C1 1010101001111010010001111 x4
+  C2 0100100001111110100000101 x4
+  C3 1100000001110000000000111 x4
+  C4 1110111101111110000001001 x5
+  caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
+call late, no mark, a line: echo 25 / 25 dB, noise -50 dBm0, 2.0 Hz, -20 ppm, mu-law, delay 120; the caller's rate 14400, our ceiling 0
+  its 800 Hz reversed 170 samples before its end: heard, our marker placed, by 16 either side at 1949, by 40 at 1949
+  answerer: state 5 err 0, caller's R 88C5 E 004A, ours 88C5 (the line 19.8 dB), data at 14.45 s, 19.2 dB; 0 shell errors, 296 trellis violations
+  the mark: none (0000000000000000000000000 x0), C0 not a WebTV's; our switch at its receiver's symbol 8191, heard there at 8191
+  no mark: its S heard 2.660 s into our training 1 (our zeros ended at 2.595 s), late 1; locks dropped 0 (the last's misses 0), known-symbol misses 0; its switch at 8191, E 20246 symbols after it; records 6 zero
+  onset at 4753, A0 at 7143 (n_idle 394), training 1 at 12771; frames with another step 0
+  C0 0000111101111100100000111 x9
+  C1 1010101001111010010001111 x4
+  C2 0100100001111110100000101 x4
+  C3 1100000001110000000000111 x4
+  C4 1110111101111110000001001 x9
+  caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
+call late, no mark, echo: echo 12 / 25 dB, noise -50 dBm0, 0.0 Hz, 0 ppm, mu-law, delay 120; the caller's rate 14400, our ceiling 0
+  its 800 Hz reversed 170 samples before its end: heard, our marker placed, by 16 either side at 1916, by 40 at 1917
+  answerer: state 5 err 0, caller's R 88C5 E 004A, ours 88C5 (the line 20.2 dB), data at 14.44 s, 19.6 dB; 0 shell errors, 235 trellis violations
+  the mark: none (0000000000000000000000000 x0), C0 not a WebTV's; our switch at its receiver's symbol 8191, heard there at 8191
+  no mark: its S heard 2.650 s into our training 1 (our zeros ended at 2.595 s), late 1; locks dropped 0 (the last's misses 0), known-symbol misses 0; its switch at 8191, E 20229 symbols after it; records 6 zero
+  onset at 4754, A0 at 7143 (n_idle 394), training 1 at 12771; frames with another step 0
+  C0 0000111101111100100000111 x8
+  C1 1010101001111010010001111 x4
+  C2 0100100001111110100000101 x4
+  C3 1100000001110000000000111 x4
+  C4 1110111101111110000001001 x10
+  caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
+vfc test_ans: 4058 checks, 0 failures
