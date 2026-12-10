@@ -43,6 +43,32 @@
                                    sequence 2 (1991 symbols) and E by then: a Courier's
                                    2700, and 1000 for a caller slower to start */
 #define R_REPS          36      /* our R at least this often (6.2) */
+/* (0.8.12) a WebTV (its mark heard, vfc_ans_webtv on) trains AFTER our
+ * training 1, in our silence, not over our zeros as a Courier does, and
+ * sends its E late (two field calls on 0.8.11, 2026-12-10: its training 1
+ * began as ours ended; one's E had not come E_AFTER_SW after its switch,
+ * the other's S was not heard). For it:
+ * - the S watch's floor is S_FLOOR_WEBTV (-43 dBm0, lost_watch's floor,
+ *   V.34's carrier-on level), not E_FLOOR's -35 dBm0, and its reference
+ *   our echo's residue late in our training 1 (res_acc, the canceller
+ *   settled), not its mean over all of the ones, which the canceller's
+ *   first steps can only raise (by 1.9 dB in test_ans with our echo 12 dB
+ *   down; unmeasured on the field call, whose levels were not logged): an
+ *   S 6 dB over both is heard. In test_ans the floor decides: a caller at
+ *   -35 dBm0 was heard too late by 0.8.11's watch
+ * - S_WAIT_WEBTV for its S after our training 1 (both calls' began within
+ *   0.1 s of our end; a Courier's 0.88 s, ZEROS_MAX, is where a Courier
+ *   gives up its zeros and means nothing to a box that waits for ours to
+ *   end), and SBAR_MAX from its S heard, not from our training's end
+ * - E_AFTER_SW_WEBTV for its E: 30000 symbols, 8.75 s. Its sequence 2's
+ *   absolute segment ran 2950 symbols or more in 0.8.10's call 2 (a
+ *   Courier's: 1023), which puts its E 4630 symbols (1.35 s) or more after
+ *   its switch, with no upper bound seen; 8.75 s is six times that bound,
+ *   and our R goes on meanwhile (R_REPS). Nothing else times the wait:
+ *   ANS_VFC has no phase backstop (modem/answer.c phase_budget) */
+#define S_FLOOR_WEBTV   (12400LL * E_BLOCK)
+#define S_WAIT_WEBTV    MS8(3000)
+#define E_AFTER_SW_WEBTV 30000
 /* the start-up's estimate of the line (vfc_line_db10): our echo's residue
  * from this far into training 1 (the canceller settled: ec_mu) to its
  * switch; the caller's training 1 from this symbol of the receiver's to
@@ -129,8 +155,9 @@ void vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn p
     for (i = 0; i < 5; i++) { v->cf[i] = 0; v->cf_n[i] = 0; }
     v->cf_other = 0;
     v->c3_heard = 0; v->cx = 0; v->cx_n = 0;
-    v->webtv = 0; v->webtv_t1 = 1;
+    v->webtv = 0; v->webtv_t1 = 1; v->webtv_on = 0;
     v->t1_sw = 0;                   /* set as our training 1 begins */
+    v->t1_n = v->s_at = -1; v->s_peak = 0;
     vfc_a8_init(&v->a8);
     vfc_ans_watch_init(v, gain_q12);
 }
@@ -261,7 +288,7 @@ static void rx_symbol(vfc_ans_t *v)
             }
         }
         if (v->rx_sw < 0 && k > SW_LATE) fail(v, VFCA_ERR_NO_SWITCH);
-        else if (v->rx_sw >= 0 && k > v->rx_sw + E_AFTER_SW) fail(v, VFCA_ERR_NO_E);
+        else if (v->rx_sw >= 0 && k > v->rx_sw + (v->webtv_on ? E_AFTER_SW_WEBTV : E_AFTER_SW)) fail(v, VFCA_ERR_NO_E);
         return;
     }
     /* the far's cleardown heard: nothing more to decode; our carrier held
@@ -301,7 +328,8 @@ static int32_t ec_from(const vfc_ans_t *v) { return v->echo_delay < 0 ? ECDLY_SA
  * the echo of our ones and over -35 dBm0 (an echo 10 dB under the
  * caller's signal still lets it through; each block's energy varies far
  * less than 6 dB). Heard at the second block's end: the cut is timed
- * from the first's */
+ * from the first's. A WebTV's (webtv_on): 6 dB over our echo's residue
+ * late in training 1 and over S_FLOOR_WEBTV */
 static void s_watch(vfc_ans_t *v, int16_t rx)
 {
     v->e_acc += (int32_t)rx * rx;
@@ -309,11 +337,14 @@ static void s_watch(vfc_ans_t *v, int16_t rx)
     if (v->t >= E_SETTLE && v->t >= ec_from(v) && v->sym < v->t1_sw) {
         v->e_base += v->e_acc; v->e_blocks++;
     } else if (v->sym >= v->t1_sw && v->e_blocks > 0) {
-        int64_t base = v->e_base / v->e_blocks;
-        v->e_run = (v->e_acc > E_FLOOR && v->e_acc > 4 * base) ? (uint8_t)(v->e_run + 1) : 0;
+        int64_t base = v->e_base / v->e_blocks, floor = E_FLOOR;
+        if (v->webtv_on && v->res_n > 0) { base = v->res_acc * E_BLOCK / v->res_n; floor = S_FLOOR_WEBTV; }
+        v->e_run = (v->e_acc > floor && v->e_acc > 4 * base) ? (uint8_t)(v->e_run + 1) : 0;
+        if (v->e_acc > v->s_peak) v->s_peak = v->e_acc;
         if (v->e_run >= 2) {
             v->s_heard = 1;
             v->t_end = v->t + S_CUT - E_BLOCK;
+            v->s_at = v->t1_n;
         }
     }
     v->e_acc = 0; v->e_n = 0;
@@ -395,6 +426,7 @@ int16_t vfc_ans_tick(vfc_ans_t *v, int16_t rx)
     int16_t y, e;
     if (v->state == VFCA_FAILED) return 0;
     if (v->t < INT32_MAX) v->t++;
+    if (v->t1_n >= 0 && v->t1_n < INT32_MAX) v->t1_n++;
     /* our echo out: what we sent ecd.delay samples before the last tick's
      * sample is the newest the canceller holds */
     ecdly_put(&v->ecd, v->last_tx);
@@ -438,8 +470,11 @@ static int16_t tick_state(vfc_ans_t *v, int16_t rx)
         if (v->onset_at < 0) { fail(v, VFCA_ERR_ONSET); break; }
         tx_begin(v, VFC_S1_LEN);
         v->zeros = 0;
-        /* the switch, fixed for the training: the frames have ended */
-        v->t1_sw = v->webtv && v->webtv_t1 ? T1_SWITCH_WEBTV : T1_SWITCH;
+        /* the switch and the WebTV adaptations, fixed for the start-up:
+         * the frames have ended */
+        v->webtv_on = (uint8_t)(v->webtv && v->webtv_t1);
+        v->t1_sw = v->webtv_on ? T1_SWITCH_WEBTV : T1_SWITCH;
+        v->t1_n = 0;
         enter(v, VFCA_T1);
         /* fall through */
     case VFCA_T1:
@@ -453,12 +488,13 @@ static int16_t tick_state(vfc_ans_t *v, int16_t rx)
         if ((v->s_heard && v->t >= v->t_end) || v->zeros >= ZEROS_CUT) enter(v, VFCA_WAIT);
         break;
     case VFCA_WAIT:
-        /* our training's last symbols ring out; the caller trains */
+        /* our training's last symbols ring out; the caller trains (a
+         * WebTV's from now: its waits, S_WAIT_WEBTV and SBAR_MAX from its S) */
         y = vfc_mod_out(&v->mod);
         if (!v->s_heard) {
             s_watch(v, rx);
-            if (v->t > (ZEROS_MAX - ZEROS_CUT) * 7 / 3) fail(v, VFCA_ERR_NO_S);
-        } else if (!v->synced && v->t > SBAR_MAX) fail(v, VFCA_ERR_NO_SBAR);
+            if (v->t > (v->webtv_on ? S_WAIT_WEBTV : (ZEROS_MAX - ZEROS_CUT) * 7 / 3)) fail(v, VFCA_ERR_NO_S);
+        } else if (!v->synced && (v->webtv_on ? v->t1_n - v->s_at : v->t) > SBAR_MAX) fail(v, VFCA_ERR_NO_SBAR);
         break;
     case VFCA_SEQ2:
         while (vfc_mod_want(&v->mod)) {

@@ -718,12 +718,18 @@ typedef enum {
  * training 1 with its ones -> zeros switch at its receiver's symbol 7936,
  * where a WebTV's own training 1 switches, in place of a Courier's 8191:
  * the test of the hypothesis that its receiver assumes our switch where
- * its own is (H3; it sent no R or E on both calls). Nothing else of the
- * training or the call changes, and a caller without the mark gets the
- * same call as before, sample for sample. With it, the switch stays at
- * 8191 for every caller; the mark is still heard and logged
- * (v90m_get_vfc_start). Calling: ignored (docs/api.md "V.FC's start-up
- * diagnosis") */
+ * its own is (H3; it sent no R or E on both calls). (0.8.12) This one bit
+ * governs every WebTV adaptation: to a caller with the mark we also wait
+ * for its training 1 after ours (its S heard 6 dB over our echo's residue
+ * and over -43 dBm0, for 3 s after our training 1; S-bar timed from its
+ * S) and for its E (30000 symbols, 8.75 s, after its switch; a Courier's
+ * 3700), as two field calls on 0.8.11 showed a WebTV train after us and
+ * send its E late. Nothing else of the training or the call changes, and
+ * a caller without the mark gets the same call as before, sample for
+ * sample. With the bit, every caller gets 0.8.10's start-up: the switch at
+ * 8191 and a Courier's S watch and waits; the mark is still heard and
+ * logged (v90m_get_vfc_start). Calling: ignored (docs/api.md "V.FC's
+ * start-up diagnosis") */
 #define V90M_OPT_NO_VFC_WEBTV_T1 0x0001u
 
 /* the modulation of a connection (v90m_state.modulation) */
@@ -1861,8 +1867,11 @@ int      v90m_get_vfc(const v90m_t *m, v90m_vfc *f, size_t size);
 typedef struct {
     size_t   size;              /* octets filled (set by v90m_get_vfc_start) */
     int      valid;             /* 1 once the caller's 800 Hz was heard (as v90m_vfc.valid) */
-    int      error;             /* the engine's failure as v90m_diag.error codes it
-                                   (v90m_err_name: "VFCA_ERR_NO_E" ...); 0 none (yet) */
+    int      error;             /* the start-up's failure as v90m_diag.error codes it
+                                   (v90m_err_name: "VFCA_ERR_NO_E" ...); 0 none (yet), and
+                                   (0.8.12) 0 once data mode was reached: how a connected
+                                   call ended (its far end's cleardown, VFCA_ERR_CLEARDOWN,
+                                   or the carrier lost) is the end reason's, not this */
     int      rx_sw;             /* the caller's ones -> zeros switch heard; -1 none */
     int      r_far;             /* the caller's R heard (16 bits); 0 none */
     int      r_ours;            /* our R as sent; 0 before our sequence 2 */
@@ -1886,6 +1895,22 @@ typedef struct {
     int      win_bits;          /* bits decoded so far, 64 at most (win's newest win_bits
                                    are valid) */
     int      reserved0;         /* always 0, as v90m_echo's */
+    /* (0.8.12, appended) the caller's S over our echo and its E, for a
+     * WebTV that trains after our training 1 and sends its E late (with
+     * its mark, unless V90M_OPT_NO_VFC_WEBTV_T1: docs/api.md). Levels are
+     * dBm0 x 10 of what our echo canceller leaves; -999 none */
+    int      s_ms;              /* the caller's S heard, ms from our training 1's first sample
+                                   (our switch goes out at 2442 ms, 2516 without the WebTV
+                                   layout, our zeros end 79 ms later: a Courier's S comes
+                                   over them, a WebTV's after); -1 none */
+    int      s_dbm10;           /* the loudest 5 ms block our S watch measured after our
+                                   switch, to the S heard or the start-up's end (with no S
+                                   heard: how loud the caller got); -999 none */
+    int      res_dbm10;         /* our echo's residue late in our training 1: the WebTV's S
+                                   is heard 6 dB over it and over -43 dBm0; -999 none */
+    int      e_after_sw;        /* the caller's E heard, symbols after its switch (rx_sw;
+                                   a Courier's some 2700, a WebTV's waited for to 30000);
+                                   -1 none */
 } v90m_vfc_start;
 int      v90m_get_vfc_start(const v90m_t *m, v90m_vfc_start *s, size_t size);
 

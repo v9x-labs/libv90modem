@@ -32,6 +32,39 @@ this library's own answering modem, never against a real modem or server.
   in `v92/test/test_design.c` and `test/api/test_v92_norate.c`.
   `v90m_mem_size()` unchanged: `v92_dsn_t`'s counters narrowed for the new
   state. Simulation and own answerer only.
+
+- V.FC answering, a caller with a WebTV box's mark (the default; one bit,
+  `V90M_OPT_NO_VFC_WEBTV_T1`, now turns off every WebTV adaptation, the
+  0.8.11 switch and these alike). Two field calls on 0.8.11 showed the
+  WebTV train after our training 1, not over it as a Courier does: one
+  ended `VFCA_ERR_NO_E` (its E not in 1.08 s after its switch), the other
+  `VFCA_ERR_NO_S` (a quieter WebTV not heard in 0.88 s).
+  - Its S is heard against our echo's residue late in our training 1 (the
+    canceller settled), 6 dB over it and over -43 dBm0 (was: the residue's
+    mean over all of our ones, and -35 dBm0); waited for 3 s after our
+    training 1 (was 0.88 s), its S-bar timed from its S.
+  - Its E is waited for 30000 symbols, 8.75 s, after its switch (a
+    Courier's 3700), our R repeated meanwhile.
+  - A caller without the mark gets the same call as 0.8.11, sample for
+    sample (replay proof: no difference). With the mark the S is heard
+    sooner when it comes over our zeros too (sim: data SNR 32.8 -> 32.1 dB at
+    28800, the call otherwise the same).
+  - Simulation and own answerer only: no WebTV has been answered with it.
+
+`v90m_vfc_start` (versioned by size): four members appended after
+`reserved0`, `s_ms` (the caller's S heard, ms into our training 1),
+`s_dbm10` (the loudest 5 ms block the S watch measured after our switch),
+`res_dbm10` (our echo's residue) and `e_after_sw` (its E, symbols after
+its switch); sizeof 72 -> 88 on x86-64. Its `error` is now the
+start-up's: 0 once data mode was reached, so a connected call's end (the
+far end's cleardown, `VFCA_ERR_CLEARDOWN`; the carrier lost,
+`VFCA_ERR_LOST`) no longer shows as a failure there (the end reason
+carries it: `V90M_END_CLEARDOWN_FAR`, `V90M_END_LOST`).
+
+`V90M_MEM_SIZE` and `v90m_mem_size()` unchanged (V.FC's engine grows 16
+octets inside the answerer's union, which a larger engine sizes). No new
+option bits.
+
 ## 0.8.11 (2026-12-10)
 
 The start-up spectrogram (docs/api.md "The start-up spectrogram"), for

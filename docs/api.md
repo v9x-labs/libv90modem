@@ -168,7 +168,7 @@ values. The rule:
 | `V90M_OPT_UP_SLIP_REPAIR` | 0x0100 | (added in 0.9.0, #68) in `.options` only (in `.modulations` 0x0100 is `V90M_MOD_X2`), off by default, answering V.90 and V.92, and V.34 in either role (not x2 or K56flex): the slip watch of our V.34 receiver and of V.92's PCM upstream, a sample dropped or repeated on a packet bearer repaired in place, V.90's V.34 upstream and V.34's receiver in data mode and in Phases 3 and 4, V.92's PCM upstream in data mode; calling V.90 or V.92: ignored; see "The slip watch" |
 | `V90M_OPT_HST_ADAPT` | 0x0080 | (added in 0.9.0, #51) in `.options` only (in `.modulations` 0x0080 is `V90M_MOD_BELL212A`), off by default, HST in either role (calling since #66), holding the forward channel: our forward ceiling the supervisor's, lifted from 9600 to 14400 and put back by the share of our frames sent again, in place of the fixed 9600 (`V90M_OPT_HST_FWD_FULL`, when also set, wins: no ceiling), and our level, 3 to 9 dB under the configured one by the same share (`V90M_OPT_HST_FULL_LEVEL`, when also set, wins: the configured level); see "HST's forward ceiling and level" |
 | `V90M_OPT_CLICK_RENEG` | 0x0008 | (added in 0.9.0, #29) in `.options` only (in `.modulations` 0x0008 is `V90M_MOD_V34`), off by default, calling, V.90 and V.92 (not x2 or K56flex): a receiver lost to a click (its decision feedback running away) comes back by a renegotiation at the same rates instead of a retrain; answering: ignored; see "The click renegotiation" |
-| `V90M_OPT_NO_VFC_WEBTV_T1` | 0x0001 | (added in 0.8.11) in `.options` only (in `.modulations` 0x0001 is `V90M_MOD_V21`), answering V.FC: our training 1 as a Courier's (its switch at the caller's receiver's symbol 8191) whatever the caller. Without it (the default) a caller whose frames carry a WebTV box's mark (after its C3, a frame with C0's step code, two copies alike; a Courier never sends one) gets our switch at 7936, where a WebTV's own training 1 switches: the test of the hypothesis (H3) that its receiver assumes ours there. Nothing else changes, and a caller without the mark gets the same call as before, sample for sample. The mark is heard and logged either way; see "V.FC's start-up diagnosis"; calling: ignored |
+| `V90M_OPT_NO_VFC_WEBTV_T1` | 0x0001 | (added in 0.8.11) in `.options` only (in `.modulations` 0x0001 is `V90M_MOD_V21`), answering V.FC: our training 1 as a Courier's (its switch at the caller's receiver's symbol 8191) whatever the caller. Without it (the default) a caller whose frames carry a WebTV box's mark (after its C3, a frame with C0's step code, two copies alike; a Courier never sends one) gets our switch at 7936, where a WebTV's own training 1 switches: the test of the hypothesis (H3) that its receiver assumes ours there. (0.8.12) The one bit for every WebTV adaptation: to a caller with the mark we also wait for its training 1 after ours (its S heard 6 dB over our echo's residue and over -43 dBm0, for 3 s after our training 1, its S-bar timed from its S) and for its E (30000 symbols, 8.75 s, after its switch; a Courier's 3700), as two field calls on 0.8.11 showed a WebTV train after us and send its E late. With the bit set, every caller gets 0.8.10's start-up. Nothing else changes, and a caller without the mark gets the same call as before, sample for sample. The mark is heard and logged either way; see "V.FC's start-up diagnosis"; calling: ignored |
 | `V90M_OPT_K56_REAL` | 0x800000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56`: K56flex's training with a real server's lengths (Gough Lui's server, measured: TRN1C 16416, Js until the client's S is heard and 0.3 s more, TRN2A 8320, TRN2B at least 4080) instead of SM56's; no S within 11 s of Js: `V90M_END_K56_FAILED`. `v90m_k56.profile` says which ran; calling: ignored |
 | `V90M_OPT_K56_V1_NO_TRN1B` | 0x1000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_OPT_K56_V1`: a client whose MS selected version 1 gets the training without TRN1B, the grid of 24 then counted from TRN1C (our choice). Alone it changes nothing; for a live WebTV test. `v90m_k56.trn1b` says whether TRN1B went out; calling: ignored |
 | `V90M_OPT_K56_ALAW` | 0x4000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56` on an A-law line: K56flex offered there too (V.8bis with the CL's law octet 0xc0, INFO1c 0x009 taken, INFO1a 0x005, the training on A-law codes, data on the A-law tables at 0 dB; a 3 or 6 dB pad ends the call at the client's J24); see [limits.md](limits.md). Without it an A-law line offers no K56flex. Calling (0.8.0): our K56flex client on an A-law line (our MS's law octet A-law, INFO1c 0x009, MICA's data sign); without it an A-law line calls without K56flex |
@@ -843,7 +843,7 @@ WebTV's 7936).
 |---|---|
 | `size_t size` | the octets filled |
 | `int valid` | 1 once the caller's 800 Hz was heard (as `v90m_vfc.valid`) |
-| `int error` | the engine's failure as `v90m_diag.error` codes it (`v90m_err_name` gives "VFCA_ERR_NO_E" ...); 0 none, or not yet |
+| `int error` | the start-up's failure as `v90m_diag.error` codes it (`v90m_err_name` gives "VFCA_ERR_NO_E" ...); 0 none, or not yet. (0.8.12) 0 too once data mode was reached (the caller's E heard): how a connected call ended (the far end's cleardown, the carrier lost) is the end reason's, not this |
 | `int rx_sw` | the caller's ones -> zeros switch, heard in its bits; -1 none |
 | `int r_far` | the caller's R as heard (16 bits); 0 none |
 | `int r_ours` | our R as sent; 0 before our sequence 2 |
@@ -857,10 +857,16 @@ WebTV's 7936).
 | `uint64_t win` | the last 64 bits our receiver decoded, from the caller's training 1's differential segment on, the newest in bit 63 |
 | `int win_bits` | bits decoded so far, 64 at most: the newest `win_bits` of `win` are valid |
 | `int reserved0` | always 0, as `v90m_echo`'s |
+| `int s_ms` | (0.8.12) the caller's S heard by our S watch, ms from our training 1's first sample; -1 none. Our switch goes out at 2442 ms (2516 without the WebTV layout) and our zeros end 79 ms later: a Courier's S comes over them, a WebTV's after them |
+| `int s_dbm10` | (0.8.12) the loudest 5 ms block our S watch measured after our switch, to the S heard or the start-up's end, dBm0 x 10 of what our echo canceller leaves (with no S heard: how loud the caller got); -999 none |
+| `int res_dbm10` | (0.8.12) our echo's residue late in our training 1, dBm0 x 10: a WebTV's S is heard 6 dB over it and over -43 dBm0; -999 none |
+| `int e_after_sw` | (0.8.12) the caller's E heard, symbols after its switch (`rx_sw`): a Courier's some 2700, a WebTV's waited for up to 30000; -1 none |
 
 Cheap; safe from a callback. `test/api/test_vfc_api.c` reads it after a
 caller with no E (`VFCA_ERR_NO_E`) and with the mark, the option on and
-off.
+off; (0.8.12) after a WebTV that trains after us and sends its E 6 s
+after its switch, and after a connected call's end (the caller's carrier
+lost, a cleardown either way: `error` 0).
 
 ## V.90 / V.92 Phase 2: `v90m_get_phase2`
 

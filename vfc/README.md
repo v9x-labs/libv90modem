@@ -95,6 +95,7 @@ and `test/api/test_vfc_api.c`.
 | receiver over a line | 20000 data symbols after 1500 known: clean, 21 and 17 dB SNR, +4 Hz / +20 ppm and -6 Hz / -30 ppm with mu-law | 0 bits wrong |
 | the answerer, whole calls | test_ans: vfc_ans against sim/vfccall over sim/v32line: clean; echo 25 dB, -50 dBm0 noise, +2 Hz, -20 ppm, mu-law; our echo 12 dB down (the canceller) | 60000 bits each way, 0 wrong; R 88C5 / E 004A both ways |
 | the answerer, a WebTV's layout | test_ans: sim/vfccall in it (absolute 1024, switch at 7936, 506 zeros), 28800 over the rates' line and 14400 over the line above; a caller with no E and one with no switch | switch heard at 7936; 60000 bits each way, 0 wrong; `VFCA_ERR_NO_E` at the switch + 3701, `VFCA_ERR_NO_SWITCH` at 8692 |
+| a WebTV that trains after us (0.8.12) | test_ans: sim/vfccall's `vfccall_late` (its training 1 once ours has ended, its E 18000 symbols late), 6 dB down over "a line" and with our echo 12 dB down, 12 dB down; silent after its frames, over that echo and a clean line; no E; test_vfc_api through the API | through at 14.3 s, its S heard 54-64 ms after our training 1, its E 20497 symbols after its switch, 0 wrong; silent: no S, `VFCA_ERR_NO_S` at 3 s (its loudest block 2.2 dB over our residue); no E: at the switch + 30001 |
 | our training 1 to a WebTV (0.8.11) | test_ans: sim/vfccall's WebTV sends its mark and assumes our switch at 7936; our adaptation off for it, and for a Courier that sends the mark; test_vfc_api through the API, `V90M_OPT_NO_VFC_WEBTV_T1` | the mark heard, C0 kept; our switch heard at 7936 and the call through; off: at 8191, the WebTV lost (`VFCA_ERR_NO_S`), the Courier through |
 | the ID, the start-up, frames A0-A6 | test_s800: the ID's level and its "ROCK" frames and tail decoded back; marker, probe and channel levels and spans, the 183-bit message, the seven frames in order, A0 placed (n_idle even) | -21.25 dBm0; every bit; 1914 checks |
 | the same against the spec's reference waveforms | test_replay with `VFC_REF`: vfc_ref_id.raw, vfc_ref_ans800.raw (n_idle 264, regenerated with the channel at 3423) | 64.5 and 78.7 dB signal to error |
@@ -608,6 +609,34 @@ overwrote it). sim/vfccall's `vfccall_webtv` sends the mark and its
 receiver assumes 7936: against our switch at 8191 it never hears it and
 sends no training 1 (`VFCA_ERR_NO_S`), against 7936 the call connects
 (test_ans). Whether the WebTV itself then sends R and E is untried.
+
+Two more field calls (0.8.11, the WebTV layout on; status data and
+spectrograms only, no recordings) showed the WebTV train AFTER our
+training 1, in our silence, where a Courier trains over our zeros. Call
+3: its training 1 from as ours ended, louder than ours; our receiver
+locked (known_bad 0) and heard its switch, but its E had not come
+E_AFTER_SW (3700 symbols, 1.08 s) after it: `VFCA_ERR_NO_E`. Call 2: its
+training 1 weaker, about our echo's earlier level, and no S heard in the
+0.88 s our WAIT allowed: `VFCA_ERR_NO_S`. The S watch already reads what
+the canceller leaves, but under a floor of -35 dBm0, and its reference
+was the residue's mean over the whole of our ones, which the canceller's
+first steps can only raise (1.9 dB in test_ans with our echo 12 dB down;
+call 2's levels were not logged, so which of the two missed it is
+unknown; in test_ans the floor decides). To a caller with the mark (0.8.12, the same
+`V90M_OPT_NO_VFC_WEBTV_T1` turns it off): the reference is the residue
+late in training 1 (`res_acc`, the canceller settled), the floor -43
+dBm0 (lost_watch's, V.34's carrier-on); its S is waited for 3 s after
+our training 1 and its S-bar timed from its S; its E 30000 symbols (8.75
+s) after its switch, our R repeated meanwhile. 0.8.10's call 2 put its
+sequence 2's absolute segment at 2950 symbols or more (a Courier's
+1023), its E then 1.35 s or more after its switch; 8.75 s is six times
+that. Nothing else times the wait (ANS_VFC has no phase backstop; v90d's
+training state has none). sim/vfccall's `vfccall_late` trains after us
+and sends its E late (its absolute segment longer); test_ans runs it 6
+and 12 dB under our level (0.8.11: `VFCA_ERR_NO_E`, and at 12 dB, -35
+dBm0, the S heard too late: `VFCA_ERR_NO_SBAR`), and silent after its
+frames (no S heard in our echo or the noise: `VFCA_ERR_NO_S` at 3 s).
+A Courier's start-up is unchanged, sample for sample.
 
 **The 800-baud parts** (`vfc_s800.h`, spec 2-4, the rules verified live
 in vfc_p10: CONNECT 14400/VFC). Ours equal what p10 sent to the mu-law

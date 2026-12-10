@@ -11,6 +11,7 @@
 #include "vfc_ans.h"
 #include "v32line.h"
 #include "vfccall.h"
+#include "probe.h"
 
 #define FS 8000
 #define NBITS 60000
@@ -25,10 +26,13 @@ typedef struct { src_t g; sink_t s; } io_t;
 static int io_get(void *u) { return src_bit(&((io_t *)u)->g); }
 static void io_put(void *u, int bit) { sink_bit(&((io_t *)u)->s, bit); }
 
+/* silent_t1: the caller's training 1 and all after it unheard (it runs on) */
+static int silent_t1;
 static double caller_tick(void *u, double rxd)
 {
     long q = lrint(rxd);
-    return vfccall_tick(u, (int16_t)(q > 32767 ? 32767 : q < -32768 ? -32768 : q));
+    int16_t y = vfccall_tick(u, (int16_t)(q > 32767 ? 32767 : q < -32768 ? -32768 : q));
+    return silent_t1 && ((const vfccall_t *)u)->stage > 0 ? 0 : y;
 }
 
 static int compare(const uint8_t *got, uint32_t n_got, uint32_t seed, uint32_t n, int *checked)
@@ -52,8 +56,16 @@ static int compare(const uint8_t *got, uint32_t n_got, uint32_t seed, uint32_t n
  * our adaptation off (vfc_ans_webtv 0: our switch a Courier's, which its
  * receiver, trained to 7936, never finds: no training 1 from it,
  * VFCA_ERR_NO_S); a Courier sending a WebTV's mark, our adaptation off
- * (our switch a Courier's again, the call through) */
-enum { PEER_COURIER, PEER_WEBTV, PEER_NO_E, PEER_NO_SWITCH, PEER_WEBTV_OFF, PEER_MARK_OFF };
+ * (our switch a Courier's again, the call through). (0.8.12) A WebTV that
+ * trains after us (vfccall_late, as two field calls' did), 6 or 12 dB
+ * quieter than our caller, its E LATE_ABS symbols late (some 6 s after its
+ * switch), and the same box unheard from its training 1 on (we must not
+ * hear an S in our echo and the noise: VFCA_ERR_NO_S), and one with no E
+ * (VFCA_ERR_NO_E at its switch + E_AFTER_SW_WEBTV) */
+enum { PEER_COURIER, PEER_WEBTV, PEER_NO_E, PEER_NO_SWITCH, PEER_WEBTV_OFF, PEER_MARK_OFF,
+       PEER_LATE, PEER_LATE_12, PEER_LATE_SILENT, PEER_LATE_NO_E };
+#define LATE_ABS 18000
+static int late(int peer) { return peer == PEER_LATE || peer == PEER_LATE_12 || peer == PEER_LATE_SILENT || peer == PEER_LATE_NO_E; }
 typedef struct { const char *name; double echo_db, c_echo_db, noise, foff, ppm; int mulaw, delay, off3429, rate, max, peer; } call_case;
 
 /* the frame a WebTV sends after its C3 (sim/vfccall.c) */
@@ -80,9 +92,14 @@ static void test_call(const call_case *cc)
     cio.g.s = 0xCA11u; cio.g.n = 0; cio.s.b = got_c; cio.s.n = 0; cio.s.max = NBITS;
     vfccall_init(&c, io_get, io_put, &cio);
     vfccall_rate(&c, want);
-    if (cc->peer == PEER_WEBTV || cc->peer == PEER_WEBTV_OFF) vfccall_webtv(&c);
+    if (cc->peer == PEER_WEBTV || cc->peer == PEER_WEBTV_OFF || late(cc->peer)) vfccall_webtv(&c);
+    if (late(cc->peer)) {
+        vfccall_late(&c, LATE_ABS);
+        c.tx_gain = cc->peer == PEER_LATE_12 ? 1029 : 2053;    /* -12 dB, -6 dB */
+    }
+    silent_t1 = cc->peer == PEER_LATE_SILENT;
     if (cc->peer == PEER_MARK_OFF) { c.cx = WEBTV_CX; c.cx_reps = 5; }
-    if (cc->peer == PEER_NO_E) c.s2.e_reps = 0;
+    if (cc->peer == PEER_NO_E || cc->peer == PEER_LATE_NO_E) c.s2.e_reps = 0;
     if (cc->peer == PEER_NO_SWITCH) c.t1_sw = INT32_MAX;
     /* 3429 off: C0's frame bits 28 and 36 flip (spec 4.2); and a C2 as the
      * Courier sent it in vfc-p10 (frame bits 19 and 35 flipped) */
@@ -119,15 +136,15 @@ static void test_call(const call_case *cc)
          * training 1's switch: at its receiver's symbol 7936 (our 8373)
          * when heard and on, else 8191 (8628); as the test caller's
          * receiver heard it in its bits */
-        int mark = cc->peer == PEER_WEBTV || cc->peer == PEER_WEBTV_OFF || cc->peer == PEER_MARK_OFF;
-        int adapted = cc->peer == PEER_WEBTV;
+        int mark = cc->peer == PEER_WEBTV || cc->peer == PEER_WEBTV_OFF || cc->peer == PEER_MARK_OFF || late(cc->peer);
+        int adapted = cc->peer == PEER_WEBTV || late(cc->peer);
         printf("  the mark: %s (", v.webtv ? "heard" : "none"); print_bits(v.cx);
         printf(" x%d), C0 %s a WebTV's; our switch at its receiver's symbol %d, heard there at %d\n", v.cx_n,
                v.cf[0] == VFC_C0_WEBTV ? "is" : "not", (int)v.t1_sw - (VFC_S1_LEN + VFC_SBAR_LEN), (int)c.ours_sw);
         CHECK_EQ_I(v.webtv, mark);
         CHECK_EQ_I(v.cx, mark ? WEBTV_CX : 0u);
         CHECK(mark ? v.cx_n >= 2 : v.cx_n == 0);
-        CHECK_EQ_I(v.cf[0] == VFC_C0_WEBTV, cc->peer == PEER_WEBTV || cc->peer == PEER_WEBTV_OFF);
+        CHECK_EQ_I(v.cf[0] == VFC_C0_WEBTV, cc->peer == PEER_WEBTV || cc->peer == PEER_WEBTV_OFF || late(cc->peer));
         CHECK_EQ_I(v.t1_sw, adapted ? 8373 : 8628);
         if (cc->peer == PEER_WEBTV_OFF) {
             /* H3 in the test caller: trained on "zeros" over our ones from
@@ -140,6 +157,19 @@ static void test_call(const call_case *cc)
         }
         CHECK_EQ_I(c.ours_sw, adapted ? 7936 : 8191);
     }
+    if (cc->peer == PEER_LATE_SILENT) {
+        /* our echo, its residue and the noise only: no S heard, the end
+         * the WebTV's wait for one after our training 1 */
+        printf("  unheard: S %s, ended in state %d err %d %.3f s into our training 1; loudest block %.1f dB over our residue,"
+               " %.1f dBm0\n", v.s_heard ? "heard" : "not heard", v.state, v.err, v.t1_n / 8000.0,
+               probe_db10(v.s_peak, v.res_acc / v.res_n * 40) / 10.0, (probe_db10(v.s_peak / 40, 78000) - 350) / 10.0);
+        CHECK_EQ_I(v.s_heard, 0); CHECK_EQ_I(v.s_at, -1);
+        CHECK_EQ_I(v.state, VFCA_FAILED); CHECK_EQ_I(v.err, VFCA_ERR_NO_S);
+        /* at our zeros' end (ZEROS_CUT; the modulator's delay) + S_WAIT_WEBTV */
+        CHECK(v.t1_n > (8373 + 271) * 7 / 3 + 3000 * 8 - 40 && v.t1_n < (8373 + 271) * 7 / 3 + 3000 * 8 + 40);
+        CHECK(data_n < 0);
+        return;
+    }
     if (cc->peer == PEER_NO_SWITCH) {
         /* ones on and on: no switch by a Courier's + 500 symbols, nothing
          * of ours after our training 1 */
@@ -150,16 +180,29 @@ static void test_call(const call_case *cc)
         return;
     }
     /* its switch as our receiver heard it: its first zero symbol */
-    CHECK_EQ_I(v.rx_sw, cc->peer == PEER_WEBTV ? 7936 : 8191);
-    if (cc->peer == PEER_WEBTV) printf("  its switch heard at our receiver's symbol %d\n", (int)v.rx_sw);
-    if (cc->peer == PEER_NO_E) {
+    CHECK_EQ_I(v.rx_sw, cc->peer == PEER_WEBTV || late(cc->peer) ? 7936 : 8191);
+    if (late(cc->peer)) {
+        /* its S in our silence: after our zeros (ZEROS_CUT, 271 symbols)
+         * have gone; its E some 6 s after its switch, inside our wait */
+        printf("  its S heard %.3f s into our training 1 (ours ended at %.3f s), loudest block %.1f dB over our residue;"
+               " its E %d symbols after its switch, known-symbol misses %u\n",
+               v.s_at / 8000.0, (8373 + 271) * 7 / 3 / 8000.0,
+               probe_db10(v.s_peak, v.res_acc / v.res_n * 40) / 10.0,
+               v.rx_data_at >= 0 ? (int)(v.rx_data_at - 1 - v.rx_sw) : -1, (unsigned)v.known_bad);
+        CHECK(v.s_at > (8373 + 271) * 7 / 3);
+        if (cc->peer != PEER_LATE_NO_E) CHECK(v.rx_data_at - 1 - v.rx_sw > 3700 + 15000);
+        CHECK(v.known_bad < 10);
+    }
+    if (cc->peer == PEER_WEBTV || late(cc->peer)) printf("  its switch heard at our receiver's symbol %d\n", (int)v.rx_sw);
+    if (cc->peer == PEER_NO_E || cc->peer == PEER_LATE_NO_E) {
         /* the diagnosis (vfc_ans_t): its R heard, the training's misses,
-         * the line, the last 64 bits; the end at its switch + 3700 */
+         * the line, the last 64 bits; the end at its switch + 3700 (a
+         * WebTV's with our adaptations: + 30000) */
         printf("  no E: its switch at %d, the end at %d; its R %04X, known-symbol misses %u, the line %.1f dB, the last 64 bits %016llX\n",
                (int)v.rx_sw, (int)(v.rx.q.nsym - 1), (unsigned)v.r_far, (unsigned)v.known_bad, v.line_db10 / 10.0,
                (unsigned long long)v.win);
         CHECK_EQ_I(v.state, VFCA_FAILED); CHECK_EQ_I(v.err, VFCA_ERR_NO_E);
-        CHECK_EQ_I(v.rx.q.nsym - 1, 8191 + 3701);
+        CHECK_EQ_I(v.rx.q.nsym - 1, cc->peer == PEER_NO_E ? 8191 + 3701 : 7936 + 30001);
         CHECK_EQ_I(v.r_far, vfc_r_of(vfc_rates_for(1000, (int)want->bps)));
         CHECK_EQ_I(v.e_far, 0); CHECK(v.line_db10 >= 200); CHECK(v.known_bad < 10);
         CHECK(v.nbits >= 64); CHECK(data_n < 0);
@@ -248,6 +291,20 @@ int main(void)
              * that sends the mark (through, as without the mark) */
             { "WebTV layout, adaptation off", 25, 25, -50, 2.0, -20, 1, 120, 0, 0, 0, PEER_WEBTV_OFF },
             { "the mark from a Courier, adaptation off", 25, 25, -50, 2.0, -20, 1, 120, 0, 0, 0, PEER_MARK_OFF },
+            /* (0.8.12) a WebTV that trains after us and sends its E late:
+             * over "a line"; with our echo 12 dB down, the -6 dB caller
+             * about as loud as our echo (field call 2), and a -12 dB one
+             * 6 dB under it (-35 dBm0 here, 0.8.11's floor: its S heard
+             * too late, VFCA_ERR_NO_SBAR) on a quieter line (at -50 dBm0
+             * of noise 14400 fails it in data mode, not in the start-up);
+             * unheard after its frames, over our echo and over a clean
+             * line */
+            { "late WebTV -6 dB, a line", 25, 25, -50, 2.0, -20, 1, 120, 0, 0, 0, PEER_LATE },
+            { "late WebTV -6 dB, echo", 12, 25, -50, 0.0, 0, 1, 120, 0, 0, 0, PEER_LATE },
+            { "late WebTV -12 dB, echo", 12, 25, -65, 0.0, 0, 1, 120, 0, 0, 0, PEER_LATE_12 },
+            { "late WebTV unheard, echo", 12, 25, -50, 0.0, 0, 1, 120, 0, 0, 0, PEER_LATE_SILENT },
+            { "late WebTV unheard, clean", 300, 300, -70, 0.0, 0, 0, 40, 0, 0, 0, PEER_LATE_SILENT },
+            { "late WebTV, no E", 25, 25, -50, 2.0, -20, 1, 120, 0, 0, 0, PEER_LATE_NO_E },
         };
         for (i = 0; i < sizeof peers / sizeof peers[0]; i++) test_call(&peers[i]);
     }

@@ -92,7 +92,7 @@ call at its rate: echo 20 / 300 dB, noise -65 dBm0, 1.5 Hz, 15 ppm, linear, dela
   C4 1110111101111110000001001 x9
   caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
 call WebTV layout: echo 20 / 300 dB, noise -65 dBm0, 1.5 Hz, 15 ppm, linear, delay 160; the caller's rate 28800, our ceiling 0
-  answerer: state 5 err 0, caller's R FFC5 E 400A, ours FFC5 (the line 39.1 dB), data at 9.05 s, 32.8 dB; 0 shell errors, 0 trellis violations
+  answerer: state 5 err 0, caller's R FFC5 E 400A, ours FFC5 (the line 39.1 dB), data at 9.05 s, 32.1 dB; 0 shell errors, 0 trellis violations
   the mark: heard (0001000001110000000011101 x5), C0 is a WebTV's; our switch at its receiver's symbol 7936, heard there at 7936
   its switch heard at our receiver's symbol 7936
   onset at 3680, A0 at 6063 (n_idle 178), training 1 at 11691; frames with another step 0
@@ -134,4 +134,54 @@ call the mark from a Courier, adaptation off: echo 25 / 25 dB, noise -50 dBm0, 2
   C3 1100000001110000000000111 x4
   C4 1110111101111110000001001 x5
   caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
-vfc test_ans: 495 checks, 0 failures
+call late WebTV -6 dB, a line: echo 25 / 25 dB, noise -50 dBm0, 2.0 Hz, -20 ppm, mu-law, delay 120; the caller's rate 14400, our ceiling 0
+  answerer: state 5 err 0, caller's R 88C5 E 004A, ours 88C5 (the line 20.7 dB), data at 14.32 s, 19.5 dB; 0 shell errors, 203 trellis violations
+  the mark: heard (0001000001110000000011101 x5), C0 is a WebTV's; our switch at its receiver's symbol 7936, heard there at 7936
+  its S heard 2.585 s into our training 1 (ours ended at 2.521 s), loudest block 19.6 dB over our residue; its E 20497 symbols after its switch, known-symbol misses 0
+  its switch heard at our receiver's symbol 7936
+  onset at 3520, A0 at 5903 (n_idle 146), training 1 at 11531; frames with another step 0
+  C0 0000101101111100100001111 x8
+  C1 1010101001111010010001111 x4
+  C2 0100100001111110100000101 x4
+  C3 1100000001110000000000111 x4
+  C4 1110111101111110000001001 x5
+  caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
+call late WebTV -6 dB, echo: echo 12 / 25 dB, noise -50 dBm0, 0.0 Hz, 0 ppm, mu-law, delay 120; the caller's rate 14400, our ceiling 0
+  answerer: state 5 err 0, caller's R 88C5 E 004A, ours 88C5 (the line 20.5 dB), data at 14.32 s, 19.3 dB; 0 shell errors, 291 trellis violations
+  the mark: heard (0001000001110000000011101 x5), C0 is a WebTV's; our switch at its receiver's symbol 7936, heard there at 7936
+  its S heard 2.575 s into our training 1 (ours ended at 2.521 s), loudest block 19.5 dB over our residue; its E 20497 symbols after its switch, known-symbol misses 0
+  its switch heard at our receiver's symbol 7936
+  onset at 3680, A0 at 6063 (n_idle 178), training 1 at 11691; frames with another step 0
+  C0 0000101101111100100001111 x9
+  C1 1010101001111010010001111 x4
+  C2 0100100001111110100000101 x4
+  C3 1100000001110000000000111 x4
+  C4 1110111101111110000001001 x4
+  caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
+call late WebTV -12 dB, echo: echo 12 / 25 dB, noise -65 dBm0, 0.0 Hz, 0 ppm, mu-law, delay 120; the caller's rate 14400, our ceiling 0
+  answerer: state 5 err 0, caller's R 88C5 E 004A, ours 89C5 (the line 24.6 dB), data at 14.32 s, 19.8 dB; 0 shell errors, 0 trellis violations
+  the mark: heard (0001000001110000000011101 x5), C0 is a WebTV's; our switch at its receiver's symbol 7936, heard there at 7936
+  its S heard 2.575 s into our training 1 (ours ended at 2.521 s), loudest block 23.5 dB over our residue; its E 20497 symbols after its switch, known-symbol misses 0
+  its switch heard at our receiver's symbol 7936
+  onset at 3680, A0 at 6063 (n_idle 178), training 1 at 11691; frames with another step 0
+  C0 0000101101111100100001111 x9
+  C1 1010101001111010010001111 x4
+  C2 0100100001111110100000101 x4
+  C3 1100000001110000000000111 x4
+  C4 1110111101111110000001001 x4
+  caller -> answerer: 0 of 59975 bits wrong; answerer -> caller: 0 of 59975 bits wrong
+call late WebTV unheard, echo: echo 12 / 25 dB, noise -50 dBm0, 0.0 Hz, 0 ppm, mu-law, delay 120; the caller's rate 14400, our ceiling 0
+  answerer: state 6 err 3, caller's R 0000 E 0000, ours 0000 (the line -0.1 dB), data at -0.00 s, 0.0 dB; 0 shell errors, 0 trellis violations
+  the mark: heard (0001000001110000000011101 x5), C0 is a WebTV's; our switch at its receiver's symbol 7936, heard there at 7936
+  unheard: S not heard, ended in state 6 err 3 5.521 s into our training 1; loudest block 2.2 dB over our residue, -47.4 dBm0
+call late WebTV unheard, clean: echo 300 / 300 dB, noise -70 dBm0, 0.0 Hz, 0 ppm, linear, delay 40; the caller's rate 14400, our ceiling 0
+  answerer: state 6 err 3, caller's R 0000 E 0000, ours 0000 (the line -0.1 dB), data at -0.00 s, 0.0 dB; 0 shell errors, 0 trellis violations
+  the mark: heard (0001000001110000000011101 x5), C0 is a WebTV's; our switch at its receiver's symbol 7936, heard there at 7936
+  unheard: S not heard, ended in state 6 err 3 5.521 s into our training 1; loudest block 2.5 dB over our residue, -67.3 dBm0
+call late WebTV, no E: echo 25 / 25 dB, noise -50 dBm0, 2.0 Hz, -20 ppm, mu-law, delay 120; the caller's rate 14400, our ceiling 0
+  answerer: state 6 err 5, caller's R 88C5 E 0000, ours 88C5 (the line 20.7 dB), data at -0.00 s, 4.1 dB; 0 shell errors, 0 trellis violations
+  the mark: heard (0001000001110000000011101 x5), C0 is a WebTV's; our switch at its receiver's symbol 7936, heard there at 7936
+  its S heard 2.585 s into our training 1 (ours ended at 2.521 s), loudest block 19.6 dB over our residue; its E -1 symbols after its switch, known-symbol misses 0
+  its switch heard at our receiver's symbol 7936
+  no E: its switch at 7936, the end at 37937; its R 88C5, known-symbol misses 0, the line 20.7 dB, the last 64 bits D07C8211524294B8
+vfc test_ans: 657 checks, 0 failures
