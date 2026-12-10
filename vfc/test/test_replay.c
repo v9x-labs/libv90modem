@@ -67,6 +67,8 @@ static void print_frames(const vfc_ans_t *v)
     for (i = 0; i < 5; i++) {
         printf("  C%d ", i); print_bits(v->cf[i]); printf(" x%d\n", v->cf_n[i]);
     }
+    printf("  a WebTV's mark (C0's step code after C3): %s; our switch at symbol %d\n",
+           v->webtv ? "heard" : "none", (int)v->t1_sw);
 }
 
 static int16_t *load_raw(const char *dir, const char *name, int *n)
@@ -294,6 +296,8 @@ static void replay(const char *dir, const char *name, int min_odp)
     CHECK(started);
     CHECK(v.onset_at >= 0);
     for (j = 0; j < 5; j++) CHECK(v.cf_n[j] >= 4);
+    /* a Courier: no WebTV's mark, our training 1 a Courier's (0.8.11) */
+    CHECK_EQ_I(v.webtv, 0); CHECK_EQ_I(v.cx_n, 0); CHECK_EQ_I(v.t1_sw, 8628);
     /* data mode to the end, or the caller's cleardown heard in the last
      * second (its hang-up ends the recording), our carrier held after it
      * (vfc.h VFC_HOLD_MS) to the end or to its carrier's */
@@ -547,6 +551,7 @@ static void cleardown(const char *dir, const char *name, int caller, double from
            data_at / 8000.0, heard_at / 8000.0, end_at / 8000.0, err, from, gone);
     CHECK(data_at > 0);
     CHECK(heard_at >= (int)(from * 8000) && heard_at <= (int)(gone * 8000));
+    if (!caller) { CHECK_EQ_I(a.webtv, 0); CHECK_EQ_I(a.cx_n, 0); CHECK_EQ_I(a.t1_sw, 8628); }     /* a Courier: no mark (0.8.11) */
     if (caller) {
         /* our own calls: the Courier's 01010101 came where it came to
          * v90d's (4412-4414 samples after the caller's sequence 2's S),
@@ -608,6 +613,8 @@ static void estimate(const char *dir, const char *name, int caller)
            line / 10.0, r, vfc_rate_best(r)->bps);
     free(x);
     CHECK(i < n);
+    /* a Courier's frames: no WebTV's mark, our training 1 a Courier's (0.8.11) */
+    if (!caller) { CHECK_EQ_I(a.webtv, 0); CHECK_EQ_I(a.cx_n, 0); CHECK_EQ_I(a.t1_sw, 8628); }
 }
 
 int main(void)

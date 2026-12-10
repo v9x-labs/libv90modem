@@ -65,6 +65,38 @@ our answerer made V.32); no real V.32 modem tried.
 - `v32_set_v32` (new, for tests): this library's V.32 engine made a V.32
   modem.
 
+V.FC answering a WebTV box, the H3 test: a second field call showed our
+receiver right (its switch heard at 7936, our R FFC5) and the WebTV still
+sending no R or E. The hypothesis tested: its receiver assumes our
+training 1 switches where its own does, at its symbol 7936, and trains on
+the wrong symbols over our ones from there to 8190. Simulation and own
+answerer only (a test caller that assumes so); the WebTV's own answer is
+untried.
+- The answerer hears a WebTV's mark in its frames: after its C3 (two
+  copies alike), a frame with C0's step code, two copies alike (the
+  WebTV sends five, then C4; a Courier never sends one). Heard, our
+  training 1's ones -> zeros switch moves to the caller's receiver's
+  symbol 7936 (our 8373 from S) from a Courier's 8191 (8628). Nothing
+  else changes: S, S-bar, the 2-point and absolute segments, the zeros
+  and their cut, sequence 2. A caller without the mark gets the same call
+  as 0.8.10, sample for sample.
+- The mark no longer overwrites the caller's C0 in `v90m_vfc.c[0]`.
+- `V90M_OPT_NO_VFC_WEBTV_T1` (0x0001, in `.options` only; in
+  `.modulations` it is `V90M_MOD_V21`): our switch a Courier's for every
+  caller. Off by default: the adaptation is on.
+- `v90m_get_vfc_start` and `v90m_vfc_start`, new, versioned by size: the
+  answerer's start-up diagnosis for a host's log, frozen where the engine
+  stopped and kept after the call: the failure (`v90m_diag.error`'s
+  code), the caller's switch heard, its R, ours, the line estimate, the
+  known-symbol misses, the last 64 bits decoded, our switch, the mark
+  (`webtv`, `cx`), its C0 and whether it is the WebTV's. Not in
+  `v90m_status`.
+- sim/vfccall (tests only): `vfccall_webtv` sends the mark and the
+  WebTV's C0, and its receiver assumes our switch at 7936; every caller
+  hears our switch in its bits and times its training 1 from it; a
+  caller holding its zeros for `zeros_min` past our sequence 2's S-bar
+  no longer stays in them.
+
 ## 0.8.10 (2026-12-09)
 
 V.FC answering a WebTV box (a Rockwell chipset): a field call ended

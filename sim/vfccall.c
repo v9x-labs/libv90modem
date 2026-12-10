@@ -19,7 +19,11 @@ static const uint32_t c_default[5] = {    /* spec 10 row 5, bit i = frame bit 15
 };
 static const uint8_t step_of[4] = { 3, 0, 2, 1 };       /* spec 3.4: first | second << 1 -> step */
 #define RX_PRE    (VFC_S1_LEN + VFC_SBAR_LEN)
-#define RX_SWITCH (8628 - RX_PRE)
+#define RX_KNOWN  (VFC_TWO_LEN + VFC_ABS_LEN)       /* our training 1's symbols before its ones */
+/* the WebTV box's frames (a field call, 2026-12-09): its C0 (frame bits 20
+ * and 36 not the Courier's), and the frame it sends after C3 */
+#define WEBTV_C0  0x1E13ED0u
+#define WEBTV_CX  0x1700E08u
 
 void vfccall_init(vfccall_t *c, v34_getbit_fn get, v34_putbit_fn put, void *user)
 {
@@ -36,6 +40,7 @@ void vfccall_init(vfccall_t *c, v34_getbit_fn get, v34_putbit_fn put, void *user
     vfc_rx_init(&c->rx, &c->sh, V34_GPA, put, user);
     c->get = get; c->user = user;
     c->t1_s = VFC_S1_LEN; c->t1_sw = 8628;
+    c->ours_sw_at = 8628; c->ours_sw = -1;
 }
 
 void vfccall_webtv(vfccall_t *c)
@@ -44,6 +49,9 @@ void vfccall_webtv(vfccall_t *c)
     c->abs_extra = 1;
     c->t1_sw = 256 + VFC_SBAR_LEN + 7936;
     c->zeros_min = 506;
+    c->c_cf[0] = WEBTV_C0;
+    c->cx = WEBTV_CX; c->cx_reps = 5;
+    c->ours_sw_at = RX_PRE + 7936;
 }
 
 /* a training's next symbol (vfc_trn_next), the absolute segment one symbol
@@ -79,9 +87,22 @@ static unsigned seq2_d(const vfccall_t *c, int k)
     return (unsigned)vfc_seq2_bit(s, (uint32_t)(2 * (k - pre))) | (unsigned)vfc_seq2_bit(s, (uint32_t)(2 * (k - pre) + 1)) << 1;
 }
 
+/* its sequence 2, once ours has been heard and zeros_min of its zeros
+ * have gone */
+static void s2_begin(vfccall_t *c)
+{
+    if (c->s2_heard && c->stage == 2 && c->sym >= (uint32_t)(c->t1_sw + c->zeros_min)) {
+        c->stage = 3; vfc_mod_init(&c->mod, 4096); vfc_trn_init(&c->trn, V34_GPC, VFC_S2_LEN); c->sym = 0;
+        c->abs_done = 0;
+    }
+}
+
 static void receive(vfccall_t *c, int16_t x)
 {
     int32_t k;
+    /* its zeros held past our sequence 2's S-bar (zeros_min): its
+     * receiver already on our sequence 2 */
+    if (c->rx_stage > 2) s2_begin(c);
     /* our frames on 2400 Hz, from our start-up on */
     if (c->n0 >= 0 && c->n >= c->n0 && vfc_f8rx_tick(&c->f8, x)) {
         uint32_t f = c->f8.frame;
@@ -100,10 +121,7 @@ static void receive(vfccall_t *c, int16_t x)
                 if (c->stage == 2 && c->e_acc > 78000LL * 40) c->s2_heard = 1;
                 c->e_acc = 0; c->e_n = 0;
             }
-            if (c->s2_heard && c->stage == 2 && c->sym >= (uint32_t)(c->t1_sw + c->zeros_min)) {
-                c->stage = 3; vfc_mod_init(&c->mod, 4096); vfc_trn_init(&c->trn, V34_GPC, VFC_S2_LEN); c->sym = 0;
-                c->abs_done = 0;
-            }
+            s2_begin(c);
             if (!c->s2_heard) return;
         }
         if (vfc_rx_sdet(&c->rx, x)) {
@@ -119,11 +137,22 @@ static void receive(vfccall_t *c, int16_t x)
     if (!vfc_rx_tick(&c->rx, x)) return;
     k = c->rx.q.nsym - 1;
     if (c->rx_stage == 1) {
-        unsigned q = vfc_trn_next(&c->known, (unsigned)(k + RX_PRE) < 8628u ? 3u : 0u);
+        unsigned q = vfc_trn_next(&c->known, k + RX_PRE < c->ours_sw_at ? 3u : 0u);
+        if (k >= RX_KNOWN && c->ours_sw < 0) {
+            /* our switch in the bits of its decisions (as vfc_ans hears a
+             * caller's), whatever it trains on */
+            unsigned d = c->rx.q.zr >= 0 ? (c->rx.q.zi >= 0 ? 0u : 3u) : (c->rx.q.zi >= 0 ? 1u : 2u);
+            unsigned b = vfc_tdem_put(&c->tdem, d), i;
+            for (i = 0; i < 2 && c->ours_sw < 0; i++) {
+                if ((b >> i) & 1u) { if (c->sw_ones < 1000) c->sw_ones++; c->sw_zeros = 0; }
+                else if (c->sw_ones >= 1000 && ++c->sw_zeros == 16) c->ours_sw = k - 7;
+            }
+        }
         vfc_rx_known(&c->rx, q, QRX_EQ | QRX_CARRIER | (k > 300 ? QRX_TIMING : 0), k < 600 ? 10 : 11);
+        if (k == RX_KNOWN - 1) vfc_tdem_init(&c->tdem, V34_GPA, q);
         /* its training 1: 25 ms after our switch reaches it (spec 5.3) */
-        if (k == RX_SWITCH + 74) { c->stage = 1; vfc_mod_init(&c->mod, 4096); vfc_trn_init(&c->trn, V34_GPC, c->t1_s); c->sym = 0; c->abs_done = 0; }
-        if (k == RX_SWITCH + 200) { c->rx_stage = 2; sdet_init(&c->rx.sd, 3429, 4, 7); }
+        if (c->ours_sw >= 0 && k == c->ours_sw + 74) { c->stage = 1; vfc_mod_init(&c->mod, 4096); vfc_trn_init(&c->trn, V34_GPC, c->t1_s); c->sym = 0; c->abs_done = 0; }
+        if (c->ours_sw >= 0 && k == c->ours_sw + 200) { c->rx_stage = 2; sdet_init(&c->rx.sd, 3429, 4, 7); }
     } else if (c->rx_stage == 3) {
         /* our sequence 2 after its S-bar: known through the absolute
          * segment, then 4-point decisions to our E (vfc_call.c's) */
@@ -163,13 +192,16 @@ static int16_t tone(vfccall_t *c, double hz, double amp)
     return y;
 }
 
+/* the frame being sent: C0-C4, and between C3 and C4 the extra one (cx) */
+static uint32_t ch_cur(const vfccall_t *c) { return c->ch_frame == 4 && c->ch_x < c->cx_reps ? c->cx : c->c_cf[c->ch_frame]; }
+
 /* its channel's next data bit (after the alternation); -1: none (the end) */
 static int ch_data(vfccall_t *c)
 {
     int b;
     if (c->ch_bit < CH_ONES) { c->ch_bit++; return 1; }
     if (c->ch_end) return -1;
-    b = c->ch_fbit < 15 ? (0x121B >> (14 - c->ch_fbit)) & 1 : (int)((c->c_cf[c->ch_frame] >> (c->ch_fbit - 15)) & 1u);
+    b = c->ch_fbit < 15 ? (0x121B >> (14 - c->ch_fbit)) & 1 : (int)((ch_cur(c) >> (c->ch_fbit - 15)) & 1u);
     c->ch_bit++;
     if (++c->ch_fbit < 40) return b;
     /* a copy ends: the next (spec 10 row 5) */
@@ -178,7 +210,8 @@ static int ch_data(vfccall_t *c)
         if (c->a0_heard >= 0 && c->n >= c->a0_heard + C1_AFTER_A0) { c->ch_frame = 1; c->ch_copy = 0; }
     } else if (c->ch_frame < 4) {
         if (c->ch_copy == 4) { c->ch_frame++; c->ch_copy = 0; }
-    } else if (c->a6_heard >= 2) c->ch_end = 1;
+    } else if (c->ch_x < c->cx_reps) c->ch_x++;     /* an extra copy sent: C4 once all have */
+    else if (c->a6_heard >= 2) c->ch_end = 1;
     return b;
 }
 

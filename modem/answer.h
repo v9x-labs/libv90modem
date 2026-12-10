@@ -248,6 +248,9 @@ typedef enum {
  * v92_p34d.h v92slip_t); V.34's receiver, the same as V.90's (u.v34w.slip,
  * v34dx_tick_slip) */
 #define ANS_V8_OPT_UP_SLIP 0x400u
+/* ... and (0.8.11) V.FC's training 1 as a Courier's for every caller, a
+ * WebTV's mark heard or not (V90M_OPT_NO_VFC_WEBTV_T1; vfc_ans_webtv) */
+#define ANS_V8_OPT_NO_VFC_WEBTV_T1 0x800u
 /* with ANS_MODE_HST and ANS_MODE_HST_LINKED: HST started through the V.42
  * XID on a V.22bis call (V90M_OPT_HST_XID; ans_hst.c ans_start_hst_xid) */
 #define ANS_MODE_HST_XID 0x10000000u

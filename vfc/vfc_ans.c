@@ -10,6 +10,7 @@
 #define ANS_TAIL        928     /* the answer tone ends 116 ms after the 800 Hz (3.1) */
 #define A0_AFTER_ONSET  2386    /* A0's first symbol 298.25 ms after the 1025 Hz onset (4.3) */
 #define T1_SWITCH       8628    /* training 1's ones -> zeros switch, symbol (5.2) */
+#define T1_SWITCH_WEBTV (T1_SWITCH - 255)   /* a WebTV's: its receiver's symbol 7936 (vfc_ans_webtv) */
 #define ZEROS_CUT       271     /* our zeros cut after this many symbols at the latest (5.3) */
 #define ZEROS_MAX       (VFC_T1_ZEROS_MAX / 2)  /* no caller S by then: none (9) */
 #define S_CUT           126     /* zeros cut 20.7 ms after the caller's S, 5 ms after we see it */
@@ -113,7 +114,7 @@ void vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn p
     ec_init(&v->ec); v->last_tx = 0;
     ecdly_init(&v->ecd, 0); v->echo_delay = -1;
     v->res_acc = v->far_acc = 0; v->res_n = v->far_n = 0;
-    v->max_bps = 0; v->line_db10 = -1; v->r_ours = VFC_RATE_14400; v->rate = VFC_R14400;
+    v->max_bps = 0; v->line_db10 = -1; v->r_ours = 0; v->rate = VFC_R14400;
     v->win = 0; v->nbits = 0; v->r_far = v->e_far = 0;
     v->rx_sw = -1; v->sw_ones = 0; v->sw_zeros = 0;
     v->rx_data_at = -1; v->known_bad = 0;
@@ -127,6 +128,9 @@ void vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn p
     v->onset_at = v->t1_at = -1;
     for (i = 0; i < 5; i++) { v->cf[i] = 0; v->cf_n[i] = 0; }
     v->cf_other = 0;
+    v->c3_heard = 0; v->cx = 0; v->cx_n = 0;
+    v->webtv = 0; v->webtv_t1 = 1;
+    v->t1_sw = 0;                   /* set as our training 1 begins */
     vfc_a8_init(&v->a8);
     vfc_ans_watch_init(v, gain_q12);
 }
@@ -146,6 +150,8 @@ void vfc_ans_line(vfc_ans_t *v, int echo_delay, int max_bps)
     ecdly_init(&v->ecd, v->echo_delay < 0 ? 0 : v->echo_delay);
     v->max_bps = max_bps > 0 ? max_bps : 0;
 }
+
+void vfc_ans_webtv(vfc_ans_t *v, int on) { v->webtv_t1 = (uint8_t)(on != 0); }
 
 int16_t vfc_ans_id(vfc_ans_t *v) { return scaled(v, vfc_id_tx(&v->id)); }
 
@@ -300,9 +306,9 @@ static void s_watch(vfc_ans_t *v, int16_t rx)
 {
     v->e_acc += (int32_t)rx * rx;
     if (++v->e_n < E_BLOCK) return;
-    if (v->t >= E_SETTLE && v->t >= ec_from(v) && v->sym < T1_SWITCH) {
+    if (v->t >= E_SETTLE && v->t >= ec_from(v) && v->sym < v->t1_sw) {
         v->e_base += v->e_acc; v->e_blocks++;
-    } else if (v->sym >= T1_SWITCH && v->e_blocks > 0) {
+    } else if (v->sym >= v->t1_sw && v->e_blocks > 0) {
         int64_t base = v->e_base / v->e_blocks;
         v->e_run = (v->e_acc > E_FLOOR && v->e_acc > 4 * base) ? (uint8_t)(v->e_run + 1) : 0;
         if (v->e_run >= 2) {
@@ -336,15 +342,25 @@ static void lost_watch(vfc_ans_t *v, int16_t rx)
 
 /* the caller's frames C0-C4 (spec 4.2, 10 row 5), told apart by their
  * step codes 000, 101, 010, 110, 111 (vfc_f8_step): logged for the call
- * log (v90m_get_vfc), nothing else. Our A frames do not follow them */
+ * log (v90m_get_vfc); a WebTV's mark, C0's step code again after C3,
+ * moves our training 1's switch (vfc_ans_webtv). Our A frames do not
+ * follow them */
 static const int8_t c_of_step[8] = { 0, -1, 2, 3, -1, 1, -1, 4 };
 
 static void c_frame(vfc_ans_t *v, uint32_t bits)
 {
     int c = c_of_step[vfc_f8_step(bits)];
     if (c < 0) { if (v->cf_other < 255) v->cf_other++; return; }
+    if (c == 0 && v->c3_heard) {
+        /* C0's step code after C3: a WebTV's mark (vfc_ans_t.cx), C0 kept */
+        if (v->cx_n && v->cx == bits) { if (v->cx_n < 255) v->cx_n++; }
+        else { v->cx = bits; v->cx_n = 1; }
+        if (v->cx_n >= 2) v->webtv = 1;
+        return;
+    }
     if (v->cf_n[c] && v->cf[c] == bits) { if (v->cf_n[c] < 255) v->cf_n[c]++; }
     else { v->cf[c] = bits; v->cf_n[c] = 1; }
+    if (c == 3 && v->cf_n[3] >= 2) v->c3_heard = 1;
 }
 
 /* the start-up's receive side: the caller's frames, and its 1025 Hz
@@ -370,7 +386,7 @@ static void s800_rx(vfc_ans_t *v, int16_t rx)
 static int16_t tick_state(vfc_ans_t *v, int16_t rx);
 static int ec_mu(const vfc_ans_t *v)
 {
-    if (v->state != VFCA_T1 || v->sym >= T1_SWITCH || v->t < ec_from(v)) return -1;
+    if (v->state != VFCA_T1 || v->sym >= v->t1_sw || v->t < ec_from(v)) return -1;
     return v->t < ec_from(v) + EC_FAST_N ? 2 : 5;
 }
 
@@ -384,7 +400,7 @@ int16_t vfc_ans_tick(vfc_ans_t *v, int16_t rx)
     ecdly_put(&v->ecd, v->last_tx);
     e = ec_tick(&v->ec, ecdly_ref(&v->ecd, 0), rx, ec_mu(v));
     ecdly_next(&v->ecd);
-    if (v->state == VFCA_T1 && v->sym < T1_SWITCH) {
+    if (v->state == VFCA_T1 && v->sym < v->t1_sw) {
         if (v->echo_delay < 0 && v->t >= 1 && v->t <= ECDLY_SAMPLES && ecdly_measure(&v->ecd, v->t, rx, 1))
             ec_init(&v->ec);
         if (v->t >= ec_from(v) + RES_FROM) { v->res_acc += (int32_t)e * e; v->res_n++; }
@@ -422,12 +438,14 @@ static int16_t tick_state(vfc_ans_t *v, int16_t rx)
         if (v->onset_at < 0) { fail(v, VFCA_ERR_ONSET); break; }
         tx_begin(v, VFC_S1_LEN);
         v->zeros = 0;
+        /* the switch, fixed for the training: the frames have ended */
+        v->t1_sw = v->webtv && v->webtv_t1 ? T1_SWITCH_WEBTV : T1_SWITCH;
         enter(v, VFCA_T1);
         /* fall through */
     case VFCA_T1:
         while (vfc_mod_want(&v->mod)) {
-            vfc_mod_push_q(&v->mod, vfc_trn_next(&v->trn, v->sym < T1_SWITCH ? 3u : 0u));
-            if (v->sym >= T1_SWITCH) v->zeros++;
+            vfc_mod_push_q(&v->mod, vfc_trn_next(&v->trn, v->sym < v->t1_sw ? 3u : 0u));
+            if (v->sym >= v->t1_sw) v->zeros++;
             v->sym++;
         }
         y = vfc_mod_out(&v->mod);

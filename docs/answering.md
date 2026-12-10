@@ -735,7 +735,12 @@ Courier calls (p8, p9, p10) with no error; but this library's own
 answerer has not answered a real V.FC caller yet. The ID under V.8's
 ANSam (its 15 Hz AM) is untried: vfc_p10 answered with the plain tone.
 The caller's frames and ours are in `v90m_get_vfc` (`v90m_status.vfc`;
-`v90m-replay -C` prints them), for the call log. Further limits: 14400 bit/s only (the caller's E must name it:
+`v90m-replay -C` prints them), for the call log; what the receiver made
+of the caller's training and sequence 2 (its switch, its R, ours, the
+line, the last bits decoded) is in `v90m_get_vfc_start` (0.8.11), kept
+after a failed start-up. A caller whose frames carry a WebTV box's mark
+gets our training 1's switch where a WebTV's own is (its receiver's
+symbol 7936, a Courier's 8191) unless `V90M_OPT_NO_VFC_WEBTV_T1`. Further limits: 14400 bit/s only (the caller's E must name it:
 else `V90M_END_FAILED`); no retrain or rate change, and none asked for by
 the caller is understood; the loss of the caller's carrier for 1 s ends the
 call (`V90M_END_LOST`); our near echo (within 12 ms) is cancelled, learned

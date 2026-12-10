@@ -151,7 +151,7 @@ struct v90m {
                          | V90M_OPT_ECHO_SEARCH | V90M_OPT_NO_ECHO_SEARCH | V90M_OPT_V32_SLIP_REPAIR | V90M_OPT_RETRAIN_CLEAN \
                          | V90M_OPT_V92_RATE_UP | V90M_OPT_V90_SLIP_REPAIR | V90M_OPT_HST_ADAPT \
                          | V90M_OPT_CLICK_RENEG \
-                         | V90M_OPT_UP_SLIP_REPAIR)
+                         | V90M_OPT_UP_SLIP_REPAIR | V90M_OPT_NO_VFC_WEBTV_T1)
 /* the option bits (bits 16 and up) */
 #define V90M_OPTS (V90M_OPT_V34_TX_CAP | V90M_OPT_K56_V2_ONLY | V90M_OPT_K56_V1 | V90M_OPT_NO_QC \
                    | V90M_OPT_NEG_EVENTS | V90M_OPT_X2_SERVER_RETRAIN | V90M_OPT_X2_ALAW | V90M_OPT_X2_UP31200 \
@@ -262,7 +262,8 @@ typedef char v90m_check_opts_high[(V90M_OPTS & 0xFFFFu) == 0 && (V90M_MOD_ALL & 
  * V90M_MOD_V22), the V.32 slip watch's (0x1000, V90M_MOD_V32TERBO), the
  * training watch's (0x0040, V90M_MOD_BELL103), the V.90 slip watch's
  * (0x0200, V90M_MOD_K56), HST's forward ceiling's (0x0080,
- * V90M_MOD_BELL212A) and the upstream slip watch's (0x0100, V90M_MOD_X2) */
+ * V90M_MOD_BELL212A), the upstream slip watch's (0x0100, V90M_MOD_X2) and
+ * V.FC's WebTV training off (0x0001, V90M_MOD_V21) */
 typedef char v90m_check_opts_field[(V90M_OPTS_FIELD & ~0xFFFFu) == 0 && (V90M_OPT_DECISION_EVENTS & V90M_MOD_ALL) == 0
                                    && (V90M_OPT_DECISION_EVENTS & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_DECISION_EVENTS))) == 0
                                    && (V90M_OPT_ECHO_SEARCH & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_ECHO_SEARCH))) == 0
@@ -274,11 +275,13 @@ typedef char v90m_check_opts_field[(V90M_OPTS_FIELD & ~0xFFFFu) == 0 && (V90M_OP
                                    && (V90M_OPT_HST_ADAPT & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_HST_ADAPT))) == 0
                                    && (V90M_OPT_CLICK_RENEG & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_CLICK_RENEG))) == 0
                                    && (V90M_OPT_UP_SLIP_REPAIR & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_UP_SLIP_REPAIR))) == 0
+                                   && (V90M_OPT_NO_VFC_WEBTV_T1 & (V90M_OPTS | (V90M_OPTS_FIELD & ~V90M_OPT_NO_VFC_WEBTV_T1))) == 0
                                    ? 1 : -1];
 /* answer_cfg.level is an int16_t (0.9.0, #31: its other half became
  * v8_opts' upper eight bits), and the configuration's check holds tx_level
  * to V90M_TX_LEVEL_MAX; ANS_V8_OPT_* fit those 16 bits */
 typedef char v90m_check_level[V90M_TX_LEVEL_MAX <= INT16_MAX && (ANS_V8_OPT_V92_RATE_UP & ~0xFFFFu) == 0
+                                 && (ANS_V8_OPT_NO_VFC_WEBTV_T1 & ~0xFFFFu) == 0
                                  && (ANS_V8_OPT_UP_SLIP & ~0xFFFFu) == 0 ? 1 : -1];
 
 /* V.23's way, answer_cfg / orig_cfg .v23_opts (ANS_V23_OPT_*, the same
@@ -379,6 +382,7 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
         if (cfg->options & V90M_OPT_RETRAIN_CLEAN) ac.v8_opts |= ANS_V8_OPT_RETRAIN_CLEAN;
         if (cfg->options & V90M_OPT_V92_RATE_UP) ac.v8_opts |= ANS_V8_OPT_V92_RATE_UP;
         if (cfg->options & V90M_OPT_UP_SLIP_REPAIR) ac.v8_opts |= ANS_V8_OPT_UP_SLIP;
+        if (cfg->options & V90M_OPT_NO_VFC_WEBTV_T1) ac.v8_opts |= ANS_V8_OPT_NO_VFC_WEBTV_T1;
         if (cfg->modulations & V90M_MOD_V32TERBO) ac.v8_opts |= ANS_V8_OPT_V32TERBO;
         if (cfg->modulations & V90M_MOD_VFC) ac.v8_opts |= ANS_V8_OPT_VFC;
         if (cfg->modulations & V90M_OPT_X2_SERVER_RETRAIN) ac.modes |= ANS_MODE_X2_SERVER_RT;
@@ -1759,6 +1763,45 @@ int v90m_get_vfc(const v90m_t *m, v90m_vfc *f, size_t size)
     t.size = n;
     memcpy(f, &t, n);
     if (size > n) memset((uint8_t *)f + n, 0, size - n);
+    return (int)sizeof t;
+}
+
+/* V.FC's answerer's start-up (vfc/vfc_ans.h): the engine's record as it
+ * stands, frozen at a failure (vfc_ans_tick runs no more) and kept, as
+ * vfc_of's, while the answerer's union holds it */
+static void vfc_start_of(const v90m_t *m, v90m_vfc_start *s)
+{
+    const vfc_ans_t *v = &m->u.a.u.vfc;
+    memset(s, 0, sizeof *s);
+    s->size = sizeof *s;
+    s->rx_sw = -1; s->line_db10 = -1;
+    if (ORIGINATING(m) || (m->u.a.phase != ANS_VFC && m->diag.iphase != ANS_VFC)) return;
+    s->valid = 1;
+    s->error = v->err ? V90M_DIAG_CODE(DG_VFC, v->err) : 0;
+    s->rx_sw = v->rx_sw;
+    s->r_far = v->r_far;
+    s->r_ours = v->r_ours;
+    if (v->r_ours) s->line_db10 = v->line_db10;
+    s->known_bad = (int)v->known_bad;
+    if (v->t1_sw) s->t1_sw = (int)v->t1_sw - (VFC_S1_LEN + VFC_SBAR_LEN);
+    s->webtv = v->webtv;
+    s->c0 = v->cf[0];
+    s->c0_webtv = v->cf_n[0] && v->cf[0] == VFC_C0_WEBTV;
+    s->cx = v->cx;
+    s->win = v->win;
+    s->win_bits = v->nbits < 64 ? (int)v->nbits : 64;
+}
+
+int v90m_get_vfc_start(const v90m_t *m, v90m_vfc_start *s, size_t size)
+{
+    v90m_vfc_start t;
+    size_t n;
+    if (!m || !s || size < sizeof t.size) return V90M_EINVAL;
+    vfc_start_of(m, &t);
+    n = size < sizeof t ? size : sizeof t;
+    t.size = n;
+    memcpy(s, &t, n);
+    if (size > n) memset((uint8_t *)s + n, 0, size - n);
     return (int)sizeof t;
 }
 
