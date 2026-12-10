@@ -12,6 +12,7 @@
 #include "v90modem_priv.h"
 #include "v90modem_fields.h"
 #include "v90modem_diag.h"
+#include "v90m_spec.h"
 #include "../modem/pcmenc.h"
 #include "../modem/v14.h"
 #include "../modem/qc.h"
@@ -107,11 +108,17 @@ struct v90m {
     uint8_t  k56_ran;           /* answering: K56flex's start-up (u.a.u.k56) has run this call:
                                    v90m_get_k56's 0.8.0 fields (0.8.0; on x86-64 in the pad
                                    before u) */
+    uint8_t  spec_cut_set;      /* (0.8.11) spec_cut below is set */
     struct {                    /* the host's line events (v90m_line_gap ...; 0.8.0) */
         uint32_t gap_first;     /* calling: the host's fill with LINE_GAP_LEAD before it and */
         uint32_t gap_len;       /* LINE_GAP_TAIL after, in the modem's count (ev.now); 0: none */
         v90m_line_events n;     /* the reports taken */
     } line;
+    /* the start-up spectrograms (v90m_spec_attach; 0.8.11; spec_cut_set in the pad after
+     * k56_ran): v90m_mem_size 24 more on x86-64, 16 on 32-bit ARM */
+    uint32_t spec_cut;          /* with spec_cut_set: the call time of the first sample never
+                                   fed (data mode's or the end's: after() sets it) */
+    v90m_spec_t *spec_rx, *spec_tx;    /* fed at the end of each block, NULL none */
     sup_t    sup;               /* the link supervisor's measurements (0.9.0, #23 stage 1) and,
                                    in shadow, its policy (stage 2) */
     struct {                    /* its decision records (v90m_get_decision) */
@@ -400,6 +407,7 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
 }
 
 static void hst_drop_ec(v90m_t *m);
+static void spec_end(v90m_t *m);
 
 int v90m_reset(v90m_t *m, const v90m_cfg *cfg)
 {
@@ -409,6 +417,7 @@ int v90m_reset(v90m_t *m, const v90m_cfg *cfg)
     if (m->busy) return V90M_ESTATE;
     if ((r = check_cfg(cfg)) != V90M_OK) return r;
     hst_drop_ec(m);             /* a new call: the endpoint links again */
+    spec_end(m);                /* a new call: the last one's record ends */
     setup(m, cfg);
     return V90M_OK;
 }
@@ -445,6 +454,7 @@ void v90m_destroy(v90m_t *m)
 {
     if (!m) return;
     hst_drop_ec(m);             /* the endpoint keeps no address of ours */
+    spec_end(m);                /* frozen now, from a callback too: the block under way is not fed */
     /* from a callback: v90m_process_* ends the block and frees it */
     if (m->busy) { m->dead = 1; return; }
     if (m->owned) free(m);
@@ -612,6 +622,78 @@ static inline void track(v90m_t *m, int orig, int reached)
         event(m, V90M_EV_NEGOTIATION);
 }
 
+/* ---- the start-up spectrograms (v90m_spec_attach; 0.8.11). The privacy
+ * rule: nothing from data mode on is ever fed. after() marks the call time
+ * of the sample that reached data mode or ended the call (the first never
+ * fed); the end of the block feeds the samples before it, then freezes
+ * both and lets them go. Once marked, a call takes no new attach */
+static void spec_cut(v90m_t *m, uint32_t t)
+{
+    if (m->spec_cut_set) return;
+    m->spec_cut_set = 1;
+    m->spec_cut = t;
+}
+
+/* freeze and let go of the attached ones */
+static void spec_end(v90m_t *m)
+{
+    v90m_spec_freeze(m->spec_rx);
+    v90m_spec_freeze(m->spec_tx);
+    m->spec_rx = m->spec_tx = NULL;
+}
+
+#define HOP_BUF 160     /* codewords decoded at a time */
+/* the modem's sample clock (v90m_get_restarts'): the call time of the next sample */
+static uint32_t now_of(const v90m_t *m) { return ORIGINATING(m) ? m->u.o.ev.now : m->u.a.ev.now; }
+
+/* one direction of a block: linear samples, or codewords decoded */
+static void spec_dir(v90m_spec_t *s, int alaw, const int16_t *lin, const uint8_t *cw, size_t n, uint32_t t0)
+{
+    int16_t buf[HOP_BUF];
+    size_t i, k;
+    if (!s || !n) return;
+    if (lin) { v90m__spec_feed(s, lin, (unsigned)n, t0); return; }
+    for (i = 0; i < n && !s->frozen; i += k) {
+        size_t j;
+        k = n - i < HOP_BUF ? n - i : HOP_BUF;
+        for (j = 0; j < k; j++) buf[j] = (int16_t)v90_octet_linear(alaw, cw[i + j]);
+        v90m__spec_feed(s, buf, (unsigned)k, (uint32_t)(t0 + i));
+    }
+}
+
+/* the end of a block of done samples that began at call time t0 (each
+ * direction linear or as codewords, the other NULL); only with one attached */
+static void spec_block(v90m_t *m, uint32_t t0, size_t done, const int16_t *rx16, const uint8_t *rx8,
+                       const int16_t *tx16, const uint8_t *tx8)
+{
+    int alaw = m->cfg.alaw != 0;
+    if (m->spec_cut_set) {
+        uint32_t keep = m->spec_cut > t0 ? m->spec_cut - t0 : 0;
+        if (keep < done) done = keep;
+    }
+    spec_dir(m->spec_rx, alaw, rx16, rx8, done, t0);
+    spec_dir(m->spec_tx, alaw, tx16, tx8, done, t0);
+    if (m->spec_cut_set || m->dead) spec_end(m);
+}
+
+int v90m_spec_attach(v90m_t *m, v90m_spec_t *rx, v90m_spec_t *tx)
+{
+    if (!m || (rx && rx == tx)) return V90M_EINVAL;
+    if (!rx && !tx) { spec_end(m); return V90M_OK; }
+    /* from a callback the block under way would be fed from its start;
+     * after data mode or the end, the record would begin after them */
+    if (m->busy || m->spec_cut_set) return V90M_ESTATE;
+    /* the old ones that the new pair does not take again: frozen */
+    if (m->spec_rx && m->spec_rx != rx && m->spec_rx != tx) v90m_spec_freeze(m->spec_rx);
+    if (m->spec_tx && m->spec_tx != rx && m->spec_tx != tx) v90m_spec_freeze(m->spec_tx);
+    m->spec_rx = rx;
+    m->spec_tx = tx;
+    return V90M_OK;
+}
+
+#define SPEC_BLOCK(m, t0, i, n, rx16, rx8, tx16, tx8) \
+    do { if ((m)->spec_rx || (m)->spec_tx) spec_block(m, t0, (i) < (n) ? (i) + 1 : (n), rx16, rx8, tx16, tx8); } while (0)
+
 /* after each sample: only reads the modem, on the side orig says */
 static inline void after(v90m_t *m, int orig)
 {
@@ -636,6 +718,7 @@ static inline void after(v90m_t *m, int orig)
     /* kept only while data moves: a retrain's figures are not the call's */
     if (moving && connected && !failed && (uint8_t)(++m->meas_tick & 127) == 0) keep_measures(m, orig);
     if (connected && !m->was_connected) {
+        spec_cut(m, ev->now - 1);   /* data mode: this sample and every later one never kept */
         m->was_connected = 1;
         m->was_mod = (uint8_t)mod_of(m, orig); m->was_tx = tx_of(m, orig); m->was_rx = rx;
         event(m, V90M_EV_CONNECTED);
@@ -677,6 +760,7 @@ static inline void after(v90m_t *m, int orig)
         }
     }
     if (failed && !m->was_ended) {
+        spec_cut(m, ev->now - 1);   /* the end, likewise */
         m->was_ended = 1;
         event(m, V90M_EV_ENDED);
     }
@@ -847,7 +931,9 @@ static void line_fill_tick(v90m_t *m)
 int v90m_process_g711(v90m_t *m, const uint8_t *rx, uint8_t *tx, size_t n)
 {
     size_t i;
+    uint32_t t0;
     if (!m || (n && (!rx || !tx))) return V90M_EINVAL;
+    t0 = now_of(m);
     m->busy = 1;
     if (ORIGINATING(m)) {
         int alaw = m->cfg.alaw != 0;
@@ -859,13 +945,16 @@ int v90m_process_g711(v90m_t *m, const uint8_t *rx, uint8_t *tx, size_t n)
         }
     } else
         for (i = 0; i < n; i++) { tx[i] = answer_tick_pcm(&m->u.a, rx[i]); after_answer(m); if (m->dead) break; }
+    SPEC_BLOCK(m, t0, i, n, NULL, rx, NULL, tx);
     return block_end(m, i, n, tx, NULL);
 }
 
 int v90m_process_lin_rx(v90m_t *m, const int16_t *rx, uint8_t *tx, size_t n)
 {
     size_t i;
+    uint32_t t0;
     if (!m || (n && (!rx || !tx))) return V90M_EINVAL;
+    t0 = now_of(m);
     m->busy = 1;
     if (ORIGINATING(m)) {
         int alaw = m->cfg.alaw != 0;
@@ -877,13 +966,16 @@ int v90m_process_lin_rx(v90m_t *m, const int16_t *rx, uint8_t *tx, size_t n)
         }
     } else
         for (i = 0; i < n; i++) { tx[i] = answer_tick_lin(&m->u.a, rx[i]); after_answer(m); if (m->dead) break; }
+    SPEC_BLOCK(m, t0, i, n, rx, NULL, NULL, tx);
     return block_end(m, i, n, tx, NULL);
 }
 
 int v90m_process_linear(v90m_t *m, const int16_t *rx, int16_t *tx, size_t n)
 {
     size_t i;
+    uint32_t t0;
     if (!m || (n && (!rx || !tx))) return V90M_EINVAL;
+    t0 = now_of(m);
     m->busy = 1;
     if (ORIGINATING(m))
         for (i = 0; i < n; i++) {
@@ -894,6 +986,7 @@ int v90m_process_linear(v90m_t *m, const int16_t *rx, int16_t *tx, size_t n)
         }
     else
         for (i = 0; i < n; i++) { tx[i] = answer_tick(&m->u.a, rx[i]); after_answer(m); if (m->dead) break; }
+    SPEC_BLOCK(m, t0, i, n, rx, NULL, tx, NULL);
     return block_end(m, i, n, NULL, tx);
 }
 

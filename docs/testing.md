@@ -162,13 +162,14 @@ into the release's history file (`docs/history/audit-0.6.md` for 0.6.0).
 ## `make cost-check`
 
 The CPU cost of every `cost-*` target (ARM instructions, armv5 uClibc,
-under qemu) against `test/golden/costs.txt`, 35 counts: x2, K56flex,
+under qemu) against `test/golden/costs.txt`, 38 counts: x2, K56flex,
 V.34 and V.90 answering in data mode; the V.90 downstream receiver in
 data mode and over Sd and TRN1d; the V.90 and V.92 callers and the V.92
 answerer in data mode; Bell 103 and 212A (start-up and first second);
 HST holding forward and back, its forward receiver (in data and over a
 switch's parallel decode) and its back receivers and detector; V.42 per endpoint (no
-compression, V.42 bis, V.44); x2 with V.42 at 32000 and 56000. A count
+compression, V.42 bis, V.44); x2 with V.42 at 32000 and 56000; the
+start-up spectrogram (one, a second of audio; 0.8.11). A count
 more than 1 % over its stored value fails (`COST-CHECK FAILED`); one
 more than 1 % under it is reported (`lower ... record them`), as a
 saving to be written down with the change that made it. It runs once per

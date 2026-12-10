@@ -8,6 +8,29 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
+## Unreleased (0.8.11)
+
+The start-up spectrogram (docs/api.md "The start-up spectrogram"), for
+v90d and the ISP to show each call's start-up audio: 64 bands of 62.5 Hz,
+50 slices a second, 20 s, one byte per band per slice on the dBm0 scale in
+0.5 dB steps (0 = -100 dBm0, 200 = 0 dBm0).
+- `v90m_spec_t` (65552 octets, no pointers), `v90m_spec_init`,
+  `v90m_spec_put`, `v90m_spec_freeze`, `v90m_spec_write` (the `V9SP`
+  record, version 1) and `V90M_SPEC_BANDS`, `_RATE`, `_SECS`, `_SLICES`,
+  `_HDR`. Integer only: a Hann window, a 256-point fixed-point real FFT,
+  a table's log.
+- `v90m_spec_attach(m, rx, tx)`: the modem feeds one with what it
+  receives and one with what it sends, and freezes both itself at the
+  first of data mode (any modulation) or the end of the call, the sample
+  of the event not kept: no audio from data mode on is ever kept.
+  `v90m_reset`, `v90m_destroy` and a detach freeze them too; no attach
+  after data mode or the end (`V90M_ESTATE`). Off unless attached (the
+  replay proof against 0.8.10: no difference).
+- `v90m_mem_size()` 24 octets more on x86-64, 16 on 32-bit ARM
+  (`V90M_MEM_SIZE` unchanged). No option bits.
+- Cost: some 1.95 million ARM instructions a second of audio for one spectrogram
+  (ARMv5; `make cost-spec`, a new count in `make cost-check`).
+
 ## 0.8.10 (2026-12-09)
 
 V.FC answering a WebTV box (a Rockwell chipset): a field call ended
