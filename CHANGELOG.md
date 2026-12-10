@@ -8,7 +8,7 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
-## Unreleased (0.8.12)
+## 0.8.12 (2026-12-10)
 
 - V.92 PCM upstream above 42666 bit/s (#88). The answerer's design kept
   every modulus at most LC, so a line of some 40 points topped out at
