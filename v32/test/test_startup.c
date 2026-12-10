@@ -114,6 +114,7 @@ static void startup(int delay, unsigned a_rates, unsigned c_rates, int want_rate
     CHECK(k.c_chk.bits > 2 * V32_BITRATE(want_rate)); CHECK_EQ_I(k.c_chk.errs, 0);
 }
 
+#ifndef TEST_SHORT
 /* A caller that misses every reversal we can send: we reverse twice more and
  * end the call V32_ERR_NO_TONE 4 s after the first (T_REVERSAL), as before
  * there was a second try */
@@ -145,6 +146,7 @@ static void unanswered(int delay)
     CHECK_NEAR((k.n - t_rev) / 8000.0, 4.0, 0.01);
     CHECK_EQ_I(k.c.state, VCS_AA);              /* (it never answered) */
 }
+#endif
 
 int main(void)
 {
