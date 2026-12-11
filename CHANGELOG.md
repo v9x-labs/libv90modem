@@ -8,7 +8,7 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
-## Unreleased
+## 0.8.15 (2026-12-11)
 
 - V.FC answering: a retrain request of the caller's in data mode (its
   carrier alone, as a USR Courier sends after its escape and `ATO1`) is
@@ -23,7 +23,9 @@ this library's own answering modem, never against a real modem or server.
   `V90M_END_RETRAIN_FAILED`; its E with no rate is its cleardown
   (`V90M_END_CLEARDOWN_FAR`). No new option. The request and the
   Courier's reply to our cleardown are decoded from bench captures; our
-  answer is tried against our simulated caller only, not yet live.
+  answer passed live on the bench (HT802, USR Courier at 28800, 4 calls
+  with 5 ATO1s, 2026-12-11): every call held, pings 64/64 and 85/85,
+  data stopped 0.12 s per retrain, 0 BLERs.
   `v90m_err_name` gains `VFCA_ERR_RETRAIN` (appended).
   `v90m_mem_size()` is unchanged. A call with no retrain request is
   sample-for-sample as before.
