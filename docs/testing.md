@@ -208,7 +208,8 @@ target builds in `build/cost-check/<target>`; the counts are in
 
 ## The CI
 
-`.github/workflows/ci.yml`, on every branch push and pull request: host gcc and
+`.github/workflows/ci.yml`, on every push to main and every pull request
+(another branch by hand, `gh workflow run CI --ref BRANCH`): host gcc and
 clang (`make check`, the golden files, the bench hashes, the split-case
 check, an install and the example built with pkg-config), `check-ubsan`
 and the HST link's ASan lifetimes, armv7hf under qemu against the host's

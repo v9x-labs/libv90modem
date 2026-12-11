@@ -1,8 +1,10 @@
 name: CI
 
 on:
+  # a branch's CI is its pull request's (a push run as well ran every job
+  # twice); a branch with no pull request can be run by hand
   push:
-    branches: ['**']
+    branches: [main]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
