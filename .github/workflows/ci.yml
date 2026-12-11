@@ -83,7 +83,9 @@ jobs:
     name: s390x (big-endian) under qemu, output against the host's
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    # 1 h 48 min on 0.8.15 and 1 h 49 min on 9661662; past 120 minutes on
+    # 0.8.16 (runs 48797887984 and 48797907897, cancelled with no failure).
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - name: Install the cross compiler and qemu
@@ -99,18 +101,20 @@ jobs:
         run: tools/short-cmp.sh build/short build/s390x tools/ports-slow.txt
 
   armv5:
-    name: ARMv5 under qemu (short tests, share ${{ matrix.share }} of 3; nightly, tags, manual)
+    name: ARMv5 under qemu (short tests, share ${{ matrix.share }} of 6; nightly, tags, manual)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     # One job took 3 h 50 min to 4 h 21 min in 0.7.4's nightlies and ran
     # past 300 minutes with 0.7.5 (tag run 46214621360, cancelled with no
     # failure). Three jobs, each a third of the programs balanced by
     # tools/test-times.txt (tools/par-run.sh PAR_SHARD); each builds all.
+    # Three shares ran past 200 minutes on the 0.8.15 and 0.8.16 tags
+    # (cancelled with no failure), so six from 0.8.16 on.
     strategy:
       fail-fast: false
       matrix:
-        share: [1, 2, 3]
-    timeout-minutes: 200
+        share: [1, 2, 3, 4, 5, 6]
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       - name: Install the cross compiler and qemu
@@ -122,7 +126,7 @@ jobs:
         run: make check-fixed FIXED_CC=arm-linux-gnueabi-gcc BUILD=build/fixed
       - name: make check-arm
         # armel: ARMv5T, soft float, like the ARM926 the library was measured on
-        run: PAR_SHARD=${{ matrix.share }}/3 make -j"$(nproc)" check-arm ARM_CC=arm-linux-gnueabi-gcc QEMU=qemu-arm-static PAR="$(nproc)"
+        run: PAR_SHARD=${{ matrix.share }}/6 make -j"$(nproc)" check-arm ARM_CC=arm-linux-gnueabi-gcc QEMU=qemu-arm-static PAR="$(nproc)"
 
   win32:
     name: win32 (mingw, build only)
