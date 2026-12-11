@@ -840,7 +840,9 @@ ours: 1855 ppm slower. Measured on D-Modem (a Rockwell V.FC modem in
 software) calling itself through a local SIP relay, 2026-12-11: its S
 lines sit at 244.45 and 3666.66 Hz (the Courier's at 244.9 and 3673.5),
 and its ATI6 reads "Symbol Rate 3422/3422, Carrier Frequency 1956/1956".
-The WebTV is a Rockwell chipset too; its clock is not measured.
+The WebTV, a Rockwell chipset too, runs at ours: both S events of each
+of its field recordings read 3428.5 +- 0.5 baud (lines 245.0 and 3673.7
+Hz). It reads near 0 here and keeps our clock.
 
 Two things went wrong against such a caller, and 0.8.15 never reached
 data with D-Modem (`VFCA_ERR_NO_E`: it sent ones and R 0000):
@@ -891,7 +893,7 @@ What we do:
 | test_ans: sim/vfccall at a Rockwell's clock (-1851.85 ppm) at 14400 over "a line", and at 26400 and 28800 | its clock read 1833 to 1839 ppm, ours sent at it; 60000 bits each way, 0 wrong. Every Courier-clock case reads under 35 ppm and keeps ours |
 | test_mod: S repeated through `vfc_mod_rockwell`; data at 14400 | its lines at 244.44 and 3666.66 Hz (ours 244.90 and 3673.46); 77 N / 180 symbols in N samples; the level -0.00 dB against ours |
 | test_vfc_api: the API's `clock_ppm` and `rockwell` | a caller at our clock: -15 to +0 ppm, `rockwell` 0 |
-| live: D-Modem calling our answerer through nsdiald (local SIP, 2026-12-11), 30 s held each | 26400 (its default), 3 calls: through, LAPM V.44, 0 retrains, 0 damaged frames received by us, 14 of our frames sent again each call, D-Modem's SNR 36.1 dB, its frame errors 3 of 16. Capped at 24000 and at 14400: through, 0 damaged, 0 sent again, D-Modem's frame errors 0 of 10 |
+| live: D-Modem calling our answerer through nsdiald (local SIP, 2026-12-11), 30 s held each (`bench-captures/dmrt-vfct-*`) | 26400 (its default), 5 calls: through, LAPM V.44, 0 retrains, 0 damaged frames received by us, 14 of our frames sent again each call, D-Modem's SNR 36.1 dB, its frame errors 3 of 16. Capped at 24000 (1 call), 21600 (2) and 14400 (3): through, 0 damaged, 0 sent again, D-Modem's frame errors 0 of 10 |
 
 Open:
 
@@ -907,5 +909,9 @@ Open:
   sends at it. Against a Rockwell answerer it most likely has the
   answerer's old problem; that is not verified, and there is no harness
   for our caller against D-Modem answering.
-- **The WebTV's clock is not measured.** If it is a Rockwell's, it now
-  gets our sequence 2 and data at its clock.
+- **Why the timing loop and not the S lines.** The caller's S of
+  training 1 lasts 420 symbols (123 ms): a spectrum over it resolves
+  some 8 Hz, and a Rockwell's lines sit 0.46 Hz from ours (a phase fit
+  could tell them, at a cost the loop already pays). The timing loop has
+  followed the caller through its whole training 1 when our sequence 2
+  begins, and read D-Modem at +1844 ppm on every live call.

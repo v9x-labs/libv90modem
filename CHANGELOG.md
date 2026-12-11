@@ -44,11 +44,16 @@ this library's own answering modem, never against a real modem or server.
   replays with the same figures as 0.8.15. The change sits
   under the WebTV adaptations: `V90M_OPT_NO_VFC_WEBTV_T1` turns it off.
   No new option. Live (D-Modem calling our answerer through nsdiald on a
-  local SIP line, 2026-12-11, 30 s each): 3 calls at 26400 through, LAPM
-  V.44, 0 damaged frames received, 14 of our frames sent again each; at
-  24000 and at 14400 through, 0 damaged frames, 0 sent again. Simulation
-  only for the 28800 case. Our caller still sends at the Courier's clock
-  (vfc/README.md, "A Rockwell caller's clock").
+  local SIP line, 2026-12-11, 30 s each): 14400 (3 calls), 21600 (2)
+  and 24000 (1) through, LAPM V.44, 0 damaged frames either way, 0 of
+  our frames sent again; 26400, its default (5), through with 0 damaged
+  frames received. Simulation only for 28800. The WebTV runs at the
+  Courier's clock (its field recordings: 3428.5 baud) and is not
+  affected. Known: at 26400 D-Modem asks for 14 of our frames again in
+  30 s (it counts 3 bad of 16); not understood. Our caller still sends
+  at the Courier's clock, so against a Rockwell answerer it most likely
+  fails as our answerer did; not verified (vfc/README.md, "A Rockwell
+  caller's clock").
 - `v90m_vfc_start` gains `clock_ppm` and `rockwell`, appended (a larger
   struct; versioned by size as before). `v90m-replay` prints them with
   `VFC_START`. `v90m_mem_size()` is unchanged (107344 on x86-64).
