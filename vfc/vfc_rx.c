@@ -83,6 +83,26 @@ void vfc_rx_data_begin(vfc_rx_t *r, const vfc_rate_t *rate)
     r->mute = 2 + 23;
     vfc_tdem_init(&r->cd, r->far_poly, 0);
     r->cd_n = 0; r->cd_left = 0; r->cd_x = 0; r->cd_y = 0; r->cd_win = 0;
+    r->pat_x = 0; r->pat_y = 0; r->pat_run = 0;
+}
+
+unsigned vfc_rx_pattern(vfc_rx_t *r)
+{
+    /* z / 64: the ring (QRX_REF, QRX_REF) at (64, 64); held to 2^14 a side
+     * (48 dB over the ring), so the products below fit 32 bits */
+    int32_t x = r->q.zr / 64, y = r->q.zi / 64, pr, pi;
+    if (x > 16383) x = 16383;
+    if (x < -16383) x = -16383;
+    if (y > 16383) y = 16383;
+    if (y < -16383) y = -16383;
+    pr = x * r->pat_x + y * r->pat_y;
+    pi = y * r->pat_x - x * r->pat_y;
+    r->pat_x = x; r->pat_y = y;
+    /* 9 dB under the ring: 2 * 64^2 / 8; the step within atan(1/2) of 0 */
+    if (x * x + y * y >= 2 * 64 * 64 / 8 && pr > 0 && 2 * (pi < 0 ? -pi : pi) <= pr) {
+        if (r->pat_run < UINT16_MAX) r->pat_run++;
+    } else r->pat_run = 0;
+    return r->pat_run;
 }
 
 /* one line bit through the descrambler to the user: ones, the idle line,

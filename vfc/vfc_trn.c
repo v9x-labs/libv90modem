@@ -69,7 +69,7 @@ unsigned vfc_trn_next(vfc_trn_t *t, unsigned d)
 
 /* ---- our cleardown (vfc.h) ---- */
 
-unsigned vfc_cd_q(vfc_trn_t *t, unsigned i, int answering)
+unsigned vfc_rn_q(vfc_trn_t *t, unsigned i, int answering, unsigned w)
 {
     unsigned j;
     if (i < VFC_CD_PRE + VFC_CD_REV) {
@@ -79,8 +79,10 @@ unsigned vfc_cd_q(vfc_trn_t *t, unsigned i, int answering)
         return q;
     }
     j = (2u * (i - VFC_CD_PRE - VFC_CD_REV)) & 15u;
-    return vfc_trn_next(t, ((VFC_RATE_NONE >> j) & 1u) | ((VFC_RATE_NONE >> (j + 1u)) & 1u) << 1);
+    return vfc_trn_next(t, ((w >> j) & 1u) | ((w >> (j + 1u)) & 1u) << 1);
 }
+
+unsigned vfc_cd_q(vfc_trn_t *t, unsigned i, int answering) { return vfc_rn_q(t, i, answering, VFC_RATE_NONE); }
 
 /* ---- sequence 2's content (spec 6.2, 6.3) ---- */
 

@@ -293,7 +293,15 @@ typedef enum {
  * In data mode v90m_state.modulation is V90M_CONN_VFC, tx_bps and rx_bps
  * that rate. Either role, the far modem's cleardown in data mode (a Courier's
  * rate sequence with no rate) ends V90M_END_CLEARDOWN_FAR, our carrier
- * (the host's bits) held until its has gone and 100 ms more, 700 ms at most. (0x4000 is also V90M_OPT_HST_FWD_FULL, by chance: an option of
+ * (the host's bits) held until its has gone and 100 ms more, 700 ms at most.
+ * (0.9.0) Answering, the caller's retrain request in data mode (its
+ * carrier alone, as a Courier's after its escape and ATO1) is answered
+ * with the exchange a Courier answers with (vfc/README.md, "A retrain of
+ * the Courier's"; not yet confirmed live): v90m_state.retraining and data
+ * stopped until both ways move again, at the rate its E names, counted in
+ * v90m_stats.retrains; one not done in 30 s, or a fourth in a row (one
+ * forgotten a minute of data), ends V90M_END_RETRAIN_FAILED. We never ask
+ * for a retrain; calling, a request is not answered. (0x4000 is also V90M_OPT_HST_FWD_FULL, by chance: an option of
  * .options, not of .modulations; the two words are never mixed. 0x2000
  * stays invalid in .modulations: V90M_OPT_DECISION_EVENTS's.) */
 #define V90M_MOD_VFC      0x4000u

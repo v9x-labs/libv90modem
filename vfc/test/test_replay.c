@@ -573,6 +573,57 @@ static void cleardown(const char *dir, const char *name, int caller, double from
     free(x);
 }
 
+/* (0.9.0) A Courier's retrain request on a recorded call (vfcrt-2 and -3,
+ * 2026-12-11: its escape, then ATO1 from 10 s of idle PPP): the answerer
+ * from the 800 Hz, our echo's delay measured and no ceiling, as the bench
+ * answered (28800). Its carrier alone from onset (s) on, held until the
+ * bench's own cleardown (its V.42 had given up) reached it; then its
+ * answer to that: its reversal at rev (s), R offering every rate (FFC5)
+ * and E with none (000A). Open loop: our answer, from its request heard,
+ * goes nowhere, so what we must show is the request heard within 50 ms
+ * of its onset, nothing else read off its carrier in the 25 to 28 s it
+ * holds it, its R and E read after its reversal, and the E with no rate
+ * taken as its cleardown (VFCA_ERR_CLEARDOWN) once its carrier has gone */
+static void retrain(const char *dir, const char *name, double onset, double rev)
+{
+    static vfc_ans_t a;
+    sink_t s = { NULL, 0, 0 };
+    ansam_t ans;
+    int n, i, started = 0, data_at = -1, rn_at = -1, cd_at = -1, end_at = -1, err = -1, rx_at = -1;
+    int16_t *x = load(dir, name, &n);
+    printf("%s (a retrain request of the caller's)\n", name);
+    if (!x) { printf("  not found in %s: skipped\n", dir); return; }
+    vfc_ans_init(&a, 4096, get_one, put_bit, &s); vfc_ans_line(&a, -1, 0);
+    ansam_init(&ans, 8000, 4000, 1);
+    for (i = 0; i < n && end_at < 0; i++) {
+        if (!started) {
+            if (vfc_ans_watch(&a, x[i])) { vfc_ans_start(&a, &ans); started = 1; }
+            continue;
+        }
+        (void)vfc_ans_tick(&a, x[i]);
+        if (data_at < 0 && vfc_ans_data(&a)) data_at = i;
+        if (rn_at < 0 && a.state == VFCA_RN) rn_at = i;
+        if (rx_at < 0 && a.rn_rx == 1) rx_at = i;
+        if (cd_at < 0 && a.far_cd) cd_at = i;
+        if (a.state == VFCA_FAILED) { end_at = i; err = a.err; }
+    }
+    printf("  data from %.3f s at %d; its request heard at %.4f s (its carrier alone from %.3f), %u heard; its reversal read at %.4f s"
+           " (%.3f); its R %04X E %04X, its cleardown at %.4f s, the end at %.4f s (error %d, state %d, rn_rx %d, bits %u, last %016llX)\n",
+           data_at / 8000.0, a.rate->bps, rn_at / 8000.0, onset, (unsigned)a.rn_n, rx_at / 8000.0, rev,
+           (unsigned)a.rn_r, (unsigned)a.rn_e, cd_at / 8000.0, end_at / 8000.0, err, a.state, a.rn_rx, (unsigned)a.rn_bits,
+           (unsigned long long)a.rn_win);
+    CHECK(data_at > 0);
+    CHECK_EQ_I(a.rate->bps, 28800);
+    CHECK(rn_at >= (int)(onset * 8000) && rn_at <= (int)((onset + 0.05) * 8000));
+    CHECK_EQ_I(a.rn_n, 1);
+    CHECK(rx_at >= (int)(rev * 8000) && rx_at <= (int)((rev + 0.01) * 8000));
+    CHECK_EQ_I(a.rn_r, VFC_RATE_ALL);
+    CHECK_EQ_I(a.rn_e, VFC_E_NONE);
+    CHECK(cd_at > rx_at && cd_at <= (int)((rev + 0.04) * 8000));
+    CHECK_EQ_I(err, VFCA_ERR_CLEARDOWN);
+    free(x);
+}
+
 /* The start-up's estimate of the line on a recorded call (vfc_line_db10),
  * our echo's delay measured (ecdly), no ceiling: what we would offer in R.
  * Only the start-up: our R differs from the one recorded from there, and
@@ -669,5 +720,8 @@ int main(void)
     cleardown(dir, "vfcbye-courier-calls-2-2026-12-09.cap", 0, 62.4905 - 0.385, 62.4905);
     cleardown(dir, "vfcbye-we-call-1-2026-12-09.cap", 1, 42.8125 - 0.385, 42.8125);
     cleardown(dir, "vfcbye-we-call-2-2026-12-09.cap", 1, 42.8055 - 0.385, 42.8055);
+    /* (0.9.0) its retrain request (vfc/README.md, "A retrain of the Courier's") */
+    retrain(dir, "vfcrt-2-retrain-2026-12-11.cap", 32.465, 57.470);
+    retrain(dir, "vfcrt-3-retrain-2026-12-11.cap", 30.950, 58.930);
     T_REPORT("vfc test_replay");
 }

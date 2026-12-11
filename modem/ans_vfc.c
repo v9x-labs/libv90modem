@@ -5,9 +5,17 @@
  * V.32bis's), our echo's delay as configured (-1: measured). Connected
  * once both directions are in data mode; any failure of the start-up ends
  * the call (ANS_END_FAILED), a lost connection ANS_END_LOST, the caller's
- * cleardown (vfc_rx_data) ANS_END_CLEARDOWN_FAR. No retrain and no rate
- * change: the spec has none yet (vfc_impl_spec.md 12). */
+ * cleardown (vfc_rx_data) ANS_END_CLEARDOWN_FAR. (0.9.0) The caller's
+ * retrain request in data mode is answered (vfc/vfc_ans.h VFCA_RN): a
+ * retrain of the far end's (retraining, data stopped) until data moves
+ * again, its rate the caller's new E; one that does not complete ends the
+ * call ANS_END_RETRAIN_FAILED, as does a fourth in a row. We never ask for
+ * one, and never change the rate ourselves. */
 #include "ans_scheme.h"
+
+/* the caller's retrain requests: three in a row at most, one forgotten a
+ * minute of data mode (V.90's) */
+static const rt_policy_t ans_rt_vfc = { 3, 60000 };
 
 /* the engine's gain: our answer tone is at the configured level, and the
  * ID under it and everything after it sit under the tone as the spec's
@@ -40,11 +48,21 @@ static int16_t tick(answer_t *a, int16_t rx)
     /* our cleardown (vfc.h VFC_CD_*) gone, or the engine stopped: the end */
     if (v->clr && (vfc_ans_cleared(v) || v->state == VFCA_FAILED)) { ans_fail(a, ANS_END_CLEARDOWN_OURS); return 0; }
     if (v->state == VFCA_FAILED) {
-        ans_fail(a, v->err == VFCA_ERR_CLEARDOWN ? ANS_END_CLEARDOWN_FAR : ans_lost_or(a, ANS_END_FAILED));
+        ans_fail(a, v->err == VFCA_ERR_CLEARDOWN ? ANS_END_CLEARDOWN_FAR : ans_retrain_or(a, ANS_END_FAILED));
         return 0;
     }
     if (!a->connected && vfc_ans_data(v)) {
         a->connected = 1; a->modulation = ANS_MOD_VFC; a->bitrate = v->rate->bps;
+    } else if (a->connected) {
+        /* (0.9.0) the caller's retrain request answered: data stopped until
+         * both ways move again, at its new E's rate (not while our
+         * cleardown, which the host asked for meanwhile, goes out) */
+        if (v->state == VFCA_RN && !a->retraining) {
+            ans_rt_begin(a, &ans_rt_vfc, WHY_FAR);
+            if (a->phase == ANS_FAILED) return 0;
+        } else if (a->retraining && vfc_ans_data(v) && !v->clr) {
+            a->retraining = 0; a->bitrate = v->rate->bps;
+        } else if (!a->retraining && vfc_ans_data(v)) ans_rt_data_tick(a, &ans_rt_vfc);
     }
     return tx;
 }

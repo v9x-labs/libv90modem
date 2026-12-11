@@ -114,6 +114,28 @@ typedef struct {
      * before the tone ends, as a Courier's and a WebTV's are (170: 21.3
      * ms, bench captures 2026-12-09); 0 at init: none, a plain tone */
     int32_t    rev800;
+    /* (0.9.0) its retrain request in data mode, as a Courier's after ATO1
+     * (vfccall_retrain; vfc/README.md, "A retrain of the Courier's"): rt 0
+     * none, 1 its carrier alone (its last training symbol's point) held
+     * until it has heard our pattern and read our R, 2 its answer going
+     * out (rt_sym its symbols from its reversal: 8 reversed, its R
+     * RT_R_REPS times, its E 4 times), 3 its data again, 4 silent (its E
+     * with no rate sent: its cleardown, as a Courier went quiet). Its receiver
+     * (rx_stage 6): our alternation's symbols in a row (rt_alt; the last
+     * point rt_px, rt_py), then our R and E on 4-point decisions through
+     * our start-up descrambler (rt_tdem, rt_win, rt_bits); rt_r, rt_e as
+     * read (0 none); its data receiver again from the symbol after our E.
+     * rt_e_none: its E names no rate (a Courier's answer to our R with
+     * none), whatever our R offers; rt_bps its rate for the retrain (0 its
+     * own; under it, a drop); rt_e_sent its E as sent */
+    uint8_t    rt, rt_e_none;
+    uint16_t   rt_bps;
+    uint32_t   rt_sym;
+    uint16_t   rt_alt, rt_r, rt_e, rt_e_sent;
+    int32_t    rt_px, rt_py;
+    vfc_tdem_t rt_tdem;
+    uint64_t   rt_win;
+    uint32_t   rt_bits;
 } vfccall_t;
 
 
@@ -142,8 +164,16 @@ void    vfccall_webtv(vfccall_t *c);
  * late: s2_abs_more symbols more in its sequence 2's absolute segment (a
  * field call's ran 2950 symbols or more, 0.8.10's call 2) */
 void    vfccall_late(vfccall_t *c, int32_t s2_abs_more);
+/* (0.9.0) in data mode (vfccall_data): its retrain request from its next
+ * symbol (vfccall_t.rt): its carrier alone until our answer's pattern and
+ * R, then its reversal, its R (its rate and those under it), its E (its
+ * rate if our R has it, else the fastest of ours under it; none with
+ * rt_e_none), and data at that rate from the symbol after its E; its
+ * receiver's data from the symbol after our E. Returns 0, or -1 (not in
+ * data mode, or one under way) */
+int     vfccall_retrain(vfccall_t *c);
 int16_t vfccall_tick(vfccall_t *c, int16_t rx);
 /* 1 once it decodes our data (its sequence 2 sent, ours received) */
-static inline int vfccall_data(const vfccall_t *c) { return c->stage == 4 && c->rx_stage == 4; }
+static inline int vfccall_data(const vfccall_t *c) { return c->stage == 4 && c->rx_stage == 4 && (c->rt == 0 || c->rt == 3); }
 
 #endif

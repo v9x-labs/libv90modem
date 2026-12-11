@@ -215,6 +215,102 @@ static void test_call(void)
     v90m_async_destroy(an_a); v90m_async_destroy(cl_a);
 }
 
+/* (0.9.0) the caller's retrain requests in data mode (vfccall_retrain, as
+ * a Courier's after ATO1; vfc/README.md, "A retrain of the Courier's"):
+ * each answered, v90m_state.retraining while it runs and data stopped
+ * (V90M_EV_DATA_STOPPED, then V90M_EV_DATA_MOVING), counted in
+ * v90m_stats.retrains, a line each way read back whole after it; three in
+ * a row go through, the fourth ends the call V90M_END_RETRAIN_FAILED */
+static int stops, moves;
+static void on_event_rt(void *u, v90m_event ev)
+{
+    on_event(u, ev);
+    if (ev == V90M_EV_DATA_STOPPED) stops++;
+    if (ev == V90M_EV_DATA_MOVING) moves++;
+}
+static void test_retrain(void)
+{
+    static const char to_an[] = "V.FC after its retrain, caller to answerer\r\n";
+    static const char to_cl[] = "V.FC after its retrain, answerer to caller\r\n";
+    v90m_cfg c;
+    v90m_state s;
+    v90m_stats st;
+    v90m_diag d;
+    long k, at = -1;
+    int err, i;
+    printf("a V.FC caller's retrains\n");
+    an_a = v90m_async_create(&err); cl_a = v90m_async_create(&err);
+    v90m_cfg_default(&c);
+    c.modulations |= V90M_MOD_VFC;
+    c.getbit = v90m_async_getbit; c.putbit = v90m_async_putbit; c.user = an_a; c.on_event = on_event_rt;
+    connects = gone = mute = stops = moves = 0;
+    an = v90m_create(&c, &err);
+    CHECK(an != NULL);
+    if (!an) return;
+    vfccall_init(&cl, v90m_async_getbit, v90m_async_putbit, cl_a);
+    for (k = 0; k < 8000L * 20; k++) {
+        step();
+        v90m_get_state(an, &s);
+        if (s.moving && vfccall_data(&cl)) { at = k; break; }
+    }
+    CHECK(at > 0);
+    for (k = 0; k < 8000; k++) step();      /* a second of data */
+    for (i = 1; i <= 4; i++) {
+        long req = -1, back = -1;
+        int saw_rt = 0;
+        CHECK_EQ_I(vfccall_retrain(&cl), 0);
+        for (k = 0; k < 8000L * 3; k++) {
+            step();
+            v90m_get_state(an, &s);
+            saw_rt |= s.retraining;
+            if (req < 0 && s.retraining) req = k;
+            if (s.end != V90M_END_NONE) break;
+            if (saw_rt && s.moving && vfccall_data(&cl)) { back = k; break; }
+        }
+        v90m_get_stats(an, &st);
+        v90m_get_diag(an, &d);
+        printf("  retrain %d: retraining from %.3f s after its request, moving again at %.3f s; %s %d / %d, retrains %u,"
+               " stopped %d moving %d, the end %d (%s)\n", i, req / 8000.0, back / 8000.0, v90m_conn_name(s.modulation),
+               (int)s.tx_bps, (int)s.rx_bps, st.retrains, stops, moves, (int)s.end, v90m_err_name(d.error));
+        if (i < 4) {
+            CHECK(req > 0 && req < 8000 / 10);
+            CHECK(back > req && back < 8000 / 2);
+            CHECK_EQ_I(s.end, V90M_END_NONE); CHECK_EQ_I(s.connected, 1); CHECK_EQ_I(s.retraining, 0);
+            CHECK_EQ_I(s.modulation, V90M_CONN_VFC); CHECK_EQ_I(s.tx_bps, 14400); CHECK_EQ_I(s.rx_bps, 14400);
+            CHECK_EQ_I(st.retrains, (unsigned)i); CHECK_EQ_I(stops, i); CHECK_EQ_I(moves, i + 1);
+            CHECK_EQ_I(connects, 1);
+            {
+                /* a line each way, after it (what each receiver made of the
+                 * other's signals before its request was heard, read and
+                 * dropped first: V.42's to discard) */
+                char ga[96], gc[96];
+                size_t na = 0, nc = 0;
+                for (k = 0; k < 800; k++) {
+                    step();
+                    (void)v90m_async_read(an_a, (uint8_t *)ga, sizeof ga);
+                    (void)v90m_async_read(cl_a, (uint8_t *)gc, sizeof gc);
+                }
+                CHECK_EQ_I((int)v90m_async_write(cl_a, (const uint8_t *)to_an, strlen(to_an)), (int)strlen(to_an));
+                CHECK_EQ_I((int)v90m_async_write(an_a, (const uint8_t *)to_cl, strlen(to_cl)), (int)strlen(to_cl));
+                for (k = 0; k < 8000 && (na < strlen(to_an) || nc < strlen(to_cl)); k++) {
+                    step();
+                    na += v90m_async_read(an_a, (uint8_t *)ga + na, sizeof ga - 1 - na);
+                    nc += v90m_async_read(cl_a, (uint8_t *)gc + nc, sizeof gc - 1 - nc);
+                }
+                ga[na] = 0; gc[nc] = 0;
+                CHECK(strcmp(ga, to_an) == 0); CHECK(strcmp(gc, to_cl) == 0);
+            }
+        } else {
+            /* the fourth in a row: the call ends as it begins */
+            CHECK_EQ_I(s.end, V90M_END_RETRAIN_FAILED);
+            CHECK_EQ_I(gone, 1);
+            CHECK_EQ_I(st.retrains, 3u);
+        }
+    }
+    v90m_destroy(an);
+    v90m_async_destroy(an_a); v90m_async_destroy(cl_a);
+}
+
 /* ---- our caller against our answerer, both through the API ---- */
 typedef struct { v90m_t *m; v90m_async_t *a; char got[128]; size_t n; int connects; } end_t;
 static int  e_get(void *u) { return v90m_async_getbit(((end_t *)u)->a); }
@@ -877,6 +973,7 @@ int main(void)
 {
     test_cfg();
     test_call();
+    test_retrain();
     start_diag();
     both_vfc();
     ansam_answerer();

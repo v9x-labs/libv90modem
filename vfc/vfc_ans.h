@@ -33,6 +33,21 @@
  *              (one both ways, DG898), as a Courier answering does
  *   VFCA_DATA  that rate both ways (spec 7): ours from the symbol after our
  *              E, the caller's from the symbol after its E
+ *   VFCA_RN    (0.9.0) the caller's retrain request answered: its carrier
+ *              alone in data mode, VFC_RT_DET symbols on one point (vfc.h;
+ *              vfc/README.md, "A retrain of the Courier's"). Our answer is
+ *              the exchange a Courier sent back to ours on the bench: our
+ *              pattern, its reversal, our R (r_ours, the start-up's) on
+ *              until the caller's E is heard, then our E naming its rate
+ *              four times and data again, as at the end of sequence 2; its
+ *              reversal, R and E read on 4-point decisions through its
+ *              start-up descrambler, its data from the symbol after its E.
+ *              No training: the receiver's equaliser is the data mode's
+ *              (the carrier loop follows, and the clock from its reversal).
+ *              Its R or E with no rate (VFC_CD_REPS alike) is its
+ *              cleardown (VFCA_ERR_CLEARDOWN); no E within RN_WAIT_MS,
+ *              VFCA_ERR_RETRAIN. Bench-unverified: no capture holds an
+ *              answered request (the README says what is inferred)
  *
  * The echo canceller spans 12 ms (ec.h) from our echo's delay, measured on
  * our training 1 (ecdly.h; the caller silent) unless given (vfc_ans_line):
@@ -52,7 +67,8 @@
 #include "../modem/supnote.h"
 
 /* ---- the answerer ---------------------------------------------------- */
-enum { VFCA_ANS, VFCA_S800, VFCA_T1, VFCA_WAIT, VFCA_SEQ2, VFCA_DATA, VFCA_FAILED };
+enum { VFCA_ANS, VFCA_S800, VFCA_T1, VFCA_WAIT, VFCA_SEQ2, VFCA_DATA, VFCA_FAILED,
+       VFCA_RN };                       /* (0.9.0, appended) */
 enum { VFCA_OK = 0, VFCA_ERR_800,       /* the 800 Hz did not end within VFCA_800_MAX_MS */
        VFCA_ERR_ONSET,                  /* no 1025 Hz channel by our training 1 (spec 4.3) */
        VFCA_ERR_NO_S,                   /* no caller S over our zeros (0.96 s, spec 9; a
@@ -62,8 +78,10 @@ enum { VFCA_OK = 0, VFCA_ERR_800,       /* the 800 Hz did not end within VFCA_80
        VFCA_ERR_BAD_E,                  /* its E names a rate not in our R or its own */
        VFCA_ERR_LOST,                   /* data mode: its carrier gone for 1 s */
        VFCA_ERR_CLEARDOWN,              /* data mode: it cleared down (vfc_rx_data) */
-       VFCA_ERR_NO_SWITCH };            /* (0.8.10, appended) its training 1's ones -> zeros
+       VFCA_ERR_NO_SWITCH,              /* (0.8.10, appended) its training 1's ones -> zeros
                                            switch not heard (vfc_ans_t.rx_sw) */
+       VFCA_ERR_RETRAIN };              /* (0.9.0, appended) its retrain request answered,
+                                           no E from it within RN_WAIT_MS (VFCA_RN) */
 
 #define VFCA_800_MAX_MS 2000
 /* vfc_ans_t.rev_st: the caller's 800 Hz reversal (vfc_ans.c rev_tick) */
@@ -224,6 +242,22 @@ typedef struct {
     uint8_t  s_drops;
     uint16_t drop_bad;
     vfc_msgrx_t msg;
+    /* (0.9.0) the caller's retrain requests (VFCA_RN). rn_n: answered this
+     * call; rn_at: the receiver's symbol of the last (-1 none). Our
+     * answer: rn_sym its symbols sent (vfc_rn_q's i), rn_e_at the first of
+     * our E (-1 not yet). The receiver: rn_rx 0 on its pattern (rn_q its
+     * point), 1 its reversal heard (rn_rev: its reversed symbols in a
+     * row, to 2) and its R and E read (rn_win the bits, the newest in bit
+     * 63, rn_bits how many), 2 its data again; rn_r, rn_e its R and E (0
+     * none), kept for the log */
+    uint16_t rn_n;
+    int32_t  rn_at;
+    uint32_t rn_sym;
+    int32_t  rn_e_at;
+    uint8_t  rn_rx, rn_q, rn_rev;
+    uint16_t rn_r, rn_e;
+    uint64_t rn_win;
+    uint32_t rn_bits;
     v34_getbit_fn get;
     v34_putbit_fn put;
     void    *user;

@@ -282,6 +282,8 @@ void vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn p
     v->rx_data_at = -1; v->known_bad = 0;
     v->s_late = 0; v->s_drops = 0; v->drop_bad = 0;
     vfc_msgrx_init(&v->msg);
+    v->rn_n = 0; v->rn_at = -1; v->rn_sym = 0; v->rn_e_at = -1;
+    v->rn_rx = 0; v->rn_q = 0; v->rn_rev = 0; v->rn_r = v->rn_e = 0; v->rn_win = 0; v->rn_bits = 0;
     /* our sequence 2 (6.2): 506 ones, the message, 36 ones, 01010101,
      * R x 36 and on (our rates: set when it begins), E x 4 (the caller's
      * E's rate: set when it is heard) */
@@ -377,6 +379,136 @@ static void relisten(vfc_ans_t *v)
     vfc_rx_init(&v->rx, &v->shell, V34_GPC, v->put, v->user);
 }
 
+/* ---- (0.9.0) the caller's retrain request (vfc_ans.h VFCA_RN) ----
+ * Its R and E words on the receiver's bits (rn_win, the newest in bit 63):
+ * the oldest of four is rn_win's low 16 bits, the newest its top 16 */
+#define RN_WAIT_MS  30000   /* its E by then: a Courier gave up its request 30.4 s
+                               after it began, unanswered (vfcrt-2, -3, 2026-12-11) */
+#define RN_BACK     32      /* its pattern again (no E): its reversal to come again */
+#define RN_REV      4       /* its reversal's symbols in a row (a Courier sends 8): two
+                               were heard in its pattern on a replay of vfcrt-3, where
+                               the echo of the bench's cleardown met ours cancelled */
+#define RN_SYNC     (2 + 23)    /* bits before the descrambler's are right (its first
+                                   symbol's two; its 23) */
+#define RN_E_REPS   4
+
+/* its pattern heard VFC_RT_DET symbols (rx_symbol, data mode): our
+ * answer from our next symbol; the host's data stops (modem/ans_vfc.c) */
+static void rn_begin(vfc_ans_t *v, int32_t k)
+{
+    const qamrx_t *q = &v->rx.q;
+    enter(v, VFCA_RN);
+    v->rn_at = k;
+    if (v->rn_n < UINT16_MAX) v->rn_n++;
+    v->rn_sym = 0; v->rn_e_at = -1;
+    v->rn_rx = 0; v->rn_rev = 0; v->rn_r = v->rn_e = 0; v->rn_win = 0; v->rn_bits = 0;
+    v->rn_q = (uint8_t)(q->zr >= 0 ? (q->zi >= 0 ? 0u : 3u) : (q->zi >= 0 ? 1u : 2u));
+}
+
+/* its cleardown in the exchange: our carrier held as data mode holds it
+ * (tick_state, vfc.h VFC_HOLD_MS), our words R with no rate */
+static void rn_far_cd(vfc_ans_t *v)
+{
+    v->far_cd = 1;
+    v->quiet = 0; v->hold = 0; v->gone = -1;
+}
+
+/* a symbol of its answer: its pattern (rn_rx 0), then its reversal, R and E
+ * (1), on 4-point decisions. The equaliser stays the data mode's (its
+ * pattern is not at the training's level: 2.7 dB under it on the bench);
+ * the carrier loop follows; the clock coasts on its pattern, which has no
+ * transitions, and follows from its reversal */
+static void rn_rx(vfc_ans_t *v, int32_t k)
+{
+    unsigned q, b, i;
+    if (v->rn_rx == 0) {
+        q = vfc_rx_dec4(&v->rx, QRX_CARRIER, 12);
+        qamrx_coast(&v->rx.q);
+        (void)vfc_rx_pattern(&v->rx);
+        if (q != ((v->rn_q + 2u) & 3u)) { v->rn_q = (uint8_t)q; v->rn_rev = 0; return; }
+        /* its reversal: RN_REV symbols of it, then its bits from the first */
+        if (++v->rn_rev < RN_REV) return;
+        v->rn_rx = 1; v->rn_win = 0; v->rn_bits = 0;
+        vfc_tdem_init(&v->tdem, V34_GPC, v->rn_q);
+        for (i = 1; i < RN_REV; i++) (void)vfc_tdem_put(&v->tdem, q);
+    } else {
+        q = vfc_rx_dec4(&v->rx, QRX_CARRIER | QRX_TIMING, 12);
+        if (vfc_rx_pattern(&v->rx) >= RN_BACK) {
+            /* back on its pattern, no E: its next reversal */
+            v->rn_rx = 0; v->rn_q = (uint8_t)q; v->rn_rev = 0;
+            return;
+        }
+    }
+    b = vfc_tdem_put(&v->tdem, q);
+    for (i = 0; i < 2; i++) {
+        unsigned w0, w1, w2, w3;
+        v->rn_win = v->rn_win >> 1 | (uint64_t)((b >> i) & 1u) << 63;
+        if (++v->rn_bits < RN_SYNC + 32) continue;
+        w0 = (unsigned)(v->rn_win >> 48); w1 = (unsigned)(v->rn_win >> 32) & 0xFFFFu;
+        if (w0 != w1) continue;
+        if (vfc_rate_ok(w0)) { v->rn_r = (uint16_t)w0; continue; }
+        if (v->rn_bits < RN_SYNC + 48) continue;
+        w2 = (unsigned)(v->rn_win >> 16) & 0xFFFFu;
+        if (w2 != w0) continue;
+        if (w0 == VFC_RATE_NONE || w0 == VFC_E_NONE) {
+            /* R or E with no rate, VFC_CD_REPS alike: its cleardown */
+            if (w0 == VFC_E_NONE) v->rn_e = (uint16_t)w0;
+            rn_far_cd(v);
+            return;
+        }
+        if (v->rn_bits < RN_SYNC + 64) continue;
+        w3 = (unsigned)v->rn_win & 0xFFFFu;
+        if (w3 == w0 && vfc_rate_e_bps(w0)) {
+            const vfc_rate_t *rt = vfc_rate_of_bps(vfc_rate_e_bps(w0));
+            v->rn_e = (uint16_t)w0;
+            /* a rate both ways, one we offered and it did (its R, heard) */
+            if (!rt || !(v->r_ours & rt->bit) || (v->rn_r && !(v->rn_r & rt->bit))) { fail(v, VFCA_ERR_BAD_E); return; }
+            v->rate = rt;
+            vfc_shell_init(&v->shell, rt);
+            /* its data from the symbol after its E's last, as in its sequence 2 */
+            v->rx_data_at = k + 1;
+            vfc_rx_data_begin(&v->rx, rt);
+            v->rn_rx = 2;
+            return;
+        }
+    }
+}
+
+/* our answer's next symbol (vfc_rn_q): our pattern and its reversal, then
+ * our R until the caller's E is heard (a word's first symbol decides),
+ * our E four times, then data. R with no rate once its cleardown is
+ * heard; the host's cleardown takes over at a word's first symbol (or in
+ * the pattern) as our own (cd_push, from where the answer stands). 1:
+ * data mode from this symbol on (VFCA_DATA, nothing pushed) */
+static int rn_push(vfc_ans_t *v)
+{
+    uint32_t i = v->rn_sym;
+    unsigned w;
+    if (i >= VFC_CD_PRE + VFC_CD_REV && (i - VFC_CD_PRE - VFC_CD_REV) % 8u == 0) {
+        if (v->clr && !v->far_cd) {
+            v->clr_sym = VFC_CD_DATA + VFC_CD_PRE + VFC_CD_REV;
+            enter(v, VFCA_DATA);
+            return 1;
+        }
+        if (v->rn_e_at < 0 && v->rn_rx == 2 && !v->far_cd) v->rn_e_at = (int32_t)i;
+        if (v->rn_e_at >= 0 && i >= (uint32_t)v->rn_e_at + 8u * RN_E_REPS) {
+            /* data from the symbol after our E, at j^m, m = qE - 2 (7.6) */
+            vfc_enc_init(&v->enc, &v->shell, v->rate, V34_GPA, v->get, v->user);
+            v->sym = 0;
+            enter(v, VFCA_DATA);
+            return 1;
+        }
+    } else if (i < VFC_CD_PRE + VFC_CD_REV && v->clr) {
+        v->clr_sym = (uint16_t)(VFC_CD_DATA + i);
+        enter(v, VFCA_DATA);
+        return 1;
+    }
+    w = v->far_cd ? VFC_RATE_NONE : v->rn_e_at >= 0 ? vfc_e_of(v->rate) : v->r_ours;
+    vfc_mod_push_q(&v->mod, vfc_rn_q(&v->trn, i, 1, w));
+    v->rn_sym++;
+    return 0;
+}
+
 /* the receiver's symbol k (spec 7.7) */
 static void rx_symbol(vfc_ans_t *v)
 {
@@ -454,10 +586,16 @@ static void rx_symbol(vfc_ans_t *v)
     /* the far's cleardown heard: nothing more to decode; our carrier held
      * (tick_state, vfc.h VFC_HOLD_MS) */
     if (v->far_cd) return;
+    /* (0.9.0) its answer to ours, after its retrain request, until its
+     * data comes again */
+    if (v->state == VFCA_RN && v->rn_rx < 2) { rn_rx(v, k); return; }
     if (vfc_rx_data(&v->rx, QRX_EQ | QRX_CARRIER | QRX_TIMING, 12)) {
         v->far_cd = v->clr ? 2 : 1;
         v->quiet = 0; v->hold = 0; v->gone = -1;
+        return;
     }
+    /* (0.9.0) its retrain request: its pattern held (vfc.h VFC_RT_DET) */
+    if (vfc_rx_pattern(&v->rx) >= VFC_RT_DET && v->state == VFCA_DATA && !v->clr) rn_begin(v, k);
 }
 
 /* the receiver, from the caller's S on */
@@ -760,22 +898,28 @@ static int16_t tick_state(vfc_ans_t *v, int16_t rx)
         }
         y = vfc_mod_out(&v->mod);
         break;
+    case VFCA_RN:
+        /* (0.9.0) our answer to the caller's retrain request, then data */
+        while (vfc_mod_want(&v->mod) && v->state == VFCA_RN) (void)rn_push(v);
+        /* fall through */
     case VFCA_DATA:
-        while (vfc_mod_want(&v->mod)) {
-            if (v->clr) cd_push(v);
-            else vfc_mod_push_pt(&v->mod, v->rate, vfc_enc_symbol(&v->enc), (v->trn.q + 2u) & 3u);
-            v->sym++;
-        }
+        if (v->state == VFCA_DATA)
+            while (vfc_mod_want(&v->mod)) {
+                if (v->clr) cd_push(v);
+                else vfc_mod_push_pt(&v->mod, v->rate, vfc_enc_symbol(&v->enc), (v->trn.q + 2u) & 3u);
+                v->sym++;
+            }
         y = vfc_mod_out(&v->mod);
         /* (the caller's data began before ours: its E heard, SEQ2) */
         lost_watch(v, rx);
         /* the far's cleardown heard: our carrier until its has gone and
          * VFC_HOLD_TAIL_MS more, VFC_HOLD_MS from the hearing at most (vfc.h) */
-        if (v->far_cd && v->state == VFCA_DATA) {
+        if (v->far_cd && v->state != VFCA_FAILED) {
             if (v->gone < 0 && v->quiet) v->gone = MS8(VFC_HOLD_TAIL_MS);
             else if (v->gone > 0) v->gone--;
             if (v->gone == 0 || ++v->hold >= MS8(VFC_HOLD_MS)) fail(v, VFCA_ERR_CLEARDOWN);
         }
+        if (v->state == VFCA_RN && v->t >= MS8(RN_WAIT_MS)) fail(v, VFCA_ERR_RETRAIN);
         break;
     default:
         break;

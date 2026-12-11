@@ -8,6 +8,26 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
+## Unreleased
+
+- V.FC answering: a retrain request of the caller's in data mode (its
+  carrier alone, as a USR Courier sends after its escape and `ATO1`) is
+  answered, where before it lost the call (a Courier hangs up 30 s
+  later). Our answer is the exchange a Courier answered our cleardown
+  with on the bench: our pattern, a reversal and our R; its reversal, R
+  and E; our E; data again at the rate its E names, with no training.
+  While it runs, `v90m_state.retraining` is 1 and data is stopped
+  (`V90M_EV_DATA_STOPPED`, then `V90M_EV_DATA_MOVING`), and
+  `v90m_stats.retrains` counts it. One not done in 30 s, or a fourth in
+  a row (one forgotten a minute of data, as V.90's), ends
+  `V90M_END_RETRAIN_FAILED`; its E with no rate is its cleardown
+  (`V90M_END_CLEARDOWN_FAR`). No new option. The request and the
+  Courier's reply to our cleardown are decoded from bench captures; our
+  answer is tried against our simulated caller only, not yet live.
+  `v90m_err_name` gains `VFCA_ERR_RETRAIN` (appended).
+  `v90m_mem_size()` is unchanged. A call with no retrain request is
+  sample-for-sample as before.
+
 ## 0.8.14 (2026-12-11)
 
 - The V.92 answerer's `v92_no_rate` record, made in the call's first

@@ -745,8 +745,15 @@ and (0.8.12, the same bit) a wait for its training 1 after ours, its S
 heard over our echo's residue rather than over our echo, and a wait of
 8.75 s for its E: two field calls on 0.8.11 showed a WebTV train after
 us, quieter than a Courier, and send its E late. Further limits: 14400 bit/s only (the caller's E must name it:
-else `V90M_END_FAILED`); no retrain or rate change, and none asked for by
-the caller is understood; the loss of the caller's carrier for 1 s ends the
+else `V90M_END_FAILED`); no rate change, and no retrain of ours.
+(Unreleased) A retrain request of the caller's in data mode (its carrier
+alone, as a Courier's after its escape and `ATO1`) is answered with the
+exchange a Courier answered our cleardown with on the bench (`vfc/README.md`,
+"A retrain of the Courier's"): `v90m_state.retraining` and data stopped
+until both ways move again at the rate its E names, counted in
+`v90m_stats.retrains`; one not done in 30 s, or a fourth in a row (one
+forgotten a minute of data), ends `V90M_END_RETRAIN_FAILED`. Tried against
+our simulated caller; not yet confirmed live; the loss of the caller's carrier for 1 s ends the
 call (`V90M_END_LOST`); our near echo (within 12 ms) is cancelled, learned
 on our training 1, but a far echo is not; with `V90M_OPT_NO_V8` the 800 Hz
 is listened for under the plain answer tone in the same way.
