@@ -64,8 +64,8 @@ extern "C" {
 
 #define V90M_VERSION_MAJOR 0
 #define V90M_VERSION_MINOR 8
-#define V90M_VERSION_PATCH 15
-/* "0.8.15": the version of the library linked in (may differ from the header) */
+#define V90M_VERSION_PATCH 16
+/* "0.8.16": the version of the library linked in (may differ from the header) */
 const char *v90m_version(void);
 
 /* error codes (negative returns) */
@@ -2008,7 +2008,7 @@ typedef struct {
     uint32_t rec[6];            /* each tag << 20 | value as sent (the first bit high): a
                                    Courier's values 0, a WebTV's not (spec 12.7, unsupported
                                    by us; logged only) */
-    /* (0.9.0, appended) the caller's clock (vfc/README.md, "A Rockwell
+    /* (0.8.16, appended) the caller's clock (vfc/README.md, "A Rockwell
      * caller's clock"): a Rockwell V.FC modem (D-Modem) runs at 3422.22
      * baud on 1955.56 Hz, 539/540 of a Courier's 3428.57 and 1959.18 */
     int      clock_ppm;         /* its symbols against ours, ppm (positive: its longer), as our

@@ -8,7 +8,7 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
-## Unreleased
+## 0.8.16 (2026-12-11)
 
 - V.34 B1 (either role; answering V.90's V.34 upstream; answering x2):
   B1 passes if the whole data frame is at most one bit in eight wrong,
