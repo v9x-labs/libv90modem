@@ -448,6 +448,17 @@ static void rx_frame(v34_rx_t *rx)
         for (j = 0; j < 4; j++)
             rx_bits(rx, rx->ibits[j], (j + 8 < n) ? 3 : 2);
     }
+    /* B1's check, at each boundary from half a data frame on: the frames so
+     * far at most one bit in eight wrong. V.34 10.1.3.1 makes B1 a whole
+     * data frame of ones, a duty of the sender's; no clause asks the
+     * receiver to reject it (11.4.1.x.5: it has only to know where data
+     * starts). A D-Modem build of 2026-11 sends ones for 10 of 15 frames,
+     * then data at the agreed rate: 144 of 1092 bits wrong over the frame,
+     * 14 of 582 over 8 frames. A wrong rate, polynomial or frame phase reads
+     * far over 1/8 at every k (a Courier's B1 under the call modem's
+     * polynomial, usrb1: 30 % or more) */
+    if (rx->b1 && 2u * (rx->mf + 1u) >= P && rx->b1_errors * 8u <= rx->b1_bits)
+        rx->b1_ok = (uint8_t)(rx->mf + 1u);
     if (++rx->mf == P) {
         rx->mf = 0;
         rx->swc = 0;

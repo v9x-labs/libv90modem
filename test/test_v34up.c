@@ -102,5 +102,29 @@ int main(void)
     printf("  scaling in and out, %ld rate configurations x 200000 points: %ld differ\n", cfgs, bad);
     CHECK(cfgs >= 20);
     CHECK_EQ_I(bad, 0);
+
+    /* B1's verdict (v34up_b1_ok, 0.8.16): the whole frame passing passes
+     * whatever the error; a prefix of half the frame or more passing passes
+     * only with the error within the rate's limit (a short B1 on a clean
+     * line: dmrt-11's error 11, limit 46); none fails */
+    {
+        static const struct { uint8_t ok; int32_t mse, lim; int want; } V[] = {
+            { 15, 5000, 46, 1 },    /* the whole frame: as up to 0.8.15 */
+            { 14,   11, 46, 1 },    /* D-Modem of 2026-11, dmrt-11 */
+            { 14,   46, 46, 1 },    /* at the limit */
+            { 14,   47, 46, 0 },    /* over it: a B1 garbled late by the line */
+            { 14,   92, 48, 0 },    /* test_echo_search, noise (simulation) */
+            {  8,    0, 29, 1 },    /* half the frame, a clean line */
+            {  0,    0, 29, 0 },    /* no prefix passed */
+        };
+        unsigned i;
+        memset(&up, 0, sizeof up);
+        up.par.map.P = 15;
+        for (i = 0; i < sizeof V / sizeof V[0]; i++) {
+            up.vrx.b1_ok = V[i].ok; up.rx.mse = V[i].mse; up.mse_limit = V[i].lim;
+            CHECK_EQ_I(v34up_b1_ok(&up), V[i].want);
+        }
+        printf("  B1 verdicts: %u cases\n", i);
+    }
     T_REPORT("test_v34up");
 }

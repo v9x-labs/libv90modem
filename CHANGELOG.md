@@ -8,6 +8,31 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
+## Unreleased
+
+- V.34 B1 (either role; answering V.90's V.34 upstream; answering x2):
+  B1 passes if the whole data frame is at most one bit in eight wrong,
+  as before, or if, at some mapping-frame boundary k from half the frame
+  on (ceil(P/2) to P), frames 0..k-1 are and our receiver's error at
+  B1's end is within the rate's limit (the error watch's): the line is
+  clean, so the wrong bits after k are the sender's data. Up to 0.8.15
+  only the whole data frame counted, so a caller that cuts B1 short and
+  sends data failed `DX_ERR_B1` in Phase 4 (an older D-Modem build: ones
+  for 10 of 15 frames, then V.42 idle; 144 of 1092 bits wrong over the
+  frame, 14 of 582 over 8 frames, error 11 against a limit of 46).
+  V.34 10.1.3.1 makes B1 one data frame of ones, but that is the
+  sender's duty; no clause asks the receiver to reject it. Default
+  behaviour, no new option. A B1 that passed before passes now; a wrong
+  rate, polynomial or frame phase still fails (a Courier's B1 under the
+  wrong polynomial, `usrb1`: 30 % or more wrong at every k). The error
+  test keeps a B1 garbled in its second half by the line failing as
+  before: without it, renegotiation B1s on noisy or slipping simulated
+  lines passed with errors 2 to 4 times their limit, and one ended a
+  rate lower. A renegotiation's B1 takes the same rule. Answering
+  K56flex keeps the whole-frame count, which tells its two upstream
+  hypotheses apart. `v90m_mem_size()` is unchanged (the decoder's new
+  byte fills a hole).
+
 ## 0.8.15 (2026-12-11)
 
 - V.FC answering: a retrain request of the caller's in data mode (its

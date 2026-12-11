@@ -52,6 +52,8 @@ typedef struct {
                                                    these ms into data mode (a late packet; 0 = none) */
     int ignore_rd;                              /* the caller never answers our Rd in data mode */
     int b1_bad;                                 /* the caller's first B1 is wrong in its bits (p34a_cfg.b1_bad) */
+    int b1_ones;                                /* the caller's first B1 is ones for this many mapping frames,
+                                                   then other bits (p34a_cfg.b1_ones) */
     int rd_spent;                               /* the engine of a later start-up of a call that has retrained once
                                                    for an unanswered Rd (P34_RD_SPENT, set as the answerer does) */
     int max_up;                                 /* the digital modem's upstream ceiling, bit/s (0: none) */
@@ -122,6 +124,7 @@ static void run(const scen_t *s, out_t *o)
     ac.up_rates = 0x1FFF;
     ac.ignore_rd = s->ignore_rd;
     ac.b1_bad = s->b1_bad;
+    ac.b1_ones = s->b1_ones;
     ac.getbit = src_bit; ac.putbit = sink_bit; ac.user = &aio;
     p34a_init(&a, &ac);
 
@@ -269,7 +272,7 @@ static void check_good(const scen_t *s, const out_t *o)
 
 /* each run and its checks is a case (test/test.h, t_case_arg); the scenario
  * is set up as the whole program sets it up, whichever case runs */
-#define NCASES 51
+#define NCASES 52
 
 /* spec 4.3: sd_phase48, (our first Sd at our port - the start of the
  * caller's Ja at our port) mod 48, against what the test knows: the
@@ -834,6 +837,30 @@ int main(int argc, char **argv)
             CHECK_EQ_I(o.up_bits, 0);               /* nothing of it delivered */
         } else {
             CHECK_EQ_I(o.state, P34_DATA); CHECK_EQ_I(o.up_bad, 0); CHECK(o.up_bits > 10000);
+        }
+    }
+    /* 52. the start-up's B1 short: ones for 8 mapping frames (at least half
+     * of any data frame), then other bits to the frame's end, the frame and
+     * superframe kept (a D-Modem build of 2026-11: 10 of 15). V.34 asks no
+     * receiver to reject it: data mode, the data clean, where 0.8.15 failed
+     * the whole frame's count (more than 1 in 8 wrong) and retrained. Ones
+     * for 2 frames only: more than 1 in 8 wrong at every boundary from half
+     * the frame on, a retrain of ours as for a wrong B1 (51) */
+    for (int k = 0; k < 2; k++) if (T_CASE(only, 52)) {
+        memset(&s, 0, sizeof s);
+        s.rate = 3200; s.cn = 4; s.cd = 7; s.gain = 4000; s.snr_db = 40; s.d_down = s.d_up = 100;
+        s.alaw = 1; s.scr_syms = 100; s.ld_d = 0; s.seconds = 9; s.dil_n = 8;
+        s.b1_ones = k ? 2 : 8;
+        run(&s, &o); report(k ? "B1 ones for 2 frames, then other bits" : "B1 ones for 8 frames, then other bits", &s, &o);
+        printf("     its B1: %d of %d bits wrong, P %d, passed at %d frames\n", (int)o.d->up.vrx.b1_errors,
+               (int)o.d->up.vrx.b1_bits, (int)o.d->up.par.map.P, (int)o.d->up.vrx.b1_ok);
+        if (k) {
+            CHECK_EQ_I(o.state, P34_RETRAIN); CHECK_EQ_I(o.error, 0); CHECK_EQ_I(o.retrain_ours, WHY_OURS);
+            CHECK_EQ_I(o.up_bits, 0);
+        } else {
+            CHECK_EQ_I(o.state, P34_DATA); CHECK_EQ_I(o.up_bad, 0); CHECK(o.up_bits > 10000);
+            CHECK(o.d->up.vrx.b1_errors * 8 > o.d->up.vrx.b1_bits);     /* the whole frame's rule failed it */
+            CHECK(o.d->up.vrx.b1_ok >= 8);
         }
     }
     T_REPORT("p34");

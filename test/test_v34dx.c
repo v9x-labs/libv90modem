@@ -47,10 +47,43 @@ static void pair_init(const v34dx_cfg *a, const v34dx_cfg *c, const dxline_cfg *
     P.data_a = P.data_c = -1;
 }
 
+/* a short B1 (0.8.16): an end's B1 of its data start number `start` is ones
+ * for `ones` mapping frames, then other bits (not its user data) to the end
+ * of that data frame; frame and superframe timing as for a full B1 (a
+ * D-Modem build of 2026-11: 10 of 15, then V.42 idle). ones 0: off */
+typedef struct { bend_t *e; v34dx_t *dx; int ones, start, tail; uint32_t s; } shortb1_t;
+static shortb1_t SB_A = { &P.ua, &P.a, 0, 0, 0, 0 }, SB_C = { &P.uc, &P.c, 0, 0, 0, 0 };
+static int sb_get(void *u)
+{
+    shortb1_t *b = (shortb1_t *)u;
+    if (b->tail && b->dx->vtx.mf < b->ones) b->tail = 0;     /* that data frame is over */
+    if (b->tail) { b->s = b->s * 1103515245u + 12345u; return (int)((b->s >> 16) & 1); }
+    return bend_get(b->e);
+}
+static void sb_put(void *u, int bit) { bend_put(((shortb1_t *)u)->e, bit); }
+static void sb_step(shortb1_t *b)
+{
+    v34_tx_t *t = &b->dx->vtx;
+    if (b->ones && b->dx->txsig == DXS_DATA && b->dx->tx_starts == b->start && t->b1 && t->pos >= 8 && t->mf >= b->ones) {
+        t->b1 = 0; b->tail = 1;
+    }
+}
+/* the next pair_init's ends, their user data through SB_A / SB_C: the
+ * answer modem's data start number start_a with a B1 of ones_a frames,
+ * the call modem's start_c with ones_c (0: full) */
+static void sb_cfg(v34dx_cfg *a, v34dx_cfg *c, int ones_a, int start_a, int ones_c, int start_c)
+{
+    a->getbit = c->getbit = sb_get; a->putbit = c->putbit = sb_put;
+    a->user = &SB_A; c->user = &SB_C;
+    SB_A.ones = ones_a; SB_A.start = start_a; SB_C.ones = ones_c; SB_C.start = start_c;
+    SB_A.tail = SB_C.tail = 0; SB_A.s = 0xB1A; SB_C.s = 0xB1C;
+}
+
 static void pair_run(long samples)
 {
     long i;
     for (i = 0; i < samples; i++) {
+        sb_step(&SB_A); sb_step(&SB_C);
         int16_t atx = v34dx_tick(&P.a, P.arx), ctx = v34dx_tick(&P.c, P.crx);
         dxline_step(&P.line, atx, ctx, &P.arx, &P.crx);
         P.n++; P.pw_a += (double)atx * atx; P.pw_c += (double)ctx * ctx; P.pw_n++;
@@ -608,6 +641,52 @@ int main(void)
         CHECK_EQ_I(me->state, DX_FAILED); CHECK_EQ_I(me->error, DX_ERR_HANGUP);
     }
 
+    /* ---- a short B1 (0.8.16), either role: the far end's B1 ones for 8
+     * of its mapping frames (at least half of any data frame), then other
+     * bits to the frame's end, frame and superframe kept (a D-Modem build of
+     * 2026-11: 10 of 15, then V.42 idle). V.34 asks no receiver to reject
+     * it: data mode and the data clean, where 0.8.15 failed the whole
+     * frame's count (DX_ERR_B1). Ones for 2 frames: more than 1 in 8 wrong
+     * at every boundary from half the frame on, DX_ERR_B1 as before. And a
+     * renegotiation's B1 short (the call modem's second data start): data
+     * again at once, where 0.8.15 retrained */
+    for (k = 0; k < 5; k++) {
+        static const char *name[5] = { "call modem's B1 8 frames of ones", "answer modem's B1 8 frames of ones",
+                                       "call modem's B1 2 frames of ones", "answer modem's B1 2 frames of ones",
+                                       "call modem's renegotiation B1 8 of ones" };
+        int to_a = !(k & 1) || k == 4, ones = k == 2 || k == 3 ? 2 : 8;
+        v34dx_t *rx = to_a ? &P.a : &P.c;
+        mkcfg(&a, &c, 4, 1, 0, &CLEAN);
+        sb_cfg(&a, &c, to_a ? 0 : ones, 1, to_a ? ones : 0, k == 4 ? 2 : 1);
+        pair_init(&a, &c, &CLEAN);
+        if (k == 2 || k == 3) {
+            CHECK_EQ_I(pair_to_data(8000), 0);
+            CHECK_EQ_I(rx->state, DX_FAILED); CHECK_EQ_I(rx->error, DX_ERR_B1);
+            CHECK_EQ_I(rx->up.vrx.b1_ok, 0);
+            printf("  %-40s B1 %d of %d bits wrong: DX_ERR_B1\n", name[k], (int)rx->up.vrx.b1_errors, (int)rx->up.vrx.b1_bits);
+            continue;
+        }
+        CHECK_EQ_I(pair_to_data(8000), 1);
+        if (k == 4) {
+            pair_run(8000);
+            CHECK_EQ_I(v34dx_renegotiate(&P.a, 0), 0);
+            pair_run(80);
+            CHECK(P.a.state != DX_DATA);
+            CHECK_EQ_I(pair_to_data(3000), 1);
+            CHECK_EQ_I(P.a.n_reneg, 1); CHECK_EQ_I(P.c.n_reneg, 1);
+            CHECK_EQ_I(P.c.tx_starts, 2);
+        }
+        sinks_reset(); pair_run(8000L * 3);
+        CHECK(P.a.state == DX_DATA && P.c.state == DX_DATA);
+        CHECK(P.ua.sink.n > 2 * P.a.rx_rate); CHECK(P.uc.sink.n > 2 * P.a.tx_rate);
+        CHECK_EQ_I(P.ua.sink.errs, 0); CHECK_EQ_I(P.uc.sink.errs, 0);
+        CHECK(rx->up.vrx.b1_errors * 8 > rx->up.vrx.b1_bits);    /* the whole frame's rule failed it */
+        CHECK(rx->up.vrx.b1_ok >= 8);
+        printf("  %-40s B1 %d of %d bits wrong, passed at %d of %d frames;", name[k], (int)rx->up.vrx.b1_errors,
+               (int)rx->up.vrx.b1_bits, (int)rx->up.vrx.b1_ok, (int)rx->up.par.map.P);
+        report("data");
+    }
+    SB_A.ones = SB_C.ones = 0;
     /* ---- what must end in a retrain ---- */
     {
         long t;
