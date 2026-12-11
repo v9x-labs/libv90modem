@@ -105,4 +105,10 @@
   a wrong B1 in the start-up: state 16 err 0, data at -0.00 s, down 50666 bit/s (114 bits, 0 bad), up 31200 bit/s (0 bits, 0 bad), up SNR 40.3 dB
     peer: up state 16, down state 8; sdbar 1 jd 11 jd' 1 ri 1 ribar 1 mp 1 mp' 1 ed 1
     digital: rxmode 5, s_events 2, cpt 1 cp 1 cp' 0 e 1, tx signal 18, mse 7
-p34: 535 checks, 0 failures
+  B1 ones for 8 frames, then other bits: state 11 err 0, data at 3.03 s, down 50666 bit/s (302594 bits, 0 bad), up 31200 bit/s (186264 bits, 0 bad), up SNR 40.3 dB
+     its B1: 312 of 1248 bits wrong, P 16, passed at 10 frames
+  B1 ones for 2 frames, then other bits: state 16 err 0, data at -0.00 s, down 50666 bit/s (114 bits, 0 bad), up 31200 bit/s (0 bits, 0 bad), up SNR 40.3 dB
+    peer: up state 16, down state 8; sdbar 1 jd 11 jd' 1 ri 1 ribar 1 mp 1 mp' 1 ed 1
+    digital: rxmode 5, s_events 2, cpt 1 cp 1 cp' 0 e 1, tx signal 18, mse 7
+     its B1: 544 of 1248 bits wrong, P 16, passed at 0 frames
+p34: 546 checks, 0 failures

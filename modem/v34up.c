@@ -128,7 +128,7 @@ static inline int data_sym(v34up_t *u, int watch_dead, int watch_slow, int coast
     else qamrx_update(r, dr, di, QRX_EQ | QRX_CARRIER | QRX_TIMING | QRX_DENSE | QRX_GLIDE
                       | (u->rx_ready && watch_slow && u->q_bad < V34UP_SURE_QBAD ? QRX_SURE : 0), 13);
     if (v34up_b1_in(u)) {
-        if (u->vrx.b1_errors * 8 > u->vrx.b1_bits) return V34UP_B1_BAD;
+        if (!v34up_b1_ok(u)) return V34UP_B1_BAD;
         u->rx_ready = 1;
     }
     return v34up_watch(u, watch_dead, watch_slow);

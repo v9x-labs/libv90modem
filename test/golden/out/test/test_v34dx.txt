@@ -52,8 +52,13 @@
   the line at 20 dB once the renegotiation's MPs are agreed: state 10, error 0, retrain_ours 2
   answerer's cleardown, the far tone during it: state 11, error 7 after 228 ms
   caller's cleardown, the far tone during it: state 11, error 7 after 230 ms
+  call modem's B1 8 frames of ones         B1 307 of 1248 bits wrong, passed at 10 of 16 frames;  data                               3200 sym/s  A->C 31200 bit/s   93600 bits 0 errors   C->A 31200 bit/s   93600 bits 0 errors
+  answer modem's B1 8 frames of ones       B1 321 of 1248 bits wrong, passed at 10 of 16 frames;  data                               3200 sym/s  A->C 31200 bit/s   93600 bits 0 errors   C->A 31200 bit/s   93600 bits 0 errors
+  call modem's B1 2 frames of ones         B1 533 of 1248 bits wrong: DX_ERR_B1
+  answer modem's B1 2 frames of ones       B1 541 of 1248 bits wrong: DX_ERR_B1
+  call modem's renegotiation B1 8 of ones  B1 307 of 1248 bits wrong, passed at 10 of 16 frames;  data                               3200 sym/s  A->C 31200 bit/s   93600 bits 0 errors   C->A 31200 bit/s   93600 bits 0 errors
   Tone B in data mode: retrain after 61 ms
   Tone A 1 dB under its guard tone in data mode: retrain after 70 ms
   caller's signal lost in data mode: carrier lost after 522 ms
   as call modem after V.90 Phase 2   3200 sym/s  A->C 31200 bit/s   93600 bits 0 errors   C->A 28800 bit/s   86400 bits 0 errors
-v34dx: 908 checks, 0 failures
+v34dx: 956 checks, 0 failures

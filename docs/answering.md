@@ -235,8 +235,10 @@ handled.
   and 4 as at the start-up (index 1, the start-up's records and levels, a
   new receiver, the pad from its new MP), data again some 8.3 s after its
   Tone A (simulation). A B1 of its rate change more than 1 in 8 wrong
-  starts our retrain the same way (Tone B after 70 ms; the client answers
-  with Tone A), as V.34's since 0.7.5; with `V90M_OPT_X2_SERVER_RETRAIN`
+  (from 0.8.16 one cut short on a clean line passes: docs/api.md
+  `V90M_STOP_B1`) starts our retrain the same way (Tone B after 70 ms;
+  the client answers with Tone A), as V.34's since 0.7.5; with
+  `V90M_OPT_X2_SERVER_RETRAIN`
   so does our upstream lost in data mode. Two retrains a call, either
   side's; one more ends it with `V90M_END_RETRAIN_FAILED` (`v90m_data_end`
   "retrains", in the stage it was due), as does an exchange or a Phase 3

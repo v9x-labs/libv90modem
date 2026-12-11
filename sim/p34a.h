@@ -34,6 +34,10 @@ typedef struct {
     int b1_bad;             /* this many starts of the data transmitter scramble with the call modem's
                                polynomial (7-1) in place of (7-2): points, rate and level as they should
                                be, B1's bits not ones (a Courier's, 2026-12) */
+    int b1_ones;            /* 1 to P - 1: the first start's B1 is ones for this many mapping frames, then
+                               other bits (not from getbit) to the end of that data frame; frame and
+                               superframe timing as for a full B1 (a D-Modem build of 2026-11: 10 of 15,
+                               then V.42 idle). 0: a full B1 */
     int  (*getbit)(void *user);
     void (*putbit)(void *user, int bit);
     void *user;
@@ -95,6 +99,8 @@ typedef struct {
     int renegs;                 /* renegotiations completed (data both ways again) */
     int clear_seen;             /* an MP with drn = 0 came */
     int data_starts;            /* times the upstream data transmitter was started */
+    int b1_tail;                /* cfg.b1_ones: the rest of B1's data frame is being sent */
+    uint32_t tail_s;            /* ... its bits */
 } p34a_t;
 
 void   p34a_init(p34a_t *p, const p34a_cfg *cfg);

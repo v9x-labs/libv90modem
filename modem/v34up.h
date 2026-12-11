@@ -90,7 +90,7 @@ typedef struct {
 /* what v34up_data saw */
 enum {
     V34UP_NONE,
-    V34UP_B1_BAD,   /* B1 complete, more than one bit in 8 wrong */
+    V34UP_B1_BAD,   /* B1 complete and not passed (v34up_b1_ok): more than one bit in 8 wrong */
     V34UP_DEAD,     /* nothing received for V34UP_BAD_SYMS (watch_dead) */
     V34UP_SLOW,     /* the error above mse_limit for V34UP_BAD_SYMS more symbols than under
                        it (watch_slow) */
@@ -136,6 +136,23 @@ static inline int v34up_b1_in(const v34up_t *u)
     return !u->rx_ready && u->vrx.b1_bits >= u->par.map.N;
 }
 
+/* B1, once in (v34up_b1_in), passes: the whole data frame at most one bit
+ * in eight wrong (as up to 0.8.15); or the frames before some mapping-frame
+ * boundary from half the frame on (v34_rx_t.b1_ok), with the error at B1's
+ * end within the rate's limit (mse_limit, the error watch's): the line
+ * clean, so the bits after that boundary are the sender's data, not the
+ * line's errors. A B1 the sender cut short, then data (a D-Modem build of
+ * 2026-11: 10 of 15 frames, 144 of 1092 bits wrong, error 11 against a
+ * limit of 46), failed up to 0.8.15, though V.34 asks no receiver to check
+ * B1. Without the error's test a renegotiation's B1 garbled in its second
+ * half by noise or a slip passed (error 92 to 398 against limits of 48 to
+ * 227, simulation), and its data went bad */
+static inline int v34up_b1_ok(const v34up_t *u)
+{
+    if (u->vrx.b1_ok == u->par.map.P) return 1;
+    return u->vrx.b1_ok != 0 && u->rx.mse <= u->mse_limit;
+}
+
 /* Nothing the decoder makes from now on is data until a new B1 passes
  * (v34up_data_begin, then B1): rx_ready off, and the old B1's count gone
  * so that v34up_b1_in does not put it back on the next symbol (nor read
@@ -144,7 +161,7 @@ static inline int v34up_b1_in(const v34up_t *u)
 static inline void v34up_hold(v34up_t *u)
 {
     u->rx_ready = 0;
-    u->vrx.b1_bits = 0; u->vrx.b1_errors = 0;
+    u->vrx.b1_bits = 0; u->vrx.b1_errors = 0; u->vrx.b1_ok = 0;
     u->rx.c_hold = -1; u->rx.glide = 0;     /* QRX_GLIDE: the centroid taken again after it */
 }
 

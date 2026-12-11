@@ -55,6 +55,16 @@ static int pick_up_rate(const p34a_t *p)
     return 0;
 }
 
+/* the data transmitter's bits: cfg.getbit's, but in the rest of a short
+ * B1's data frame (cfg.b1_ones) a sequence of its own, about half zeros */
+static int tx_getbit(void *u)
+{
+    p34a_t *p = (p34a_t *)u;
+    if (p->b1_tail && p->vtx.mf < p->cfg.b1_ones) p->b1_tail = 0;     /* that data frame is over */
+    if (p->b1_tail) { p->tail_s = p->tail_s * 1103515245u + 12345u; return (int)((p->tail_s >> 16) & 1); }
+    return p->cfg.getbit(p->cfg.user);
+}
+
 static void start_data(p34a_t *p)
 {
     v34_cfg_t c;
@@ -65,8 +75,9 @@ static void start_data(p34a_t *p)
     c.scrambler = p->data_starts < p->cfg.b1_bad ? V34_GPC : V34_GPA;
     memcpy(c.h, p->mp.h, sizeof c.h);
     if (!p->up_rate || v34_params_init(&p->vpar, &c) != 0) { p->up_rate = 0; unext(p, U_SIL1); return; }
-    v34_tx_init(&p->vtx, &p->vpar, p->cfg.getbit, p->cfg.user);
+    v34_tx_init(&p->vtx, &p->vpar, tx_getbit, p);
     p->data_starts++;
+    p->b1_tail = 0; p->tail_s = 0xB1u;
     p->vscale = v34_gain_q14(p->vpar.energy_tx_q8) / 16384.0 / V34_ONE;
     unext(p, U_DATA);
 }
@@ -207,6 +218,10 @@ static void up_sym(void *u, double *re, double *im)
         break;
     case U_DATA: {
         v34_pt_t x;
+        /* cfg.b1_ones: the first start's B1 stops after that many frames */
+        if (p->cfg.b1_ones > 0 && p->data_starts == 1 && p->vtx.b1 && p->vtx.pos >= 8 && p->vtx.mf >= p->cfg.b1_ones) {
+            p->vtx.b1 = 0; p->b1_tail = 1;
+        }
         v34_tx_symbol(&p->vtx, &x, 0);
         p->tx_ready = !v34_tx_in_b1(&p->vtx);
         r = x.re * p->vscale; i = x.im * p->vscale;
