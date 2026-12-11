@@ -118,6 +118,104 @@ static void t1_begin(vfccall_t *c)
     c->abs_done = 0; c->abs_n = c->abs_extra;
 }
 
+/* ---- (0.9.0) its retrain request (vfccall_retrain) ---- */
+#define RT_ALT    32        /* our alternation's symbols in a row: our answer */
+#define RT_R_REPS 6         /* its R's copies before its E (a Courier's 6 or 7, vfcrt-2, -3) */
+#define RT_SYNC   (2 + 23)
+
+int vfccall_retrain(vfccall_t *c)
+{
+    if (!vfccall_data(c)) return -1;
+    c->rt = 1; c->rt_sym = 0; c->rt_alt = 0; c->rt_px = c->rt_py = 0;
+    c->rt_r = c->rt_e = c->rt_e_sent = 0;
+    return 0;
+}
+
+/* in data mode with its request out: our pattern, the answerer's two
+ * points 180 degrees apart, RT_ALT symbols in a row (each a half turn
+ * from the last, within 26.6 degrees; no more than 9 dB under the
+ * training's ring); then our R and E on 4-point decisions */
+static void rt_watch(vfccall_t *c)
+{
+    int32_t x = c->rx.q.zr / 64, y = c->rx.q.zi / 64, pr = x * c->rt_px + y * c->rt_py, pi = y * c->rt_px - x * c->rt_py;
+    c->rt_px = x; c->rt_py = y;
+    if (x * x + y * y >= 2 * 64 * 64 / 8 && pr < 0 && 2 * (pi < 0 ? -pi : pi) <= -pr) c->rt_alt++;
+    else c->rt_alt = 0;
+    if (c->rt_alt < RT_ALT) return;
+    {
+        unsigned q = c->rx.q.zr >= 0 ? (c->rx.q.zi >= 0 ? 0u : 3u) : (c->rx.q.zi >= 0 ? 1u : 2u);
+        vfc_tdem_init(&c->rt_tdem, V34_GPA, q);
+        c->rt_win = 0; c->rt_bits = 0;
+        c->rx_stage = 6;
+    }
+}
+
+/* its rate for its E: its own (rt_bps if set) if our R offers it, else the
+ * fastest of ours under it (14400 at worst) */
+static const vfc_rate_t *rt_rate(const vfccall_t *c)
+{
+    const vfc_rate_t *r, *own = c->rt_bps ? vfc_rate_of_bps(c->rt_bps) : c->rate;
+    unsigned i, bits = 0;
+    if (!own) own = c->rate;
+    if (c->rt_r & own->bit) return own;
+    for (i = 0; i < VFC_NRATES && vfc_rates[i].bps <= own->bps; i++) bits |= vfc_rates[i].bit;
+    r = vfc_rate_best(c->rt_r & bits);
+    return r ? r : VFC_R14400;
+}
+
+/* our answer on 4-point decisions: our R (two alike) starts its own
+ * answer; our E (four alike) its data receiver from the next symbol */
+static void rt_receive(vfccall_t *c)
+{
+    unsigned q = vfc_rx_dec4(&c->rx, QRX_CARRIER | QRX_TIMING, 12), b = vfc_tdem_put(&c->rt_tdem, q), i;
+    for (i = 0; i < 2; i++) {
+        unsigned w0;
+        c->rt_win = c->rt_win >> 1 | (uint64_t)((b >> i) & 1u) << 63;
+        if (++c->rt_bits < RT_SYNC + 32) continue;
+        w0 = (unsigned)(c->rt_win >> 48);
+        if (((unsigned)(c->rt_win >> 32) & 0xFFFFu) != w0) continue;
+        if (vfc_rate_ok(w0)) {
+            c->rt_r = (uint16_t)w0;
+            if (c->rt == 1) {
+                /* its answer from its next symbol, its E's rate now */
+                const vfc_rate_t *r = rt_rate(c);
+                c->rt = 2; c->rt_sym = 0;
+                c->rt_e_sent = (uint16_t)(c->rt_e_none ? VFC_E_NONE : vfc_e_of(r));
+                if (r != c->rate) vfccall_rate(c, r);
+            }
+            continue;
+        }
+        if (c->rt_bits >= RT_SYNC + 64 && ((unsigned)(c->rt_win >> 16) & 0xFFFFu) == w0 && ((unsigned)c->rt_win & 0xFFFFu) == w0
+            && vfc_rate_e_bps(w0) == c->rate->bps) {
+            c->rt_e = (uint16_t)w0;
+            vfc_rx_data_begin(&c->rx, c->rate);
+            c->rx_stage = 4;
+            return;
+        }
+    }
+}
+
+/* its answer's next symbol, from its reversal (vfc_rn_q's i from
+ * VFC_CD_PRE: its pattern went out before); 1: data from this symbol */
+static int rt_push(vfccall_t *c)
+{
+    uint32_t i = VFC_CD_PRE + c->rt_sym, j;
+    unsigned w;
+    if (i >= VFC_CD_PRE + VFC_CD_REV) {
+        j = (i - VFC_CD_PRE - VFC_CD_REV) / 8u;
+        if (j >= RT_R_REPS + 4u && c->rt_e_none) { c->rt = 4; return 1; }
+        if (j >= RT_R_REPS + 4u) {
+            vfc_enc_init(&c->enc, &c->sh, c->rate, V34_GPC, c->get, c->user);
+            c->rt = 3;
+            return 1;
+        }
+        w = j < RT_R_REPS ? c->s2.r : c->rt_e_sent;
+    } else w = 0;
+    vfc_mod_push_q(&c->mod, vfc_rn_q(&c->trn, i, 0, w));
+    c->rt_sym++;
+    return 0;
+}
+
 static void receive(vfccall_t *c, int16_t x)
 {
     int32_t k;
@@ -210,8 +308,11 @@ static void receive(vfccall_t *c, int16_t x)
         }
     } else if (c->rx_stage == 5) {
         qamrx_update(&c->rx.q, 0, 0, 0, 0);     /* our E not its rate: nothing to decode */
+    } else if (c->rx_stage == 6) {
+        rt_receive(c);
     } else {
         vfc_rx_data(&c->rx, QRX_EQ | QRX_CARRIER | QRX_TIMING, 12);
+        if (c->rt == 1) rt_watch(c);
     }
 }
 
@@ -326,7 +427,13 @@ int16_t vfccall_tick(vfccall_t *c, int16_t x)
         if (c->stage == 3) { y = vfc_mod_out(&c->mod); break; }
         /* fall through: data from this very symbol (one not pushed would go out as a zero) */
     default:
-        while (vfc_mod_want(&c->mod)) vfc_mod_push_pt(&c->mod, c->rate, vfc_enc_symbol(&c->enc), (c->trn.q + 2u) & 3u);
+        while (vfc_mod_want(&c->mod)) {
+            /* (0.9.0) its retrain request: its point held, then its answer */
+            if (c->rt == 1) { vfc_mod_push_q(&c->mod, c->trn.q); continue; }
+            if (c->rt == 2 && !rt_push(c)) continue;
+            if (c->rt == 4) { vfc_mod_push(&c->mod, 0, 0); continue; }
+            vfc_mod_push_pt(&c->mod, c->rate, vfc_enc_symbol(&c->enc), (c->trn.q + 2u) & 3u);
+        }
         y = vfc_mod_out(&c->mod);
         break;
     }

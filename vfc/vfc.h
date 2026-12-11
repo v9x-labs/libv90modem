@@ -267,6 +267,14 @@ static inline unsigned vfc_trn_pre(unsigned n_s) { return n_s + VFC_SBAR_LEN + V
 #define VFC_CD_END  (VFC_CD_DATA + VFC_CD_LEN + VFC_CD_TAIL)    /* 1547 symbols, 451 ms */
 /* the cleardown's symbol i (i < VFC_CD_LEN) */
 unsigned vfc_cd_q(vfc_trn_t *t, unsigned i, int answering);
+/* (0.9.0) A rate exchange in data mode, the cleardown's layout with w (an
+ * R or an E, B0 sent first) in place of R with no rate: symbol i is the
+ * pattern's below VFC_CD_PRE + VFC_CD_REV (vfc_cd_q's), then w's symbol
+ * (i - VFC_CD_PRE - VFC_CD_REV) mod 8 on the differential map through t's
+ * start-up scrambler. A Courier's answer to ours (vfc/README.md, "A
+ * retrain of the Courier's"); our answer to its retrain request (vfc_ans.h
+ * VFCA_RN). vfc_cd_q(t, i, a) is vfc_rn_q(t, i, a, VFC_RATE_NONE) */
+unsigned vfc_rn_q(vfc_trn_t *t, unsigned i, int answering, unsigned w);
 /* The far modem's cleardown heard in data mode (vfc_rx_data), with or
  * without ours under way: our carrier stays on (the host's bits, or ours
  * still going, its R repeated past VFC_CD_LEN) until the far carrier has
@@ -280,6 +288,13 @@ unsigned vfc_cd_q(vfc_trn_t *t, unsigned i, int answering);
  * 30 to 40 ms after its (vfcbye-*, no tail), one call of four had 1 BLER */
 #define VFC_HOLD_MS      700
 #define VFC_HOLD_TAIL_MS 100
+/* (0.9.0) The far modem's retrain request in data mode (vfc/README.md, "A
+ * retrain of the Courier's"): its cleardown's pattern (calling: one point,
+ * its carrier alone) with no reversal, held until it is answered (25 s and
+ * more from a Courier on the bench). vfc_rx_pattern counts the symbols in
+ * a row on one point; VFC_RT_DET of them are the request (V.32's 128 T of
+ * AA or AC, 7.1; a cleardown's pattern is VFC_CD_PRE long, then reversed) */
+#define VFC_RT_DET 128
 
 /* Sequence 2's differential data (spec 6.2): ones1 ones, the message, ones2
  * ones, 01010101, R r_reps times, E e_reps times. R and E as 16 bits, B0
@@ -291,6 +306,8 @@ unsigned vfc_cd_q(vfc_trn_t *t, unsigned i, int answering);
 #define VFC_E_14400    0x004Au  /* `0101001000000000` */
 #define VFC_RATE_NONE  0x8885u  /* `1010000100010001`: no rate, the far modem's
                                    cleardown in data mode (vfc/README.md) */
+#define VFC_E_NONE     0x000Au  /* `0101000000000000`: E with no rate (0.9.0), a
+                                   Courier's answer to an R with none (vfc/README.md) */
 #define VFC_RATE_BITS  0x7740u  /* B6, B8, B9, B10, B12, B13, B14: the rates (vfc_rate_t.bit) */
 /* R offering the rates of bits; E naming one rate */
 static inline unsigned vfc_r_of(unsigned bits) { return VFC_RATE_NONE | (bits & VFC_RATE_BITS); }
@@ -403,6 +420,10 @@ typedef struct {
     int32_t   cd_x, cd_y;       /* the last symbol's point (vfc_rx_put_point's units) */
     vfc_tdem_t cd;              /* the training's differential decoder and descrambler */
     uint64_t  cd_win;           /* its bits, the newest in bit 63 */
+    /* (0.9.0) the far modem's pattern (vfc_rx_pattern): the last symbol's
+     * point (z / 64) and the symbols in a row on one point */
+    int32_t   pat_x, pat_y;
+    uint16_t  pat_run;
 } vfc_rx_t;
 /* the cleardown's watch: some 0.3 s from a violation; its R heard this many
  * times in a row */
@@ -433,6 +454,12 @@ void     vfc_rx_data_begin(vfc_rx_t *r, const vfc_rate_t *rate);
  * symbols through its start-up scrambler, as a Courier sends it (DG898
  * Function 75, vfc/README.md); 0 otherwise */
 int      vfc_rx_data(vfc_rx_t *r, int flags, int mu_shift);
+/* (0.9.0) after a symbol's vfc_rx_data or vfc_rx_dec4: the symbols in a
+ * row (to 65535; 0: not this one) received within 26.6 degrees of the one
+ * before and no more than 9 dB under the training's ring, the far
+ * modem's pattern held (VFC_RT_DET). Data at random keeps a run going one
+ * symbol in seven or so; vfc_rx_data_begin sets it to 0 */
+unsigned vfc_rx_pattern(vfc_rx_t *r);
 /* the decoder alone: one point in Q8 lattice units of the rate (x * 256,
  * y * 256) */
 void     vfc_rx_put_point(vfc_rx_t *r, int32_t X, int32_t Y);

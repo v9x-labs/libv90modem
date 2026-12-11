@@ -74,7 +74,7 @@ static const char *const k56c_names[] = {
 };
 static const char *const vfc_names[] = {
     N(VFCA_ERR_800), N(VFCA_ERR_ONSET), N(VFCA_ERR_NO_S), N(VFCA_ERR_NO_SBAR), N(VFCA_ERR_NO_E),
-    N(VFCA_ERR_BAD_E), N(VFCA_ERR_LOST), N(VFCA_ERR_CLEARDOWN), N(VFCA_ERR_NO_SWITCH)
+    N(VFCA_ERR_BAD_E), N(VFCA_ERR_LOST), N(VFCA_ERR_CLEARDOWN), N(VFCA_ERR_NO_SWITCH), N(VFCA_ERR_RETRAIN)
 };
 static const char *const vfcc_names[] = {
     N(VFCC_ERR_NO_ALT), N(VFCC_ERR_NO_A0), N(VFCC_ERR_NO_S), N(VFCC_ERR_NO_SEQ2), N(VFCC_ERR_NO_SBAR),
@@ -526,8 +526,9 @@ int diag_err_answer(const answer_t *a, const diag_track_t *t)
         break;
     case ANS_VFC:
         /* V.FC (vfc/vfc_ans.h): the engine's own cause, the lost carrier
-         * included */
+         * included; (0.9.0) the caller's retrains past their limit */
         if (a->u.vfc.err) return C(DG_VFC, a->u.vfc.err);
+        if (a->end == ANS_END_RETRAIN_FAILED) return C(DG_ANS, ANS_ERR_RETRAINS);
         break;
     case ANS_K56RT:
         if (a->v34.p2.state == P2N_K56) return k56_start_err(a);

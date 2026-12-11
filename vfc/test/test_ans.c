@@ -489,6 +489,118 @@ static void test_onset(void)
     }
 }
 
+/* (0.9.0) a retrain of the caller's in data mode (vfccall_retrain, as a
+ * Courier's after ATO1; vfc/README.md, "A retrain of the Courier's"): its
+ * carrier alone; heard (VFC_RT_DET symbols), our pattern and R; its
+ * reversal, R and E; our E; data again both ways at its E's rate, each
+ * side's bits from where its encoder started again (the sources run on:
+ * found by a search for their LCG). e_none: its E with no rate, and its
+ * carrier gone after it (as a Courier's): our VFCA_ERR_CLEARDOWN.
+ * drop_bps: its rate for the retrain (0 its own) */
+#define RT_BITS 400000
+static uint8_t rt_got_a[RT_BITS], rt_got_c[RT_BITS];
+static uint8_t rt_src[RT_BITS];
+/* the bits from the receiver's restart (from), against the source's,
+ * seeded seed, from its encoder's restart somewhere within +-4096 bits of
+ * near: the start that matches the 200 bits after the descrambler's mute,
+ * and the wrong bits from there on (-1: none matched) */
+static int rt_compare(const uint8_t *got, uint32_t n_got, uint32_t from, uint32_t seed, uint32_t near, int *checked)
+{
+    src_t g = { seed, 0 };
+    uint32_t i, p, lo = near > 4096 ? near - 4096 : 0;
+    int bad = 0;
+    *checked = 0;
+    for (i = 0; i < RT_BITS; i++) rt_src[i] = (uint8_t)src_bit(&g);
+    if (n_got > RT_BITS) n_got = RT_BITS;
+    for (p = lo; p < near + 4096 && p + 225 < RT_BITS; p++) {
+        for (i = 25; i < 225 && from + i < n_got && got[from + i] == rt_src[p + i]; i++) ;
+        if (i == 225) break;
+    }
+    if (p >= near + 4096 || p + 225 >= RT_BITS) return -1;
+    for (i = 25; from + i < n_got && p + i < RT_BITS; i++) { bad += got[from + i] != rt_src[p + i]; (*checked)++; }
+    return bad;
+}
+static void test_retrain(const char *name, int bps, int e_none, int drop_bps)
+{
+    static vfccall_t c;
+    static vfc_ans_t v;
+    static v32line_t line;
+    static io_t io, cio;
+    v32line_cfg cfg;
+    ansam_t ans;
+    int16_t a_tx = 0;
+    int32_t n, data_n = -1, rt_n = -1, rn_n = -1, back_a = -1, back_c = -1, end = 40 * FS, end_n = -1;
+    uint32_t from_a = 0, from_c = 0, near_a = 0, near_c = 0;
+    int started = 0, bad_a, bad_c, chk_a = 0, chk_c = 0;
+    const vfc_rate_t *want = vfc_rate_of_bps(bps), *after = drop_bps ? vfc_rate_of_bps(drop_bps) : want;
+    printf("retrain %s: the caller at %d, its retrain at %d%s\n", name, bps, after->bps, e_none ? ", its E with no rate" : "");
+    cio.g.s = 0xCA11u; cio.g.n = 0; cio.s.b = rt_got_c; cio.s.n = 0; cio.s.max = RT_BITS;
+    vfccall_init(&c, io_get, io_put, &cio);
+    vfccall_rate(&c, want);
+    c.rt_e_none = (uint8_t)e_none; c.rt_bps = (uint16_t)drop_bps;
+    silent_t1 = 0; c.rev800 = 0; decoy_n = -1;
+    io.g.s = 0x5EED1u; io.g.n = 0; io.s.b = rt_got_a; io.s.n = 0; io.s.max = RT_BITS;
+    vfc_ans_init(&v, 4096, io_get, io_put, &io);
+    memset(&cfg, 0, sizeof cfg);
+    cfg.loss_db = 6; cfg.delay = 160; cfg.near_db = 20; cfg.c_near_db = 300; cfg.far_db = cfg.c_far_db = 300;
+    cfg.noise_a_dbm0 = cfg.noise_c_dbm0 = -65; cfg.freq_offset = 1.5; cfg.ppm = 15; cfg.seed = 3;
+    v32line_init(&line, &cfg);
+    ansam_init(&ans, FS, 4000, 1);
+    ansam_plain(&ans);
+    for (n = 0; n < end; n++) {
+        int16_t a_rx = v32line_tick(&line, a_tx, caller_tick, &c);
+        if (!started) {
+            ansam_run(&ans, &a_tx, 1);
+            a_tx = (int16_t)(a_tx + vfc_ans_id(&v));
+            if (vfc_ans_watch(&v, a_rx)) { vfc_ans_start(&v, &ans); started = 1; }
+            continue;
+        }
+        a_tx = vfc_ans_tick(&v, a_rx);
+        if (data_n < 0 && vfc_ans_data(&v) && vfccall_data(&c)) { data_n = n; end = n + 12 * FS; }
+        /* its request 2 s into data */
+        if (data_n >= 0 && rt_n < 0 && n == data_n + 2 * FS) {
+            CHECK_EQ_I(vfccall_retrain(&c), 0);
+            rt_n = n; near_c = io.g.n; near_a = cio.g.n;
+        }
+        if (rt_n >= 0 && rn_n < 0 && v.state == VFCA_RN) rn_n = n;
+        /* each receiver's restart: its sink's count then */
+        if (rn_n >= 0 && back_a < 0 && v.rn_rx == 2) { back_a = n; from_a = io.s.n; }
+        if (rt_n >= 0 && back_c < 0 && c.rt == 3 && c.rx_stage == 4) { back_c = n; from_c = cio.s.n; }
+        if (v.state == VFCA_FAILED) { end_n = n; break; }
+    }
+    printf("  data at %.3f s; its request at %.3f s, heard at %.3f s (%d samples); its R %04X E %04X; ours R %04X E %04X as it read them;"
+           " our receiver again at %.3f s, its at %.3f s; state %d err %d at %.3f s, rate %d, retrains %u\n",
+           data_n / (double)FS, rt_n / (double)FS, rn_n / (double)FS, (int)(rn_n - rt_n), (unsigned)v.rn_r, (unsigned)v.rn_e,
+           (unsigned)c.rt_r, (unsigned)c.rt_e, back_a / (double)FS, back_c / (double)FS, v.state, v.err, end_n / (double)FS,
+           v.rate->bps, (unsigned)v.rn_n);
+    CHECK(data_n > 0); CHECK(rt_n > 0);
+    /* heard: VFC_RT_DET symbols (37.3 ms), the line's 20 ms and both
+     * modems' filters (74 ms here), within 80 ms */
+    CHECK(rn_n > rt_n + 128 * 7 / 3 && rn_n - rt_n < 80 * 8);
+    CHECK_EQ_I(v.rn_n, 1);
+    CHECK_EQ_I(c.rt_r, v.r_ours);
+    CHECK_EQ_I(v.rn_r, c.s2.r);
+    if (e_none) {
+        /* its cleardown: ours to it (R with none), then our hold of its
+         * carrier ends the call (it has none to drop here) */
+        CHECK_EQ_I(v.rn_e, VFC_E_NONE);
+        CHECK_EQ_I(v.state, VFCA_FAILED); CHECK_EQ_I(v.err, VFCA_ERR_CLEARDOWN);
+        CHECK(v.far_cd);
+        return;
+    }
+    CHECK_EQ_I(v.rn_e, vfc_e_of(after));
+    CHECK_EQ_I(c.rt_e, vfc_e_of(after));
+    CHECK(v.rate == after); CHECK(c.rate == after);
+    CHECK_EQ_I(v.state, VFCA_DATA); CHECK(vfccall_data(&c));
+    CHECK(back_a > 0 && back_c > 0);
+    bad_a = rt_compare(rt_got_a, io.s.n, from_a, 0xCA11u, near_a, &chk_a);
+    bad_c = rt_compare(rt_got_c, cio.s.n, from_c, 0x5EED1u, near_c, &chk_c);
+    printf("  after: caller -> answerer %d of %d bits wrong; answerer -> caller %d of %d bits wrong; %u shell errors, %u violations\n",
+           bad_a, chk_a, bad_c, chk_c, (unsigned)v.rx.shell_bad, (unsigned)v.rx.viol);
+    CHECK_EQ_I(bad_a, 0); CHECK_EQ_I(bad_c, 0);
+    CHECK(chk_a > 8 * (int)after->bps); CHECK(chk_c > 8 * (int)after->bps);
+}
+
 int main(void)
 {
     static const call_case calls[] = {
@@ -567,5 +679,9 @@ int main(void)
                 || peers[i].peer == PEER_PLAIN_LATE) test_call(&peers[i]);
         rev800 = 0;
     }
+    test_retrain("at 28800", 28800, 0, 0);
+    test_retrain("at 14400", 14400, 0, 0);
+    test_retrain("a drop to 24000", 28800, 0, 24000);
+    test_retrain("its cleardown", 28800, 1, 0);
     T_REPORT("vfc test_ans");
 }

@@ -111,6 +111,7 @@ and `test/api/test_vfc_api.c`.
 | every rate's receiver over a line | test_rx: clean, with the noise the start-up needs to offer it (`vfc_need_db10`), and 2.5 dB more (mu-law, -2 Hz, -20 ppm); out of step | 0 bits wrong in each; out of step under `vfc_dead_db10` |
 | the rate in whole calls | test_ans: the test caller set to each rate (`vfccall_rate`), and to 28800 over our ceiling (`VFCA_ERR_BAD_E`); test_call: the line's estimate picking the rate (28800 clean, 19200 at 26.7 dB), each end's ceiling, and each rate both ways at 34 ms each way; api test_vfc_api: 28800 through the API, four pairs of ceilings | 60000 bits each way, 0 wrong, at every rate |
 | the start-up's estimate on real calls | test_replay `estimate`: p8, p9, p10 (the Courier calling), c12-1, c12-2 (we call), the 14 `vfc72L` calls (each rate both ways), our echo's delay measured | echo 199 to 263 samples back; the line 38.6 to 40.3 dB; R FFC5 (to 28800) on each |
+| a retrain of the caller's (0.9.0) | test_ans: sim/vfccall's `vfccall_retrain` 2 s into data, at 28800, at 14400, a drop from 28800 to 24000, and its E with no rate; api test_vfc_api: three in a row through the API, then a fourth; test_replay: the Courier's request in vfcrt-2 and vfcrt-3 | heard 74 ms after its request (128 symbols, the line and the filters); data both ways again 0.2 s later, 0 wrong of 140,000 to 282,000 bits each way after it; E none: `VFCA_ERR_CLEARDOWN`; the API: retraining, data stopped and moving, `retrains` 1 to 3, a line each way read back after each, the fourth `V90M_END_RETRAIN_FAILED`; replay: its request heard 43 and 37 ms after its onset, its R FFC5 and E 000A read after its reversal, `VFCA_ERR_CLEARDOWN` |
 | every rate live, both ways | the bench (HT802, the Courier with LAPM and V.42bis, 66 s of PPP each, 2026-12-09, `vfc72L-*`): no ceiling, the Courier calling and we calling; our ceiling at 16800, 19200, 21600, 24000, 26400 and 28800, each both ways | no ceiling: 28800 both ways, 0 BLERs; every rate both ways a call with 0 BLERs, 0 blocks resent, 0 retrains, 0 speed shifts (the Courier's ATI6 and ATI11); two calls with the Courier calling, at 19200 and at 26400, one BLER each (0 blocks resent), both 0 when called again |
 
 ## Rates
@@ -451,10 +452,132 @@ Courier calling, its tail after our carrier had gone) and
   gone, the same.
 
 Our receiver reads it as data out of step (13 to 14 dB, every frame bad)
-until the carrier goes, then ends `V90M_END_LOST` a second later. That is
-all of V.FC's renegotiation the recordings hold: a renegotiation with a
-rate, the answer to one, and a retrain are in none ("The link
-supervisor").
+until the carrier goes, then ends `V90M_END_LOST` a second later. A
+retrain request of the Courier's, and its answer to our pattern and R,
+are in `vfcrt-2` and `vfcrt-3` (next); a renegotiation with a rate is in
+no recording ("The link supervisor").
+
+## A retrain of the Courier's
+
+A Courier that retrains in V.FC data mode holds its carrier alone until
+the other end answers. Its answer to our cleardown's pattern and R is a
+reversal, its R and its E, the end of sequence 2 again. 0.9.0's answerer
+hears the request and answers it that way (`VFCA_RN`, `vfc_ans.h`). Before
+it, any retrain of the caller's lost the call (the bench's Courier 30.4 s
+after its `ATO1`).
+
+### What the bench recorded (2026-12-11)
+
+`vfcrt-2-retrain` and `vfcrt-3-retrain`: the Courier calling v90d (a
+library before this answerer), V.FC at 28800, PPP up, then the
+Courier's escape and `ATO1` with the line about 10 s idle. Both legs as
+ever; the recordings stay out of the tree (`VFC_CAPS`). Each claim below
+is marked measured (read off the capture, by our decoders or by a scan)
+or inferred.
+
+- **The request: its carrier alone, held** (measured). From 32.4575 to
+  32.47 s in `vfcrt-2` (the Courier's own log has `ATO1` at its clock's
+  32.594 s) and from 30.95 s in `vfcrt-3`, the Courier sends one point
+  over and over: the 1959.18 Hz carrier and nothing else (its phase
+  moves -152 degrees in 30 s; inferred: the two clocks' offset), on the
+  training's 4-point grid (our receiver's frame: about -135 degrees,
+  quadrant 2), 2.7 dB under the training's point, at the data's level.
+  No lead-in, no reversal, no alternation. It holds it 25.0 s in
+  `vfcrt-2` (to 57.47 s) and 27.97 s in `vfcrt-3` (to 58.92 s). It is
+  the pattern that opens its cleardown ("The Courier's own cleardown",
+  calling: one point) with no reversal after it. Inferred, not
+  recorded: an answering Courier's request is the other role's pattern
+  (two points 180 degrees apart), as in its cleardown.
+- **What ended the hold was our cleardown** (measured). Our side sent
+  its cleardown (inferred: v90d's V.42 gave up, with no frame from the
+  Courier for 25 to 28 s; its log has the call ended in error): our
+  alternation at 57.385 to 57.40 s (`vfcrt-2`) and 58.845 to 58.86 s
+  (`vfcrt-3`), its reversal and R with no rate; our carrier went at
+  57.755 and 59.22 s. The Courier's reversal follows our alternation's
+  start by about 85 ms in both.
+- **The Courier's answer** (measured, our 4-point decisions through the
+  caller's start-up descrambler, GPC). A reversal (8 symbols), about 40
+  bits that are the descrambler's settling, then R with every rate,
+  `FFC5` (6.5 copies, bits 41 to 144), then E with no rate, `000A`
+  (4 copies, bits 144 to 208), then silence for about 350 ms. After it,
+  about once a second: its pattern (about 57 symbols), a reversal and
+  R `FFC5`, its carrier alone in between, until its `NO CARRIER` 30.4 s
+  after the request began.
+- **No training** (measured, for what the captures show). Nothing between
+  its request and its reversal but its held carrier; no S, S-bar or
+  training 1 at any point after the request.
+
+Read (inferred): the request is the cleardown's pattern held until
+answered (V.32's retrain is the same shape: AA or AC held over 128 T, 7.1);
+the answer it wants is the answerer's own pattern, a reversal and R; it
+replies with its R (its rates) and an E naming one in both R's, here none
+because our R named none (DG898, Function 75: a clear-down is a retrain
+with no speed). With our R carrying rates, its E names one, and data
+follows at that rate the way it follows sequence 2's E. That last step is
+in no capture: the captures show the R / E exchange and its E with no
+rate, and they neither show nor rule out anything after an E with a
+rate. If the Courier wants a training before data, the bench will show
+it (below).
+
+### Our answer (`VFCA_RN`)
+
+In data mode, `vfc_rx_pattern` (`vfc_rx.c`) counts the symbols in a row
+that are within 26.6 degrees of the one before and no more than 9 dB under
+the training's ring. `VFC_RT_DET` (128) of them are the request: data at
+random breaks the run within a few symbols, and the cleardown's own
+pattern is 57 long, then reversed. From there (`vfc_ans.c` `rn_*`):
+
+- we stop the data and send our pattern (the answering role's two points,
+  as our cleardown's, `vfc_rn_q`), its reversal, and our R (`r_ours`, the
+  start-up's: the line has not been measured again) on until the caller's
+  E is heard;
+- our receiver, on 4-point decisions with the carrier loop on and the
+  clock coasting (a held carrier has no transitions), waits for the
+  caller's reversal (4 reversed symbols in a row), then reads its R and E
+  through its start-up descrambler, the clock loop on again;
+- its E with a rate in our R (and its R if read) sets the rate both ways,
+  its data from the symbol after its E; we finish the R word under way,
+  send our E four times and our data from the symbol after it, as at the
+  end of sequence 2;
+- its R or E with no rate, three alike, is its cleardown:
+  `VFCA_ERR_CLEARDOWN`, our carrier held as in "The hold";
+- back on its pattern with no E (the Courier repeats its unit once a
+  second): we wait for its next reversal;
+- no E within `RN_WAIT_MS` (30 s, the Courier's own limit), or its carrier
+  gone a second: the call ends `V90M_END_RETRAIN_FAILED`.
+
+No public option: the alternative, losing the call, is what every
+caller's retrain does today. Through the API (`modem/ans_vfc.c`) it is a
+retrain of the far end's: `v90m_state.retraining` and data stopped until
+both ways move again (v90d holds V.42 and PPP while it runs),
+`v90m_stats.retrains` counted, three in a row at most with one forgotten a
+minute of data (V.90's rule), the fourth `V90M_END_RETRAIN_FAILED`.
+
+### How far it is verified
+
+Against `sim/vfccall`'s Courier-like request (`vfccall_retrain`: its
+carrier alone; our alternation and R heard; its reversal, R and E; our E),
+`test_ans` and `test_vfc_api` (the table above). On the two captures
+(`make -C vfc replay`, "a retrain request"): the request heard at 32.5076
+and 30.9875 s (43 and 37 ms after its onset), nothing read off its held
+carrier in the 25 and 28 s after it, its reversal read at 57.4706 and
+58.9308 s, its R `FFC5` and E `000A`, and `VFCA_ERR_CLEARDOWN` at 57.6358
+and 59.0846 s. The replay is open loop: our answer at 32.5 s is not what
+the recording's other leg holds, so the Courier never hears it there.
+
+Through `v90m-replay -C` at the default level (-12 dBm0) `vfcrt-2` ends
+the same way and `vfcrt-3` does not: its reversal is missed and the call
+ends lost at 60.225 s. At -17.3 and -30 dBm0 it ends at 59.085 s as in
+`test_replay`. Inferred: the replay's echo canceller subtracts the echo of
+what our answerer sends now (our pattern and R from 31 s) from a
+recording that holds the echo of what v90d sent then (its data and
+cleardown), and the louder our transmit the more of that wrong echo lands
+on the Courier's reversal. A live call has no such mismatch.
+
+Not verified ("What a bench would need", below): that a Courier hears our
+pattern and R live, that its E then names a rate and data follows with
+no training, and that V.42 and PPP ride through. Inferred: its ATI6
+"Retrains Granted" counts each one.
 
 
 ## The link supervisor
@@ -481,9 +604,10 @@ Stage 7 of the link supervisor (#23, #52), either role, in data mode.
 No fit (the rate is the start-up's for the call), no level, no collapse (the decoder's
 error saturates near 9 dB, so "12 dB over the limit" is never read; DEAD
 says it). The one rung is giving up: below 14400 V.FC falls back by
-hanging up (USR's support note 10530; vfc_technical.md), and nothing in
-our recordings shows how a retrain or a rate renegotiation with a rate is
-signalled. So the supervisor runs in shadow (`policy` 1): its records say
+hanging up (USR's support note 10530; vfc_technical.md), we never ask for
+a retrain (only the caller's is answered: "A retrain of the Courier's"),
+and nothing in our recordings shows how a rate renegotiation with a rate
+is signalled. So the supervisor runs in shadow (`policy` 1): its records say
 what it would have done, always give up, and nothing acts on them. The
 engine's own decision, the far carrier gone 1 s, is its note:
 `V90M_RULE_VFC_LOST`, give up, cause `rx_lost`.
@@ -497,12 +621,14 @@ the other end; the far end gone gives `vfc_lost` and `V90M_END_LOST`.
 
 What a bench would need to show the rest:
 
-1. **A retrain.** A V.FC call with the Courier (either role, both legs
-   captured as now), then a retrain of the Courier's: its escape and
-   `ATO1` (back on line with a retrain, in USR's command set; unchecked
-   on this model), or a burst of noise on the line. What it sends, and
-   what it waits for: our end has to answer, so a second V.FC modem on
-   the other leg (two-leg tap, vfc_feasibility.md G8) shows both halves.
+1. **A retrain answered.** The Courier's request and its answer to our
+   cleardown are recorded (`vfcrt-2`, `vfcrt-3`, 2026-12-11: "A retrain
+   of the Courier's"). Live calls with 0.9.0's answer show the rest:
+   the Courier calling, PPP up, `ATO1` after about 10 s of idle, two
+   calls or more; its ATI6 "Retrains Granted" 1 or more, and the call
+   alive 60 s after with ping. Calling, our caller (`vfc_call`) neither
+   answers an answering Courier's request nor sends one: the same work
+   on that side, with its own bench calls.
 2. **A rate renegotiation with a rate.** Only above 14400, so it needs a
    rate over 14400 decoded first (spec 12.1), then a Courier against a
    second V.FC modem at 28800 with noise added until one end steps down.
@@ -690,7 +816,9 @@ settings shows what changed. On p10 the Courier's C2 was
 (it is spec 11's F3). That call connected with the fixed A3.
 
 **Limits.** The rates of our R only (an E for another: `VFCA_ERR_BAD_E`);
-no retrain, rate change or cleardown signal (the spec has none yet, 12).
+no rate change, and no retrain of ours (the spec has neither, 12); the
+caller's retrain request is answered and the cleardown both ways is the
+Courier's ("A retrain of the Courier's", "Hanging up").
 The echo canceller covers 96 taps (12 ms) from our echo's delay
 ("Rates"), learned on our training 1's ones with a step of 1/4 then
 1/32, frozen before the caller's S can arrive. The caller's S over our
