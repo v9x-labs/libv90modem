@@ -16,7 +16,7 @@ inside `v90m_process_*()` on the calling thread.
 What a callback may do to the modem that calls it: `v90m_retrain`, `v90m_renegotiate`,
 `v90m_cleardown`, `v90m_get_state`, `v90m_get_stats`, `v90m_get_diag`,
 `v90m_get_v34_cap`, `v90m_get_restarts`, `v90m_get_k56`, `v90m_get_qc`,
-`v90m_get_data_end`, `v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2`, `v90m_get_mp_snr`, `v90m_get_echo`, `v90m_get_vfc`, `v90m_get_vfc_start`, `v90m_get_decision`, `v90m_get_conn`, `v90m_link_report`, `v90m_spec_attach` to detach (both NULL) (and anything on another object: every `v90m_ec_*`, `v90m_async_*` and `v90m_spec_*` function).
+`v90m_get_data_end`, `v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2`, `v90m_get_mp_snr`, `v90m_get_echo`, `v90m_get_vfc`, `v90m_get_vfc_start`, `v90m_get_step`, `v90m_get_decision`, `v90m_get_conn`, `v90m_link_report`, `v90m_spec_attach` to detach (both NULL) (and anything on another object: every `v90m_ec_*`, `v90m_async_*` and `v90m_spec_*` function).
 `v90m_reset` returns `V90M_ESTATE` and changes nothing. `v90m_destroy`
 takes effect at the end of the sample under way: no event after it, the
 rest of the block is silence (linear 0, mu-law 0xFF, A-law 0xD5), the
@@ -30,7 +30,7 @@ that goes on. `v90m_init` on the modem's own memory is not allowed.
 NULL: every function checks the object it is given (and the struct that
 `v90m_get_state`, `v90m_get_stats`, `v90m_get_diag`, `v90m_get_v34_cap`,
 `v90m_get_restarts`, `v90m_get_k56`, `v90m_get_qc`, `v90m_get_data_end`,
-`v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2`, `v90m_get_echo`, `v90m_get_vfc`, `v90m_get_vfc_start` and `v90m_ec_get_status` fill): with
+`v90m_get_negotiation`, `v90m_get_x2`, `v90m_get_status`, `v90m_get_phase2`, `v90m_get_echo`, `v90m_get_vfc`, `v90m_get_vfc_start`, `v90m_get_step` and `v90m_ec_get_status` fill): with
 NULL a function returning `int` returns `V90M_EINVAL`, one returning
 `size_t` or `unsigned long` 0, a `void` one does nothing. Except the four
 called for every bit, `v90m_ec_tx_bit`, `v90m_ec_rx_bit`,
@@ -124,7 +124,9 @@ values. The rule:
   build and behave unchanged); the two are joined, so an option set in
   either is on.
 - `options` takes only `V90M_OPT_*` bits; any other bit (a `V90M_MOD_*`
-  among them) is `V90M_EINVAL`.
+  among them) is `V90M_EINVAL`. From 0.9.0, with `V90M_OPT_V23_EARLY` in
+  0x0010, every one of its 32 bits is an option: the field is full, and a
+  `V90M_MOD_*` put there by mistake is read as the option of that bit.
 - An option added after 0.8 may be valid in `options` only; taking them
   from `modulations` may end in a later release. `V90M_OPT_NO_V8`
   (0.9.0) is valid in `options` only, in the bit 0x8000 that is free there.
@@ -169,6 +171,7 @@ values. The rule:
 | `V90M_OPT_HST_ADAPT` | 0x0080 | (added in 0.9.0, #51) in `.options` only (in `.modulations` 0x0080 is `V90M_MOD_BELL212A`), off by default, HST in either role (calling since #66), holding the forward channel: our forward ceiling the supervisor's, lifted from 9600 to 14400 and put back by the share of our frames sent again, in place of the fixed 9600 (`V90M_OPT_HST_FWD_FULL`, when also set, wins: no ceiling), and our level, 3 to 9 dB under the configured one by the same share (`V90M_OPT_HST_FULL_LEVEL`, when also set, wins: the configured level); see "HST's forward ceiling and level" |
 | `V90M_OPT_CLICK_RENEG` | 0x0008 | (added in 0.9.0, #29) in `.options` only (in `.modulations` 0x0008 is `V90M_MOD_V34`), off by default, calling, V.90 and V.92 (not x2 or K56flex): a receiver lost to a click (its decision feedback running away) comes back by a renegotiation at the same rates instead of a retrain; answering: ignored; see "The click renegotiation" |
 | `V90M_OPT_NO_VFC_WEBTV_T1` | 0x0001 | (added in 0.8.11) in `.options` only (in `.modulations` 0x0001 is `V90M_MOD_V21`), answering V.FC: our training 1 as a Courier's (its switch at the caller's receiver's symbol 8191) whatever the caller. Without it (the default) a caller whose frames carry a WebTV box's mark (after its C3, a frame with C0's step code, two copies alike; a Courier never sends one) gets our switch at 7936, where a WebTV's own training 1 switches: the test of the hypothesis (H3) that its receiver assumes ours there. (0.8.12) The one bit for every WebTV adaptation: to a caller with the mark we also wait for its training 1 after ours (its S heard 6 dB over our echo's residue and over -43 dBm0, for 3 s after our training 1, its S-bar timed from its S) and for its E (30000 symbols, 8.75 s, after its switch; a Courier's 3700), as two field calls on 0.8.11 showed a WebTV train after us and send its E late. (0.8.13) Also a caller that trains after us without the mark (its S heard in our silence: D-Modem does) gets those waits, a lock on its training that failed (its absolute segment's decisions off more than 170 of 679 times) is dropped and its S listened for again, and its message's records are read for the start-up's diagnosis; a Courier, which trains over our zeros and locks, gets the same call. With the bit set, every caller gets 0.8.10's start-up. Nothing else changes, and a caller without the mark gets the same call as before, sample for sample. The mark is heard and logged either way; see "V.FC's start-up diagnosis"; calling: ignored |
+| `V90M_OPT_V23_EARLY` | 0x0010 | (added in 0.9.0) in `.options` only (in `.modulations` 0x0010 is `V90M_MOD_V90`), off by default, answering a caller without V.8 with `V90M_MOD_V23` offered full duplex the usual way round: V.23 tried 8 s into V.22bis's wait in place of last (a 3 s trial before V.21 when V.21 is offered too; with neither V.21 nor Bell 103 offered, V.23 itself from there). Without it every call goes as before, sample for sample; see "V.23 early"; calling: ignored |
 | `V90M_OPT_K56_REAL` | 0x800000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56`: K56flex's training with a real server's lengths (Gough Lui's server, measured: TRN1C 16416, Js until the client's S is heard and 0.3 s more, TRN2A 8320, TRN2B at least 4080) instead of SM56's; no S within 11 s of Js: `V90M_END_K56_FAILED`. `v90m_k56.profile` says which ran; calling: ignored |
 | `V90M_OPT_K56_V1_NO_TRN1B` | 0x1000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_OPT_K56_V1`: a client whose MS selected version 1 gets the training without TRN1B, the grid of 24 then counted from TRN1C (our choice). Alone it changes nothing; for a live WebTV test. `v90m_k56.trn1b` says whether TRN1B went out; calling: ignored |
 | `V90M_OPT_K56_ALAW` | 0x4000000 | an option (added in 0.8.0), off by default, **experimental**. Answering, with `V90M_MOD_K56` on an A-law line: K56flex offered there too (V.8bis with the CL's law octet 0xc0, INFO1c 0x009 taken, INFO1a 0x005, the training on A-law codes, data on the A-law tables at 0 dB; a 3 or 6 dB pad ends the call at the client's J24); see [limits.md](limits.md). Without it an A-law line offers no K56flex. Calling (0.8.0): our K56flex client on an A-law line (our MS's law octet A-law, INFO1c 0x009, MICA's data sign); without it an A-law line calls without K56flex |
@@ -700,6 +703,32 @@ has begun (without PCM upstream it stays `V.90`), with `V90M_BASIS_QC`. One
 that falls back goes on to V.8, whose menus are told as for any caller;
 `used_v8` reads 0 again until its CM, so a caller that then sends none is
 told as one without V.8 (`V90M_BASIS_TRYING`).
+
+## The answerer's steps: `v90m_get_step`
+
+Added in 0.9.0. `int v90m_get_step(const v90m_t *m, v90m_step *s, size_t
+size)`: answering a caller without V.8, the start-up the modem began last
+and when, in ms after our answer tone began, for a log line at each step.
+A step is each start-up begun on our own timing once the answer tone has
+gone by with no CM (HST's wait for its back channel, V.22bis's wait,
+Bell 212A's 2225 Hz 4 s into it, V.21, V.23, V.23 early's trial) or on
+what was heard (V.32bis on AA, V.21 on a 980 Hz mark, Bell 103 on 1270 Hz,
+V.FC on its 800 Hz). Each one changes `v90m_negotiation.trying` or the
+phase, so with `V90M_OPT_NEG_EVENTS` each raises `V90M_EV_NEGOTIATION`:
+read this there. Versioned by size as `v90m_get_echo` is; safe from a
+callback.
+
+| `v90m_step` | |
+|---|---|
+| `size` | octets filled |
+| `step` | `v90m_conn`: `V90M_CONN_HST`, `V90M_CONN_V22BIS` (V.22bis's wait; V.22 and Bell 212A when the caller starts on it), `V90M_CONN_BELL212A` (our 2225 Hz), `V90M_CONN_V21`, `V90M_CONN_BELL103`, `V90M_CONN_V23`, `V90M_CONN_V32BIS`, `V90M_CONN_VFC`; `V90M_CONN_NONE` before the first, after V.8, and calling |
+| `step_ms` | when it began (its first sample), ms after our answer tone's first sample, 65535 at most; -1 with `V90M_CONN_NONE` |
+| `ans_ms` | our answer tone's first sample, ms into the call (`v90m_get_restarts`' clock): 200, or later after K56flex's V.8bis; -1 before it, and calling |
+
+A caller that sends nothing, on the ISP's mask (0x5fff, K56flex's V.8bis
+first: the tone at 1990 ms): `V.22bis` at 5075, `Bell 212A` at 9075,
+`V.21` at 13075 and `V.23` at 33075; with `V90M_OPT_V23_EARLY`, `V.23` at
+13075, `V.21` at 16075 and `V.23` at 36075 (tested; "V.23 early").
 
 ## All of it at once: `v90m_get_status`
 
@@ -2199,6 +2228,56 @@ roles, the preamble, the hang, the fade) follows BinModem
 (`crates/datapump/src/bell202.rs` and `v23.rs`, by ArcLamp, taken with the
 author's permission); the clamp, the waits' lengths, the line level and
 the time limits are this library's.
+
+### V.23 early
+
+`V90M_OPT_V23_EARLY` (0.9.0; 0x0010 in `v90m_cfg.options` only, off by
+default, answering only) moves V.23 up the ladder an answerer runs for a
+caller without V.8. A V.23 terminal (a Minitel) is silent until it hears
+our forward channel's mark, 1300 Hz, so without the option it is answered
+only at the ladder's end: on the ISP's mask (0x5fff) V.22bis's wait from
+5.075 s after our answer tone began, Bell 212A's 2225 Hz 4 s into it,
+V.21 8 s into it for its 20 s, then V.23 at 33.075 s, connected at about
+33.8 s (tested; the ISP saw about 36.5 s). With the option:
+
+| offered (caller without V.8) | V.23 tried | then |
+|---|---|---|
+| V.21 too | at 13.075 s (V.22bis's wait 8 s old), a trial of 3 s | V.21, 3 s later than before, and V.23 again last after it |
+| neither V.21 nor Bell 103 | at 13.075 s in place of 35.075 s, with its whole 30 s wait | nothing, as before |
+| Bell 103, not V.21 | as before (35.075 s) | |
+| half duplex (`V90M_OPT_V23_HALF`) or the other way round (`V90M_OPT_V23_CALLER_FWD`) | as before | |
+
+Why there. 8 s into V.22bis's wait is where the ladder already decides the
+callers that answer our signals (V.22bis, V.22, Bell 212A after 4 s of its
+2225 Hz, Bell 103 on 2250 or 2225 Hz) are not there whenever V.21 is
+offered: V.21 starts at that point. A V.21 caller that answers the answer
+tone with its own mark (V.25 5, V.21 7 a)) is heard in that wait already.
+Earlier, inside the wait, our 1300 Hz would replace the V.22bis ones and
+the Bell tone those callers are waiting for.
+
+Why it steals no V.21 or Bell 103 caller. In the trial we send our mark
+and listen on the backward channel, 390 and 450 Hz: a V.21 caller's 980 /
+1180 Hz and a Bell 103 caller's 1070 / 1270 Hz are not taken for V.23
+there. A Bell 103 caller listens on 2025 / 2225 Hz and does not react to
+1300 Hz. A V.21 caller listens on 1650 / 1850 Hz, and its receiver may take
+1300 Hz for its 1650 Hz mark (the library's own caller does, and guards it
+when it offers V.23 too) and answer with its 980 Hz mark: the trial listens
+for that as V.22bis's wait does and goes to V.21 at once (tested: 510 ms
+into the trial). Where our own mark's echo drowns that 980 Hz (tested at
+6 dB over it), the trial runs its 3 s and V.21 then finds the caller's
+carrier on at once (connected 110 ms later). A V.21 caller that waits for
+1650 Hz only gets V.21 3 s later than before. Bell 103's 1270 Hz is not
+listened for in the trial (our 1300 Hz echo is 30 Hz from it); V.21's wait
+after the trial listens for it as before. Without V.21 offered there is no
+such wait after V.23, so with Bell 103 offered nothing moves.
+
+The trial's length: a V.23 terminal answers our mark within 300 to 700 ms
+(circuit 109 OFF to ON in call establishment, Table 3/V.23) with its own
+mark, which we take after 200 ms of it; with a round trip on top about
+1.4 s at worst, and the trial is twice that. A far carrier still being
+heard at 3 s holds the trial open. The steps can be followed with
+`v90m_get_step` ("The answerer's steps"). Without the option every call
+goes as before, sample for sample.
 
 ## Start-stop characters (V.14 basic)
 

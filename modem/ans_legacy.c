@@ -15,6 +15,13 @@
 #define V21_WAIT_MS      20000
 /* V.23: the caller has this long to answer our carrier at mark */
 #define V23_WAIT_MS      30000
+/* V.23 early (ANS_V23_OPT_EARLY): the trial's length before V.21. A V.23
+ * terminal answers our mark within 300 to 700 ms (circuit 109 OFF to ON
+ * in call establishment, Table 3/V.23), with its own mark that we take
+ * after 200 ms of it (modem/v23.h), and a round trip on top: about 1.4 s
+ * at worst, the trial twice that. It goes on while a far carrier is
+ * being heard */
+#define V23_TRY_MS        3000
 #define V21_CD_ON_MS       100
 #define CD_LOSS_MS         400
 #define V21_CD_AMP         110   /* about -46 dBm0, as in v8ans */
@@ -50,6 +57,7 @@ void ans_start_v22(answer_t *a)
     v21mod_init(&a->fmod, BELL103_A_MARK, BELL103_A_SPACE, 8000, 300, ans_msg_amp(a));
     a->via_bell = 0;
     ans_enter(a, ANS_V22); a->t = 0;
+    ans_step(a, ANS_MOD_V22BIS);
 }
 
 /* 300 bit/s FSK: V.21 (we send the high channel) or, bell = 1, Bell 103
@@ -65,6 +73,8 @@ static void start_fsk(answer_t *a, int bell)
     bpf_reset(a, bell ? bell103_bpf : v21_bpf);
     tonedet_init(&a->bell, BELL103_1270);
     ans_enter(a, ANS_V21); a->t = 0;
+    a->v23_try = 0;
+    ans_step(a, bell ? ANS_MOD_BELL103 : ANS_MOD_V21);
 }
 
 void ans_start_v21(answer_t *a) { start_fsk(a, 0); }
@@ -92,6 +102,48 @@ void ans_start_v23(answer_t *a, int half, int listen_first)
     v23_init(&a->u.v23, &c);
     a->fsk_mod = ANS_MOD_V23;
     ans_enter(a, ANS_V23); a->t = 0;
+    a->v23_try = 0;
+    ans_step(a, ANS_MOD_V23);
+}
+
+/* V.23 early (V90M_OPT_V23_EARLY, ANS_V23_OPT_EARLY). Without it a V.23
+ * terminal, silent until it hears our forward channel's mark (1300 Hz),
+ * is answered last: after V.22bis's wait (and Bell 212A's tone in it), and
+ * with V.21 offered after V.21's 20 s too, some 33 s past our answer tone.
+ * With it, where V.22bis's wait gives way (V22_LEGACY_MS, 8 s: the V.22bis,
+ * V.22 and Bell 212A callers have answered by then, or V.21 would not
+ * follow), our mark goes out first:
+ *   V.21 offered: a trial of V23_TRY_MS, then V.21 as before (and V.23's
+ *   last place after it, for a terminal that missed the trial). A V.21
+ *   caller that answered the answer tone with its mark (V.25 5, V.21 7 a))
+ *   was heard in V.22bis's wait; one that waits for our channel 2 mark
+ *   loses nothing but those 3 s. Its mark, 980 Hz, and a Bell 103 caller's
+ *   1070 / 1270 Hz are far from what the trial listens for (390 / 450 Hz,
+ *   the backward channel), so neither is taken for V.23. A V.21 receiver
+ *   may take our 1300 Hz for its 1650 Hz mark (ours does: modem/orig.c
+ *   tick_legacy) and answer with its own: the trial listens for 980 Hz
+ *   as V.22bis's wait does and gives way to V.21 at once. Bell 103's
+ *   1270 Hz is not listened for in the trial (our own 1300 Hz in its echo
+ *   is too near): a Bell 103 caller has answered 4 s of 2225 Hz before
+ *   the trial or is heard in V.21's wait after it, as before.
+ *   V.21 not offered: V.23 at 8 s in place of 30 s, with its whole wait,
+ *   but only without Bell 103 on offer, whose caller is listened for in
+ *   V.22bis's wait until 30 s and would not be heard in V.23.
+ * Half duplex (our turn only after the caller's) and the other way round
+ * (ANS_V23_OPT_REV: we send 390 Hz and listen on the forward channel,
+ * which a V.21 or Bell 103 caller's mark could be taken for) keep V.23
+ * last. Calls without the option: as before, sample for sample. */
+static int v23_early(const answer_t *a)
+{
+    return (a->cfg.v23_opts & ANS_V23_OPT_EARLY) && (a->cfg.modes & V8_MOD_V23)
+           && !(a->cfg.v23_opts & (ANS_V23_OPT_HALF | ANS_V23_OPT_REV));
+}
+
+static void start_v23_try(answer_t *a)
+{
+    ans_start_v23(a, 0, 1);
+    a->v23_try = 1;
+    tonedet_init(&a->v21mark, V21L_980);
 }
 /* V.8 selected V.32 (item 3 covers V.32bis), or a caller without V.8 sent
  * AA: AC goes out now; the 75 ms of silence are behind us either way.
@@ -182,6 +234,16 @@ static int16_t tick_v23(answer_t *a, int16_t rx)
 {
     v23_t *v = &a->u.v23;
     int16_t out = v23_tick(v, rx);
+    if (a->v23_try && !v->connected) {
+        /* V.23 early's trial (v23_early): a V.21 caller that took our mark
+         * for its own has answered with its 980 Hz; else V23_TRY_MS with
+         * no far carrier. V.21 either way */
+        (void)tonedet_tick(&a->v21mark, v21_bandpass(a, rx));
+        if (a->v21mark.blocks >= V21_MARK_BLOCKS || (a->t > MS(V23_TRY_MS) && !v->carrier)) {
+            ans_start_v21(a);
+            return out;
+        }
+    }
     if (v->state == V23S_FAILED) { ans_fail(a, v->end == V23_END_LOST ? ANS_END_LOST : ANS_END_FAILED); return 0; }
     if (v->connected && !a->connected) {
         a->connected = 1; a->modulation = ANS_MOD_V23;
@@ -225,8 +287,10 @@ static int16_t tick_v22(answer_t *a, int16_t rx)
         tx = v22m_tick(&a->v22, rx);
         if (tone) {
             int done;
-            if (a->v22.state == V22S_WAIT) tx = v21mod_tick(&a->fmod, 1, &done);
-            else a->via_bell = 1;
+            if (a->v22.state == V22S_WAIT) {
+                tx = v21mod_tick(&a->fmod, 1, &done);
+                if (a->step == ANS_MOD_V22BIS) ans_step_at(a, ANS_MOD_BELL212A, a->ev.now);   /* the tone's first sample */
+            } else a->via_bell = 1;
         }
     }
     if (!a->connected) {
@@ -237,11 +301,13 @@ static int16_t tick_v22(answer_t *a, int16_t rx)
             if (ans_hst_xid(a)) ans_hst_xid_open(a);      /* HST through the XID may follow */
         } else if (!a->used_v8 && (a->cfg.modes & V8_MOD_V21) && a->v22.state == V22S_WAIT
                    && !a->v22.rx.carrier && a->t > MS(V22_LEGACY_MS)) {
-            ans_start_v21(a);
+            if (v23_early(a)) start_v23_try(a);                /* V.23 early: a trial, then V.21 */
+            else ans_start_v21(a);
         } else if (!a->used_v8 && !(a->cfg.modes & V8_MOD_V21) && (a->cfg.modes & ANS_V23_MODES) && a->v22.state == V22S_WAIT
-                   && !a->v22.rx.carrier && a->t > MS(V22_TOTAL_MS)) {
+                   && !a->v22.rx.carrier && a->t > MS(v23_early(a) && !(a->cfg.modes & ANS_MODE_BELL103) ? V22_LEGACY_MS : V22_TOTAL_MS)) {
             /* V.23 offered, V.21 not: V.23 where the call would end, once
-             * V.22's whole wait has gone by (and Bell 212A's tone in it);
+             * V.22's whole wait has gone by (and Bell 212A's tone in it),
+             * or with V.23 early and no Bell 103 where V.21 would begin;
              * half duplex listens first */
             ans_start_v23(a, (a->cfg.v23_opts & ANS_V23_OPT_HALF) != 0, 1);
         } else if (a->t > MS(V22_TOTAL_MS) || a->v22.state == V22S_FAILED) {

@@ -144,6 +144,7 @@ void ans_start_hst_wait(answer_t *a)
     memset(h, 0, sizeof *h);
     hst_det_init(&h->det);
     ans_enter(a, ANS_HST_WAIT); a->t = 0;
+    ans_step(a, ANS_MOD_HST);       /* (after V.8 with nothing in common: used_v8, no step) */
 }
 
 void ans_hst_xid_open(answer_t *a)

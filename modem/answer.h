@@ -274,6 +274,11 @@ typedef enum {
 #define ANS_V23_OPT_HALF 0x01u
 #define ANS_V23_OPT_REV  0x02u
 #define ANS_V23_OPT_600  0x04u
+/* (0.9.0) a caller without V.8: V.23 tried early (V90M_OPT_V23_EARLY,
+ * modem/ans_legacy.c "V.23 early"); answering only, never in orig_cfg */
+#define ANS_V23_OPT_EARLY 0x08u
+/* answer_t.ans_ms before our answer tone began */
+#define ANS_MS_NONE 0xFFFFu
 
 #define ANS_MOD_NONE   0
 #define ANS_MOD_V21    1
@@ -405,7 +410,13 @@ typedef struct {
     v21mod_t   fmod;
     int        bpos;         /* the place in bpf */
     v21demod_t fdem; arx_t uart;
-    int        fbit, fsk_mod, via_bell; int32_t cd_run; int64_t cd_thresh;
+    int        fbit, fsk_mod;
+    uint8_t    via_bell;     /* ANS_V22: begun on the Bell answer tone (Bell 212A). An octet
+                                (0.9.0), so that step and step_ms take the rest of its int */
+    uint8_t    step;         /* (0.9.0) ANS_MOD_* of the start-up last begun for a caller
+                                without V.8 (ans_step); ANS_MOD_NONE before one */
+    uint16_t   step_ms;      /* ... when: ms after our answer tone began (ans_ms), saturating */
+    int32_t    cd_run; int64_t cd_thresh;
     int16_t    bpf[128];     /* V.21 / Bell 103 receive band-pass history (bpos above) */
     tonedet_t  bell;                 /* the Bell 103 caller's mark while we wait in ANS_V22 */
     tonedet_t  v21mark;              /* the V.21 caller's mark (980 Hz) while we wait in ANS_V22 */
@@ -449,7 +460,11 @@ typedef struct {
                                 its design carries no PCM upstream rate the caller's Ja
                                 allows; the API makes the decision record (v92_no_rate) and
                                 clears it */
-    callev_t   ev;          /* who began the retrains and renegotiations (v90m_get_restarts);
+    uint8_t    v23_try;      /* (0.9.0) ANS_V23 is ANS_V23_OPT_EARLY's trial: V.21 follows it */
+    uint16_t   ans_ms;       /* (0.9.0) the call's ms (ev.now / 8) where our answer tone began;
+                                ANS_MS_NONE before it. With v23_try, in the hole the octets
+                                above left before ev */
+    callev_t   ev;         /* who began the retrains and renegotiations (v90m_get_restarts);
                                 in the holes the order above took away (16 bytes) */
 } answer_t;
 

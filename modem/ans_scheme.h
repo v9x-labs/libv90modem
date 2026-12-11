@@ -90,6 +90,12 @@ int  ans_mod_echo_delay(const answer_t *a);
 
 /* the phases' starts, from the phase before (V.8's result, Phase 2's end, a
  * marker) */
+/* (0.9.0) a caller without V.8: the start-up mod (ANS_MOD_*) begins, on
+ * our own timing or on what was heard (answer_t.step, .step_ms;
+ * v90m_get_step). ans_step: its phase entered on this sample, its signal
+ * from the next; ans_step_at: from the call's sample at. Nothing after V.8 */
+void ans_step(answer_t *a, int mod);    /* modem/answer.c */
+void ans_step_at(answer_t *a, int mod, uint32_t at);
 void ans_start_no_cm(answer_t *a);      /* modem/answer.c: a caller without V.8, as 0.6.0
                                            answers it: V.22bis, else V.21, else the end */
 void ans_start_v22(answer_t *a);        /* modem/ans_legacy.c */

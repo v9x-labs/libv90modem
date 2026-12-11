@@ -28,7 +28,7 @@
  * v90m_renegotiate, v90m_cleardown, v90m_get_state, v90m_get_stats, v90m_get_diag,
  * v90m_get_v34_cap, v90m_get_restarts, v90m_get_k56, v90m_get_qc,
  * v90m_get_data_end, v90m_get_negotiation, v90m_get_x2, v90m_get_status, v90m_get_phase2, v90m_get_mp_snr,
- * v90m_get_echo, v90m_get_vfc, v90m_get_vfc_start, v90m_get_decision, v90m_get_conn, v90m_link_report, v90m_spec_attach to detach (both NULL)
+ * v90m_get_echo, v90m_get_vfc, v90m_get_vfc_start, v90m_get_step, v90m_get_decision, v90m_get_conn, v90m_link_report, v90m_spec_attach to detach (both NULL)
  * (and anything on another object: every v90m_ec_*, v90m_async_* and v90m_spec_* function).
  * v90m_reset returns V90M_ESTATE and changes nothing. v90m_destroy takes effect at the end of
  * the sample under way: no event after it, the rest of the block is
@@ -43,7 +43,7 @@
  * NULL: every function checks the object it is given (and the struct that
  * v90m_get_state, v90m_get_stats, v90m_get_diag, v90m_get_v34_cap,
  * v90m_get_restarts, v90m_get_k56, v90m_get_qc, v90m_get_data_end,
- * v90m_get_negotiation, v90m_get_x2, v90m_get_status, v90m_get_phase2, v90m_get_echo, v90m_get_vfc, v90m_get_vfc_start and v90m_ec_get_status fill): with NULL a function returning int returns V90M_EINVAL, one
+ * v90m_get_negotiation, v90m_get_x2, v90m_get_status, v90m_get_phase2, v90m_get_echo, v90m_get_vfc, v90m_get_vfc_start, v90m_get_step and v90m_ec_get_status fill): with NULL a function returning int returns V90M_EINVAL, one
  * returning size_t or unsigned long 0, a void one does nothing; the three that
  * read as yes or no give the answer that ends a wait on them: v90m_ec_tx_idle
  * 1 (nothing is owed), v90m_ec_tx_busy and v90m_ec_get_break 0. A NULL buffer with a length above 0 is refused the same way:
@@ -737,6 +737,22 @@ typedef enum {
  * start-up diagnosis") */
 #define V90M_OPT_NO_VFC_WEBTV_T1 0x0001u
 
+/* (0.9.0) An option, in v90m_cfg.options only (in .modulations 0x0010 is
+ * V90M_MOD_V90), off by default. Answering a caller without V.8 with
+ * V90M_MOD_V23 offered, full duplex and the usual way round (we send the
+ * 1200 bit/s forward channel: neither V90M_OPT_V23_HALF nor
+ * V90M_OPT_V23_CALLER_FWD): V.23 is tried where V.22bis's wait gives way,
+ * 8 s after it began (13 s after our answer tone began), in place of last.
+ * With V90M_MOD_V21 offered, a trial of 3 s with our mark (1300 Hz) and
+ * then V.21 as before, 3 s later than without the option, with V.23 still
+ * last after it; a V.21 caller that answers our mark with its own (980 Hz)
+ * ends the trial at once. Without V.21 and without Bell 103 offered, V.23
+ * itself, with its whole wait, from 8 s in place of 30 s; with Bell 103
+ * offered and V.21 not, nothing changes. Why that place, and why not
+ * earlier: docs/api.md "V.23 early". Without the bit every call goes as
+ * before, sample for sample. Calling: ignored. */
+#define V90M_OPT_V23_EARLY      0x0010u
+
 /* the modulation of a connection (v90m_state.modulation) */
 typedef enum {
     V90M_CONN_NONE = 0, V90M_CONN_V21, V90M_CONN_V22, V90M_CONN_V22BIS,
@@ -841,7 +857,9 @@ typedef struct {
     void          *user;            /* passed to getbit, putbit and on_event */
     uint32_t       options;         /* (appended in 0.8.0) V90M_OPT_*, the options' own field:
                                        joined with any in .modulations (still taken there
-                                       in 0.8); a bit that is no V90M_OPT_* is V90M_EINVAL.
+                                       in 0.8); a bit that is no V90M_OPT_* is V90M_EINVAL
+                                       (from 0.9.0, with V90M_OPT_V23_EARLY, every one of
+                                       the 32 bits is an option: the field is full).
                                        Default 0 */
     int            qc_level_db10;   /* EXPERIMENTAL (appended in 0.9.0). Answering V.92 Quick Connect:
                                        the ANSpcm level (V.92 Table 13's LM), in 0.1 dBm0: -95, -120,
@@ -1530,6 +1548,31 @@ typedef struct {
 void     v90m_get_negotiation(const v90m_t *m, v90m_negotiation *n);
 /* "none", "trying", "heard", "v8", "qc"; never NULL, "?" outside the enum */
 const char *v90m_basis_name(v90m_basis b);
+
+/* The answering modem's steps for a caller without V.8 (added in 0.9.0):
+ * the start-up it began last and when, in ms after our answer tone began.
+ * A step is each start-up the answerer begins on its own timing once the
+ * answer tone has gone by with no CM (HST's wait for its back channel,
+ * V.22bis's wait, Bell 212A's 2225 Hz in it, V.21, V.23, V.23 early's
+ * trial), or on what it heard (V.32bis on AA, V.21 on a 980 Hz mark,
+ * Bell 103 on 1270 Hz, V.FC on its 800 Hz). Each one raises
+ * V90M_EV_NEGOTIATION (with V90M_OPT_NEG_EVENTS), whose trying it changes:
+ * read this there for a log line. After V.8, and calling, step stays
+ * V90M_CONN_NONE. Versioned by size as v90m_get_echo is: give
+ * sizeof(v90m_step); returns the library's own sizeof. Safe from a
+ * callback; NULL m or s, or a size under sizeof(size_t): V90M_EINVAL. */
+typedef struct {
+    size_t    size;         /* octets filled (set by v90m_get_step) */
+    v90m_conn step;         /* the start-up: V90M_CONN_HST, _V22BIS (V.22bis's wait, V.22
+                               and Bell 212A on the caller's signal), _BELL212A (our
+                               2225 Hz from 4 s into it), _V21, _BELL103, _V23, _V32BIS,
+                               _VFC; V90M_CONN_NONE before the first */
+    int       step_ms;      /* when it began, ms after our answer tone began (65535 at
+                               most); -1 with V90M_CONN_NONE */
+    int       ans_ms;       /* when our answer tone began, ms into the call (the clock
+                               of v90m_get_restarts); -1 before it, and calling */
+} v90m_step;
+int      v90m_get_step(const v90m_t *m, v90m_step *s, size_t size);
 
 /* ------------------------------------------------- the host's line events
  * (0.8.0; the jitter gap/slip API, its shape agreed with nsdiald's owner,

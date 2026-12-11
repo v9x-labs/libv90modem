@@ -151,7 +151,8 @@ struct v90m {
                          | V90M_OPT_ECHO_SEARCH | V90M_OPT_NO_ECHO_SEARCH | V90M_OPT_V32_SLIP_REPAIR | V90M_OPT_RETRAIN_CLEAN \
                          | V90M_OPT_V92_RATE_UP | V90M_OPT_V90_SLIP_REPAIR | V90M_OPT_HST_ADAPT \
                          | V90M_OPT_CLICK_RENEG \
-                         | V90M_OPT_UP_SLIP_REPAIR | V90M_OPT_NO_VFC_WEBTV_T1 | V90M_OPT_V92_UP_LC)
+                         | V90M_OPT_UP_SLIP_REPAIR | V90M_OPT_NO_VFC_WEBTV_T1 | V90M_OPT_V92_UP_LC \
+                         | V90M_OPT_V23_EARLY)
 /* the option bits (bits 16 and up) */
 #define V90M_OPTS (V90M_OPT_V34_TX_CAP | V90M_OPT_K56_V2_ONLY | V90M_OPT_K56_V1 | V90M_OPT_NO_QC \
                    | V90M_OPT_NEG_EVENTS | V90M_OPT_X2_SERVER_RETRAIN | V90M_OPT_X2_ALAW | V90M_OPT_X2_UP31200 \
@@ -363,6 +364,7 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
         ac.level = (int16_t)cfg->tx_level;   /* (v90m_check_level) */
         ac.modes = modes_of(cfg->modulations);
         ac.v23_opts = v23_opts_of(cfg);
+        if ((cfg->options & V90M_OPT_V23_EARLY) && (cfg->modulations & V90M_MOD_V23)) ac.v23_opts |= ANS_V23_OPT_EARLY;
         /* HST under a ceiling below its lowest rate (4800): not offered,
          * the modem answers as without it (include/v90modem.h) */
         if (cfg->max_down_bps > 0 && cfg->max_down_bps < 4800) ac.modes &= ~ANS_MODE_HST;
@@ -1729,6 +1731,25 @@ void v90m_get_negotiation(const v90m_t *m, v90m_negotiation *n)
     n->cm_modes = cm->modes; n->jm_modes = jm->modes;
     /* the three bits sent (V8_PCM_NO_V34_DATA is a local menu's own) */
     n->cm_pcm = cm->has_pcm ? cm->pcm & 7u : 0; n->jm_pcm = jm->has_pcm ? jm->pcm & 7u : 0;
+}
+
+int v90m_get_step(const v90m_t *m, v90m_step *s, size_t size)
+{
+    v90m_step t;
+    size_t n;
+    if (!m || !s || size < sizeof t.size) return V90M_EINVAL;
+    memset(&t, 0, sizeof t);
+    t.step = V90M_CONN_NONE; t.step_ms = -1; t.ans_ms = -1;
+    if (!ORIGINATING(m)) {
+        const answer_t *a = &m->u.a;
+        if (a->ans_ms != ANS_MS_NONE) t.ans_ms = a->ans_ms;
+        if (a->step != ANS_MOD_NONE) { t.step = (v90m_conn)a->step; t.step_ms = a->step_ms; }
+    }
+    n = size < sizeof t ? size : sizeof t;
+    t.size = n;
+    memcpy(s, &t, n);
+    if (size > n) memset((uint8_t *)s + n, 0, size - n);
+    return (int)sizeof t;
 }
 
 /* v90m_status.tx_sym_rate / rx_sym_rate (0.8.1): the symbols a second of

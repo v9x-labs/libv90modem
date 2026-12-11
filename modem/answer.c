@@ -189,6 +189,7 @@ void answer_init(answer_t *a, const answer_cfg *cfg)
      * there; Table 5/V.8 has one bit for "V.90 or V.92 digital modem"), so
      * nothing above depends on ANS_MODE_V92. Phase 2 says it. */
     a->v92_both = 0; a->v92_data = 0; a->rd_gone = 0; a->v92_norate = 0;
+    a->via_bell = 0; a->step = ANS_MOD_NONE; a->step_ms = 0; a->v23_try = 0; a->ans_ms = ANS_MS_NONE;
     memset(&a->ev, 0, sizeof a->ev);
     a->pcm_up = local.has_pcm && (cfg->modes & ANS_MODE_V92) != 0;
     /* V.92 Quick Connect is part of V.92 (a QC1a taken: 9.2.4.1);
@@ -228,6 +229,19 @@ void answer_v90_cfg(answer_t *a, const p2d_cfg *cfg)
     x2_offer(a); k56_offer(a);
 }
 
+/* at: the call's sample where the start-up's own signal begins (ans_step:
+ * the next one, the phase being entered on this one's end) */
+void ans_step_at(answer_t *a, int mod, uint32_t at)
+{
+    uint32_t now = at / 8;
+    if (a->used_v8) return;
+    a->step = (uint8_t)mod;
+    a->step_ms = a->ans_ms == ANS_MS_NONE ? 0
+               : (uint16_t)(now - a->ans_ms > 0xFFFFu ? 0xFFFFu : now - a->ans_ms);
+}
+
+void ans_step(answer_t *a, int mod) { ans_step_at(a, mod, a->ev.now + 1); }
+
 void ans_start_no_cm(answer_t *a)
 {
     if (a->cfg.modes & V8_MOD_V22) ans_start_v22(a);
@@ -254,11 +268,15 @@ static void ans_start_no_v8(answer_t *a)
 static int16_t tick_v8(answer_t *a, int16_t rx)
 {
     int16_t tx = 0;
+    /* the answer tone's first sample: the steps' clock (ans_step) */
+    if (a->ans_ms == ANS_MS_NONE && a->v8.state == V8A_ANSAM)
+        a->ans_ms = (uint16_t)(a->ev.now / 8 < ANS_MS_NONE ? a->ev.now / 8 : ANS_MS_NONE - 1);
     /* V.32bis 6.1: a caller without V.8 answers the answer tone with a
      * steady 1800 Hz (only listened for during the tone: our own JM has
      * 1850 Hz in it) */
     if ((a->cfg.modes & V8_MOD_V32) && a->v8.state == V8A_ANSAM && v32_aadet_tick(&a->aadet, rx)) {
         ans_enter(a, ANS_V32_SIL); a->t = 0;
+        ans_step(a, ANS_MOD_V32BIS);
         return 0;
     }
     /* V.FC (ANS_V8_OPT_VFC): the PN and the "ROCK" ID under our answer
