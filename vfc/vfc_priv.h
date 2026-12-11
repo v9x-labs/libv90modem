@@ -10,6 +10,11 @@
 #define VFC_PB_TAPS 18
 extern const uint8_t vfc_pb_n[VFC_PB_PH];
 extern const int16_t vfc_pb[VFC_PB_PH][VFC_PB_TAPS][2];
+/* the same at a Rockwell V.FC modem's clock (vfc_mod_rockwell): one row per
+ * sample phase n mod 180 */
+#define VFC_PB_RW_PH 180
+extern const uint8_t vfc_pb_rw_n[VFC_PB_RW_PH];
+extern const int16_t vfc_pb_rw[VFC_PB_RW_PH][VFC_PB_TAPS][2];
 /* every rate's points (vfc.h vfc_rate_t): [pair][coset] -> (x, y); and
  * [(x + VFC_LIM) / 2][(y + VFC_LIM) / 2] -> the pair, 0xFF for a point in
  * none (test_code checks both against the rule: a pair's two points and

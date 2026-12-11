@@ -242,6 +242,14 @@ typedef struct {
     uint8_t  s_drops;
     uint16_t drop_bad;
     vfc_msgrx_t msg;
+    /* (0.9.0) the caller's clock (vfc/README.md, "A Rockwell caller's
+     * clock"): its symbols against ours, ppm (positive: its longer), as our
+     * receiver's timing loop holds them when our sequence 2 begins (0
+     * before); rockwell 1 when that is a Rockwell modem's, 3422.22 baud
+     * (VFC_RW_PPM_MIN to VFC_RW_PPM_MAX), with webtv_t1: our sequence 2
+     * and data at its clock from then (vfc_mod_rockwell) */
+    int16_t  clock_ppm;
+    uint8_t  rockwell;
     /* (0.9.0) the caller's retrain requests (VFCA_RN). rn_n: answered this
      * call; rn_at: the receiver's symbol of the last (-1 none). Our
      * answer: rn_sym its symbols sent (vfc_rn_q's i), rn_e_at the first of

@@ -73,9 +73,65 @@ static void test_gain(void)
     CHECK_EQ_I(bad, 0);
 }
 
+#define PI_D 3.14159265358979323846
+/* (0.9.0) a Rockwell modem's clock (vfc_mod_rockwell): the symbols go at
+ * 77 / 180 a sample; S repeated (the first 4 of vfc_p9's sequence 2) puts
+ * its lines at 1955.56 -+ 1711.11 Hz (244.44, 3666.67), ours at 1959.18
+ * -+ 1714.29 (244.90, 3673.47); data at the same level as ours (its pulse,
+ * a root raised cosine, scaled to ours: tools/gen_tabs.py), within 0.3 dB */
+static double line_hz(const int16_t *x, int n, double lo, double hi)
+{
+    double best = 0, at = lo, f;
+    for (f = lo; f <= hi; f += 0.02) {
+        double w = 2 * PI_D * f / 8000, c = 2 * cos(w), s0, s1 = 0, s2 = 0, pw;
+        int i;
+        for (i = 0; i < n; i++) { s0 = x[i] + c * s1 - s2; s2 = s1; s1 = s0; }
+        pw = s1 * s1 + s2 * s2 - c * s1 * s2;
+        if (pw > best) { best = pw; at = f; }
+    }
+    return at;
+}
+
+static void test_rockwell(void)
+{
+    enum { N = 16000 };
+    static uint8_t q[3000];
+    static vfc_pt_t pts[7000];
+    static int16_t ours[N], rw[N];
+    int nq = tv_quads("C2", q, 3000), np = tv_points("vfc_data14400_p9.txt", pts, 7000), n, k, i;
+    vfc_mod_t a, b;
+    double e = 0, p = 0, lo_o, hi_o, lo_r, hi_r;
+    printf("modulator: a Rockwell's clock\n");
+    CHECK_EQ_I(nq, 2267); CHECK_EQ_I(np, 6840);
+    /* S on and on: the lines */
+    vfc_mod_init(&a, 4096); vfc_mod_init(&b, 4096); vfc_mod_rockwell(&b);
+    for (n = 0, k = 0, i = 0; n < N; n++) {
+        while (vfc_mod_want(&a)) vfc_mod_push_q(&a, q[k++ & 3]);
+        while (vfc_mod_want(&b)) vfc_mod_push_q(&b, q[i++ & 3]);
+        ours[n] = vfc_mod_out(&a); rw[n] = vfc_mod_out(&b);
+    }
+    CHECK_EQ_I((int)b.khi, (int)(77LL * N / 180));
+    lo_o = line_hz(ours + 2000, N - 2000, 243, 247); hi_o = line_hz(ours + 2000, N - 2000, 3662, 3678);
+    lo_r = line_hz(rw + 2000, N - 2000, 243, 247); hi_r = line_hz(rw + 2000, N - 2000, 3662, 3678);
+    printf("  S's lines: ours %.2f and %.2f Hz, at a Rockwell's clock %.2f and %.2f\n", lo_o, hi_o, lo_r, hi_r);
+    CHECK(fabs(lo_o - 244.90) < 0.1); CHECK(fabs(hi_o - 3673.47) < 0.1);
+    CHECK(fabs(lo_r - 244.44) < 0.1); CHECK(fabs(hi_r - 3666.67) < 0.1);
+    /* data: the level */
+    vfc_mod_init(&a, 4096); vfc_mod_init(&b, 4096); vfc_mod_rockwell(&b);
+    for (n = 0, k = 0, i = 0; n < N; n++) {
+        while (vfc_mod_want(&a)) { vfc_mod_push_pt(&a, VFC_R14400, pts[k % np], 0); k++; }
+        while (vfc_mod_want(&b)) { vfc_mod_push_pt(&b, VFC_R14400, pts[i % np], 0); i++; }
+        ours[n] = vfc_mod_out(&a); rw[n] = vfc_mod_out(&b);
+        if (n >= 400) { p += (double)ours[n] * ours[n]; e += (double)rw[n] * rw[n]; }
+    }
+    printf("  data: %.2f dB against ours\n", 10 * log10(e / p));
+    CHECK(fabs(10 * log10(e / p)) < 0.3);
+}
+
 int main(void)
 {
     test_ans2p9();
     test_gain();
+    test_rockwell();
     T_REPORT("vfc test_mod");
 }

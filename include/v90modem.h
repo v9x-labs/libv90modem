@@ -741,8 +741,10 @@ typedef enum {
  * gets the same call as before. With the bit, every caller gets 0.8.10's
  * start-up: the switch at
  * 8191 and a Courier's S watch and waits; the mark is still heard and
- * logged (v90m_get_vfc_start). Calling: ignored (docs/api.md "V.FC's
- * start-up diagnosis") */
+ * logged (v90m_get_vfc_start). (0.9.0) A caller at a Rockwell modem's
+ * clock (3422.22 baud, D-Modem's) gets our sequence 2 and data at its
+ * clock (v90m_vfc_start.rockwell); with the bit, ours (3428.57), as
+ * before. Calling: ignored (docs/api.md "V.FC's start-up diagnosis") */
 #define V90M_OPT_NO_VFC_WEBTV_T1 0x0001u
 
 /* (0.9.0) An option, in v90m_cfg.options only (in .modulations 0x0010 is
@@ -2006,6 +2008,15 @@ typedef struct {
     uint32_t rec[6];            /* each tag << 20 | value as sent (the first bit high): a
                                    Courier's values 0, a WebTV's not (spec 12.7, unsupported
                                    by us; logged only) */
+    /* (0.9.0, appended) the caller's clock (vfc/README.md, "A Rockwell
+     * caller's clock"): a Rockwell V.FC modem (D-Modem) runs at 3422.22
+     * baud on 1955.56 Hz, 539/540 of a Courier's 3428.57 and 1959.18 */
+    int      clock_ppm;         /* its symbols against ours, ppm (positive: its longer), as our
+                                   receiver held them when our sequence 2 began: a Courier's
+                                   within some 100 of 0, a Rockwell's about 1855; 0 before */
+    int      rockwell;          /* 1: its clock taken for a Rockwell's (clock_ppm 1000 to 2700),
+                                   our sequence 2 and data sent at it; never with
+                                   V90M_OPT_NO_VFC_WEBTV_T1 */
 } v90m_vfc_start;
 int      v90m_get_vfc_start(const v90m_t *m, v90m_vfc_start *s, size_t size);
 

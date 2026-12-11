@@ -919,12 +919,15 @@ WebTV's 7936).
 | `int s_drops` | (0.8.13) locks dropped: the receiver's decisions on the caller's absolute segment off more than 170 of 679 times, and the S watch run again (not with `V90M_OPT_NO_VFC_WEBTV_T1`); `known_bad` counts again from the next S |
 | `int drop_bad` | (0.8.13) the last dropped lock's `known_bad`; 0 none |
 | `int n_rec`, `uint32_t rec[6]` | (0.8.13) the caller's sequence 2 message: records read (6 at most), each its tag << 20 \| value as sent, the first bit high. A Courier's values are 0; a WebTV's are not (what they ask for is unknown; logged only). Not read with `V90M_OPT_NO_VFC_WEBTV_T1` |
+| `int clock_ppm` | (0.9.0) the caller's symbol clock against ours, ppm (positive: its symbols longer), as our receiver held it when our sequence 2 began; 0 before. A Courier's within some 100 of 0; a Rockwell V.FC modem's (3422.22 baud, D-Modem's) about +1855 (vfc/README.md, "A Rockwell caller's clock") |
+| `int rockwell` | (0.9.0) 1: `clock_ppm` from 1000 to 2700, taken for a Rockwell's, and our sequence 2 and data sent at its clock (3422.22 baud on 1955.56 Hz, a pulse of its own). Never with `V90M_OPT_NO_VFC_WEBTV_T1` |
 
 Cheap; safe from a callback. `test/api/test_vfc_api.c` reads it after a
 caller with no E (`VFCA_ERR_NO_E`) and with the mark, the option on and
 off; (0.8.12) after a WebTV that trains after us and sends its E 6 s
 after its switch, and after a connected call's end (the caller's carrier
-lost, a cleardown either way: `error` 0).
+lost, a cleardown either way: `error` 0); (0.9.0) `clock_ppm` and
+`rockwell` after each of those callers (at our clock: `rockwell` 0).
 
 ## V.90 / V.92 Phase 2: `v90m_get_phase2`
 

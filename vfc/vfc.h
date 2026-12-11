@@ -204,15 +204,23 @@ vfc_pt_t vfc_enc_symbol(vfc_enc_t *e);
 typedef struct {
     int16_t  a[VFC_MOD_HIST][2];    /* symbols, Q11, by index & (VFC_MOD_HIST - 1) */
     uint32_t nsym;          /* symbols pushed */
-    uint32_t khi;           /* the newest symbol the next sample uses: floor(3 n / 7) */
-    uint8_t  ph;            /* the next sample's n mod 49 */
-    uint8_t  r7;            /* ... and 3 n mod 7 */
+    uint32_t khi;           /* the newest symbol the next sample uses: floor(3 n / 7)
+                               (a Rockwell's clock: floor(77 n / 180)) */
+    uint8_t  ph;            /* the next sample's n mod 49 (180) */
+    uint8_t  r7;            /* ... and 3 n mod 7 (77 n mod 180) */
+    uint8_t  rw;            /* 1: a Rockwell V.FC modem's clock (vfc_mod_rockwell) */
     int16_t  gain;          /* Q12 */
 } vfc_mod_t;
 
 /* the modulator from sample 0, symbol 0's centre at sample VFC_MOD_LEAD;
  * gain Q12 (4096: the spec's level) */
 void    vfc_mod_init(vfc_mod_t *m, int gain_q12);
+/* (0.9.0) at a Rockwell V.FC modem's clock from here, before the first
+ * sample: 30800 / 9 = 3422.22 baud on 17600 / 9 = 1955.56 Hz, 539 / 540 of
+ * the Courier's 3428.57 and 1959.18 (vfc/README.md, "A Rockwell caller's
+ * clock"); the same symbols, its own pulse (a root raised cosine,
+ * tools/gen_tabs.py), the same level */
+void    vfc_mod_rockwell(vfc_mod_t *m);
 /* 1: the next sample needs a symbol not yet pushed. A symbol not pushed
  * when its sample comes is zero (a segment's end rings out). */
 static inline int vfc_mod_want(const vfc_mod_t *m) { return m->khi >= m->nsym; }
@@ -445,6 +453,15 @@ static inline int vfc_rx_tick(vfc_rx_t *r, int16_t x) { return qamrx_tick(&r->q,
 void     vfc_rx_known(vfc_rx_t *r, unsigned q, int flags, int mu_shift);
 /* a 4-point decision; returns its q */
 unsigned vfc_rx_dec4(vfc_rx_t *r, int flags, int mu_shift);
+/* (0.9.0) the far modem's symbol clock against ours, ppm (positive: its
+ * symbols longer), as the timing loop's integrator holds it (QRX_TWIDE:
+ * +-3348 at most); meaningful once the loop has run on the far's
+ * training. A Rockwell V.FC modem's, 3422.22 baud, reads 1855 (vfc/README.md,
+ * "A Rockwell caller's clock"); one from VFC_RW_PPM_MIN to VFC_RW_PPM_MAX
+ * is taken for it, a Courier's (ours) within some 100 of 0 */
+int      vfc_clock_ppm(const qamrx_t *q);
+#define VFC_RW_PPM_MIN 1000
+#define VFC_RW_PPM_MAX 2700
 /* data mode at rate from the next symbol: mapping frame 0 (K = kmax - 1) */
 void     vfc_rx_data_begin(vfc_rx_t *r, const vfc_rate_t *rate);
 /* a symbol of data mode: the tentative decision for the loops (flags,

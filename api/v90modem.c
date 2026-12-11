@@ -1916,6 +1916,8 @@ static void vfc_start_of(const v90m_t *m, v90m_vfc_start *s)
     s->drop_bad = v->drop_bad;
     s->n_rec = v->msg.n;
     { int i; for (i = 0; i < 6; i++) s->rec[i] = v->msg.rec[i]; }
+    s->clock_ppm = v->clock_ppm;
+    s->rockwell = v->rockwell;
 }
 
 int v90m_get_vfc_start(const v90m_t *m, v90m_vfc_start *s, size_t size)
