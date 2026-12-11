@@ -8,7 +8,7 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
-## Unreleased
+## 0.8.14 (2026-12-11)
 
 - The V.92 answerer's `v92_no_rate` record, made in the call's first
   start-up (before any data mode), now carries the call's time in `ms`,
