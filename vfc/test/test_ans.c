@@ -304,18 +304,39 @@ static void test_call(const call_case *cc)
     CHECK(v.rate == want);
     CHECK(v.r_ours & want->bit);
     {
+        /* (0.9.0) the caller's clock as our receiver held it at our
+         * sequence 2: its symbols 1e6 / (1 + ppm 1e-6) - 1e6 ppm longer
+         * than ours; a Rockwell's (539/540 of ours, -1851.85 ppm of the
+         * line's: 1855 ppm longer) found, our sequence 2 and data at it */
+        int want_ppm = (int)(1e6 / (1.0 + cc->ppm * 1e-6) - 1e6 + (cc->ppm < 0 ? 0.5 : -0.5));
+        int rw = cc->ppm <= -1000;
+        printf("  the caller's clock: %d ppm (the line's %d), %s\n", (int)v.clock_ppm, want_ppm,
+               v.rockwell ? "a Rockwell's: our sequence 2 and data at it" : "ours");
+        CHECK(v.clock_ppm - want_ppm >= -100 && v.clock_ppm - want_ppm <= 100);
+        CHECK_EQ_I(v.rockwell, rw);
+        CHECK_EQ_I(v.mod.rw, rw);
+    }
+    {
         /* the frames: what we decoded (logged only), what the caller heard
          * (ours, fixed whatever it sent) */
         int i, k;
         printf("  onset at %d, A0 at %d (n_idle %d), training 1 at %d; frames with another step %d\n",
                (int)v.onset_at, (int)vfc_a8_a0(&v.a8), (int)v.a8.n_idle, (int)v.t1_at, v.cf_other);
+        /* (0.9.0) with a clock 1852 ppm off (a Rockwell's), the 800-baud
+         * frames are logged only: the 800-baud receivers, our C frames'
+         * and the test caller's A frames', time their symbols by the clock
+         * they are given, and 1852 ppm moves that 0.8 of a symbol over the
+         * frames (vfc/README.md, "A Rockwell caller's clock"); C0 still
+         * read */
+        int far_clock = cc->ppm <= -1000;
         for (i = 0; i < 5; i++) {
             printf("  C%d ", i); print_bits(v.cf[i]); printf(" x%d\n", v.cf_n[i]);
+            if (far_clock && i > 0) continue;
             CHECK_EQ_I(v.cf[i], c.c_cf[i]);
             CHECK(v.cf_n[i] >= 3);
         }
         /* the caller heard A0-A5 x 4 and at least 3 of A6, in order */
-        for (i = 0, k = 0; i < 7; i++) {
+        for (i = 0, k = 0; i < 7 && !far_clock; i++) {
             int got = 0;
             while (k < c.n_heard && c.heard[k] == vfc_a8_fixed[i]) { k++; got++; }
             CHECK(got >= (i == 6 ? 3 : 4));
@@ -611,6 +632,12 @@ int main(void)
         { "echo",     12,  25, -50, 0.0,   0, 1, 120, 1, 0, 0, 0 },
         /* a caller at 28800 (&N) and our ceiling 21600 */
         { "over our ceiling", 25, 300, -65, 0.0, 0, 0, 120, 0, 28800, 21600, 0 },
+        /* (0.9.0) a Rockwell modem's clock, 539/540 of ours (D-Modem's
+         * 3422.22 baud on 1955.56 Hz): found, our sequence 2 and data at
+         * it, our receiver following it (QRX_TWIDE) */
+        { "a Rockwell's clock", 25, 25, -50, 0.0, -1851.85, 1, 120, 0, 0, 0, 0 },
+        { "a Rockwell's clock at 26400", 20, 300, -65, 1.5, -1851.85, 0, 160, 0, 26400, 0, 0 },
+        { "a Rockwell's clock at 28800", 20, 300, -65, 1.5, -1851.85, 0, 160, 0, 28800, 0, 0 },
     };
     unsigned i;
     test_rev();

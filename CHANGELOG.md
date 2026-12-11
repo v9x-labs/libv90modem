@@ -32,6 +32,26 @@ this library's own answering modem, never against a real modem or server.
   K56flex keeps the whole-frame count, which tells its two upstream
   hypotheses apart. `v90m_mem_size()` is unchanged (the decoder's new
   byte fills a hole).
+- V.FC answering: a caller at a Rockwell V.FC modem's clock (3422.22
+  baud on 1955.56 Hz, 1855 ppm under the Courier's 3428.57 and 1959.18;
+  measured on D-Modem) now connects. Before, D-Modem never reached data
+  (`VFCA_ERR_NO_E`). The answerer measures the caller's clock as our
+  sequence 2 begins and, for a Rockwell's, sends our sequence 2 and data
+  at that clock with a root raised cosine pulse. Our V.FC receiver, both
+  roles, now follows a clock up to 3348 ppm off (1674 before). A Courier
+  is answered as before: our modulator's output at its clock is
+  unchanged (test_mod's checksum), and every Courier bench capture
+  replays with the same figures as 0.8.15. The change sits
+  under the WebTV adaptations: `V90M_OPT_NO_VFC_WEBTV_T1` turns it off.
+  No new option. Live (D-Modem calling our answerer through nsdiald on a
+  local SIP line, 2026-12-11, 30 s each): 3 calls at 26400 through, LAPM
+  V.44, 0 damaged frames received, 14 of our frames sent again each; at
+  24000 and at 14400 through, 0 damaged frames, 0 sent again. Simulation
+  only for the 28800 case. Our caller still sends at the Courier's clock
+  (vfc/README.md, "A Rockwell caller's clock").
+- `v90m_vfc_start` gains `clock_ppm` and `rockwell`, appended (a larger
+  struct; versioned by size as before). `v90m-replay` prints them with
+  `VFC_START`. `v90m_mem_size()` is unchanged (107344 on x86-64).
 
 ## 0.8.15 (2026-12-11)
 

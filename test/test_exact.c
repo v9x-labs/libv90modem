@@ -181,9 +181,11 @@ static int ref_produce(qamrx_t *r)
                 if (r->timing_fast) {
                     r->tnext += gn * 256 + r->t_integ;
                 } else {
+                    /* (0.9.0) QRX_TWIDE's bound added to the verbatim code */
+                    int32_t lim = r->timing_on == 2 ? ONE24 / 128 : ONE24 / 256;
                     r->t_integ += gn / 4;
-                    if (r->t_integ > ONE24 / 256) r->t_integ = ONE24 / 256;
-                    if (r->t_integ < -ONE24 / 256) r->t_integ = -ONE24 / 256;
+                    if (r->t_integ > lim) r->t_integ = lim;
+                    if (r->t_integ < -lim) r->t_integ = -lim;
                     r->tnext += gn * 32 + r->t_integ;
                 }
                 r->timing_on = 0;
@@ -231,7 +233,7 @@ static void ref_qamrx_update(qamrx_t *r, int32_t dr, int32_t di, int flags, int 
     pi = (int32_t)(((int64_t)ei * c + (int64_t)er * s) >> 15);
     r->er = er; r->ei = ei;             /* base-band error, for the timing loop */
     r->dnorm = (int32_t)(dn > 0x7fffffff ? 0x7fffffff : dn);
-    r->timing_on = (flags & QRX_TIMING) != 0;
+    r->timing_on = !(flags & QRX_TIMING) ? 0 : (flags & QRX_TWIDE) ? 2 : 1;     /* (0.9.0) QRX_TWIDE added */
     r->timing_fast = (flags & QRX_TFAST) != 0;
 
     if (flags & QRX_EQ) {
@@ -370,7 +372,7 @@ static void rand_state(qamrx_t *r)
 
 static int rand_flags(void)
 {
-    return (int)(rnd32() & 31);
+    return (int)(rnd32() & 31) | (rnd32() & 1 ? QRX_TWIDE : 0);
 }
 
 static long update_one(const qamrx_t *s, int32_t dr, int32_t di, int flags, int mu)
@@ -445,8 +447,9 @@ static long tick_one(qamrx_t *s, int32_t dnorm)
     int16_t x = (int16_t)rnd_in(-8192, 8192);
     int ra, rb;
     s->running = 1;
-    s->timing_on = 1;
+    s->timing_on = 1 + (int)(rnd32() & 1);     /* 2: QRX_TWIDE */
     s->timing_fast = (int)(rnd32() & 1);
+    if (s->timing_on == 2 && (rnd32() & 1)) s->t_integ = rnd_in(-ONE24 / 128, ONE24 / 128);
     s->m = QRX_CENTER + 1 + 3 * rnd_in(0, 1000);
     s->tnext = rnd_in(1, ONE24);
     s->dnorm = dnorm;

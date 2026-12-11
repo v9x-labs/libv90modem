@@ -29,6 +29,11 @@
 #define QRX_SURE    64          /* with QRX_CARRIER: a point whose error passes sure_e2 does not
                                    steer the carrier: after a small phase hit the outer points
                                    fall in the wrong cells and would turn it further */
+#define QRX_TWIDE   128         /* (0.9.0) with QRX_TIMING: the timing loop's integrator held
+                                   within 1/128 of a sample a symbol, not 1/256 (3348 ppm at
+                                   3429 baud, not 1674): V.FC, whose Rockwell callers' clock is
+                                   1852 ppm off ours (vfc/README.md, "A Rockwell caller's
+                                   clock"). In timing_on (2), so that qamrx_t keeps its size */
 
 typedef struct {
     /* configuration */
@@ -48,7 +53,7 @@ typedef struct {
     int32_t  ymr, ymi;          /* output one T/3 early */
     int32_t  er, ei;            /* base-band error of the last symbol, for timing */
     int32_t  dnorm;             /* |d|^2 of the last update */
-    int      timing_on, timing_fast;
+    int      timing_on, timing_fast;     /* timing_on 2: QRX_TWIDE's bound */
     /* carrier */
     uint32_t theta; int32_t freq;
     /* results */

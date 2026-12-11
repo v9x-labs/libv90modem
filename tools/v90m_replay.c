@@ -520,7 +520,8 @@ static void vfc_report(const v90m_t *m)
                s.line_db10 / 10.0, s.known_bad, s.webtv, s.s_ms, s.s_dbm10 / 10.0, s.res_dbm10 / 10.0, s.s_late,
                s.s_drops, s.drop_bad, s.e_after_sw, s.n_rec);
         for (i = 0; i < s.n_rec && i < 6; i++) printf(" %06X", (unsigned)s.rec[i]);
-        printf(", last %d bits %016llX\n", s.win_bits, (unsigned long long)s.win);
+        printf(", last %d bits %016llX, clock %+d ppm%s\n", s.win_bits, (unsigned long long)s.win, s.clock_ppm,
+               s.rockwell ? " (a Rockwell's: ours at it)" : "");
     }
 }
 

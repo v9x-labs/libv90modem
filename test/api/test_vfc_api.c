@@ -72,7 +72,9 @@ static void test_cfg(void)
          * padding before or after them */
         CHECK_EQ_I(offsetof(v90m_vfc_start, s_late), offsetof(v90m_vfc_start, e_after_sw) + sizeof(int));
         /* (0.8.13) appended after e_after_sw, rec the last octets */
-        CHECK_EQ_I(offsetof(v90m_vfc_start, rec) + 6 * sizeof(uint32_t), sizeof(v90m_vfc_start));
+        /* (0.9.0) clock_ppm and rockwell appended after rec, the last octets */
+        CHECK_EQ_I(offsetof(v90m_vfc_start, clock_ppm), offsetof(v90m_vfc_start, rec) + 6 * sizeof(uint32_t));
+        CHECK_EQ_I(offsetof(v90m_vfc_start, rockwell) + sizeof(int), sizeof(v90m_vfc_start));
         CHECK_EQ_I(offsetof(v90m_vfc_start, s_ms), offsetof(v90m_vfc_start, reserved0) + sizeof(int));
         for (role = 0; role < 2; role++) {
             v90m_cfg_default(&c);
@@ -881,6 +883,11 @@ static void sd_run(unsigned options, int peer, v90m_vfc_start *st, v90m_diag *d)
            st->res_dbm10 / 10.0, st->e_after_sw);
     CHECK_EQ_I(st->c0, cl.c_cf[0]);
     CHECK_EQ_I(st->known_bad < 10, 1);
+    /* (0.9.0) the caller's clock: ours here (no line between), so not a
+     * Rockwell's (test_ans has one); measured once our sequence 2 began */
+    printf("    its clock %+d ppm, a Rockwell's %d\n", st->clock_ppm, st->rockwell);
+    CHECK_EQ_I(st->rockwell, 0);
+    CHECK(st->clock_ppm > -100 && st->clock_ppm < 100);
 }
 static void sd_close(void)
 {

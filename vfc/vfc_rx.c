@@ -59,7 +59,15 @@ void vfc_rx_known(vfc_rx_t *r, unsigned q, int flags, int mu_shift)
 {
     int32_t dr, di;
     ref4(q, &dr, &di);
-    qamrx_update(&r->q, dr, di, flags, mu_shift);
+    qamrx_update(&r->q, dr, di, flags | QRX_TWIDE, mu_shift);     /* (0.9.0) QRX_TWIDE: a Rockwell's clock */
+}
+
+int vfc_clock_ppm(const qamrx_t *q)
+{
+    /* t_integ is added to the instants once a symbol, of 3 steps: |t_integ|
+     * <= 2^17 and 10^6 * 2^17 < 2^47 */
+    int64_t num = (int64_t)q->t_integ * 1000000, den = (int64_t)3 * q->step;
+    return (int)(num >= 0 ? (num + den / 2) / den : -((-num + den / 2) / den));
 }
 
 unsigned vfc_rx_dec4(vfc_rx_t *r, int flags, int mu_shift)
@@ -348,7 +356,7 @@ int vfc_rx_data(vfc_rx_t *r, int flags, int mu_shift)
     x = vfc_pts[h >> 3][h & 7u][0]; y = vfc_pts[h >> 3][h & 7u][1];
     dr = x * RX_UR - y * RX_UI; di = x * RX_UI + y * RX_UR;
     if (sc != 32768) { dr = (dr * sc) >> 15; di = (di * sc) >> 15; flags |= QRX_GLIDE; }
-    qamrx_update(&r->q, dr, di, flags | QRX_DENSE, mu_shift);
+    qamrx_update(&r->q, dr, di, flags | QRX_DENSE | QRX_TWIDE, mu_shift);
     return r->cd_left && cleardown_heard(r, X, Y);
 }
 

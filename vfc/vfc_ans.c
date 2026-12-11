@@ -282,6 +282,7 @@ void vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn p
     v->rx_data_at = -1; v->known_bad = 0;
     v->s_late = 0; v->s_drops = 0; v->drop_bad = 0;
     vfc_msgrx_init(&v->msg);
+    v->clock_ppm = 0; v->rockwell = 0;
     v->rn_n = 0; v->rn_at = -1; v->rn_sym = 0; v->rn_e_at = -1;
     v->rn_rx = 0; v->rn_q = 0; v->rn_rev = 0; v->rn_r = v->rn_e = 0; v->rn_win = 0; v->rn_bits = 0;
     /* our sequence 2 (6.2): 506 ones, the message, 36 ones, 01010101,
@@ -550,7 +551,11 @@ static void rx_symbol(vfc_ans_t *v)
                                                   v->far_n ? v->far_acc / v->far_n : 0);
             v->r_ours = (uint16_t)vfc_r_of(vfc_rates_for(v->line_db10, v->max_bps));
             v->seq2.r = v->r_ours;
+            /* (0.9.0) the caller's clock: a Rockwell's, ours at it */
+            v->clock_ppm = (int16_t)vfc_clock_ppm(&v->rx.q);
+            v->rockwell = (uint8_t)(v->webtv_t1 && v->clock_ppm >= VFC_RW_PPM_MIN && v->clock_ppm <= VFC_RW_PPM_MAX);
             tx_begin(v, VFC_S2_LEN);
+            if (v->rockwell) vfc_mod_rockwell(&v->mod);
             enter(v, VFCA_SEQ2);
         }
         if (v->nbits >= 32) {
