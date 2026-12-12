@@ -48,8 +48,8 @@ length above 0 is refused the same way: `v90m_process_*` return
 
 | | |
 |---|---|
-| `V90M_VERSION_MAJOR`, `V90M_VERSION_MINOR`, `V90M_VERSION_PATCH` | the header's version: 0, 8, 19 |
-| `const char *v90m_version(void)` | "0.8.19": the version of the library linked in (may differ from the header) |
+| `V90M_VERSION_MAJOR`, `V90M_VERSION_MINOR`, `V90M_VERSION_PATCH` | the header's version: 0, 8, 20 |
+| `const char *v90m_version(void)` | "0.8.20": the version of the library linked in (may differ from the header) |
 
 ## Error codes
 
@@ -922,6 +922,14 @@ WebTV's 7936).
 | `int n_rec`, `uint32_t rec[6]` | (0.8.13) the caller's sequence 2 message: records read (6 at most), each its tag << 20 \| value as sent, the first bit high. A Courier's values are 0; a WebTV's are not (what they ask for is unknown; logged only). Not read with `V90M_OPT_NO_VFC_WEBTV_T1` |
 | `int clock_ppm` | (0.9.0) the caller's symbol clock against ours, ppm (positive: its symbols longer), as our receiver held it when our sequence 2 began; 0 before. A Courier's within some 100 of 0; a Rockwell V.FC modem's (3422.22 baud, D-Modem's) about +1855 (vfc/README.md, "A Rockwell caller's clock") |
 | `int rockwell` | (0.9.0) 1: `clock_ppm` from 1000 to 2700, taken for a Rockwell's, and our sequence 2 and data sent at its clock (3422.22 baud on 1955.56 Hz, a pulse of its own). Never with `V90M_OPT_NO_VFC_WEBTV_T1` |
+| `int post_ones` | Consecutive ones immediately after the sixth WebTV record, capped at 4096. The first zero freezes the count. |
+| `int r_repeated` | Set when the answerer sends a second rate delimiter for a stalled WebTV. |
+
+Headers with these fields define `V90M_HAS_VFC_R_REPEATED`. Check the
+returned size when running against an older library. The retry requires
+the WebTV mark and C0, all six records and 4096 uninterrupted ones.
+`V90M_OPT_NO_VFC_WEBTV_T1` disables it. The answerer still requires
+a valid E before entering data mode.
 
 Cheap; safe from a callback. `test/api/test_vfc_api.c` reads it after a
 caller with no E (`VFCA_ERR_NO_E`) and with the mark, the option on and

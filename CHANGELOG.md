@@ -8,6 +8,20 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
+## 0.8.20 (2026-12-12)
+
+- On a V.34 answer receiving at 33,600 bit/s and transmitting more slowly,
+  a failed B1 during peer-initiated renegotiation now gets one more
+  exchange at the same rate limits. A second failed B1 triggers a full
+  retrain. Tested in duplex simulation only.
+- Added V.FC tests for all 28 contiguous rate ranges and for a late
+  14,400 bit/s caller with both full and restricted answer offers.
+- The V.FC answerer repeats the rate delimiter once for a WebTV stalled
+  on ones after six records. Rates and the training deadline stay the
+  same. The size-versioned `v90m_vfc_start` adds `post_ones` and
+  `r_repeated`. Verified in simulation and by recording replay. Live
+  recovery on a WebTV remains unconfirmed.
+
 ## 0.8.19 (2026-12-12)
 
 - V.FC answerers repeat the retrain response once with a longer

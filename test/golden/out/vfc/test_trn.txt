@@ -6,4 +6,4 @@ sequence 2: caller against C4
 rate sequences: R and E
 training 1's waveform against vfc_ref_ans1
   11922 symbols, error -69.3 dB under the reference
-vfc test_trn: 30 checks, 0 failures
+vfc test_trn: 73 checks, 0 failures

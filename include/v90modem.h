@@ -64,8 +64,8 @@ extern "C" {
 
 #define V90M_VERSION_MAJOR 0
 #define V90M_VERSION_MINOR 8
-#define V90M_VERSION_PATCH 19
-/* "0.8.19": the version of the library linked in (may differ from the header) */
+#define V90M_VERSION_PATCH 20
+/* "0.8.20": the version of the library linked in (may differ from the header) */
 const char *v90m_version(void);
 
 /* error codes (negative returns) */
@@ -744,7 +744,8 @@ typedef enum {
  * logged (v90m_get_vfc_start). (0.9.0) A caller at a Rockwell modem's
  * clock (3422.22 baud, D-Modem's) gets our sequence 2 and data at its
  * clock (v90m_vfc_start.rockwell); with the bit, ours (3428.57), as
- * before. Calling: ignored (docs/api.md "V.FC's start-up diagnosis") */
+ * before. The bit also disables the one repeat of the rate delimiter
+ * for a WebTV stalled on ones after six records. Ignored when calling. */
 #define V90M_OPT_NO_VFC_WEBTV_T1 0x0001u
 
 /* (0.9.0) An option, in v90m_cfg.options only (in .modulations 0x0010 is
@@ -2025,7 +2026,10 @@ typedef struct {
     int      rockwell;          /* 1: its clock taken for a Rockwell's (clock_ppm 1000 to 2700),
                                    our sequence 2 and data sent at it; never with
                                    V90M_OPT_NO_VFC_WEBTV_T1 */
+    int      post_ones;         /* initial ones following the sixth WebTV record, capped at 4096 */
+    int      r_repeated;        /* 1 if we repeated the rate delimiter after a stalled WebTV */
 } v90m_vfc_start;
+#define V90M_HAS_VFC_R_REPEATED 1
 int      v90m_get_vfc_start(const v90m_t *m, v90m_vfc_start *s, size_t size);
 
 /* Every status above in one call (0.8.0, API-I1; owner D-F3). The members

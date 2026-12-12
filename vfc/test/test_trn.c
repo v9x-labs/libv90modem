@@ -134,6 +134,23 @@ static void test_seq2(void)
 static void test_rate(void)
 {
     printf("rate sequences: R and E\n");
+    /* Rockwell V.FC controllers build each min/max offer from two
+     * cumulative masks. Check all 28 intervals, including a minimum
+     * above 14400, independently of our rate table. */
+    static const unsigned offer[] = {
+        0x88C5, 0x89C5, 0x8BC5, 0x8FC5, 0x9FC5, 0xBFC5, 0xFFC5
+    };
+    int hi, lo;
+    CHECK_EQ_I(vfc_rate_ok(0x8885), 0);
+    for (hi = 0; hi < 7; hi++) {
+        int bps = 14400 + 2400 * hi;
+        CHECK_EQ_I(vfc_r_of(vfc_rates_for(1000, bps)), offer[hi]);
+        for (lo = 0; lo <= hi; lo++) {
+            unsigned r = 0x8885u | (offer[hi] & ~(lo ? offer[lo - 1] : 0u));
+            CHECK_EQ_I(vfc_rate_ok(r), 1);
+            if (lo == hi) CHECK_EQ_I(vfc_rate_e_bps((r & 0x7740u) | 0xAu), bps);
+        }
+    }
     CHECK_EQ_I(vfc_rate_ok(VFC_RATE_14400), 1);
     CHECK_EQ_I(vfc_rate_ok(VFC_RATE_ALL), 1);
     CHECK_EQ_I(vfc_rate_ok(VFC_E_14400), 0);        /* an E is not an R */

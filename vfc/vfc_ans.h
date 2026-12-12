@@ -242,6 +242,8 @@ typedef struct {
     uint8_t  s_drops;
     uint16_t drop_bad;
     vfc_msgrx_t msg;
+    uint16_t post_ones;             /* initial ones after record six, up to 4096; bit 15 ends the count */
+    uint16_t r_repeat;              /* symbols skipped back in the R sequence, zero until retried */
     /* (0.9.0) the caller's clock (vfc/README.md, "A Rockwell caller's
      * clock"): its symbols against ours, ppm (positive: its longer), as our
      * receiver's timing loop holds them when our sequence 2 begins (0
