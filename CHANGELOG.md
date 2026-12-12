@@ -10,6 +10,10 @@ this library's own answering modem, never against a real modem or server.
 
 ## Unreleased
 
+- V.23 half-duplex callers check for a clear mark tone during the first
+  300 ms after V.8. This rejects stray bytes from negotiation while
+  allowing the peer to transmit immediately at 600 or 1200 bit/s.
+
 - Call `v90m_set_legacy` before the first sample to select V.22 at
   1200 bit/s, plain V.32, or the dedicated Bell 212A answer tone.
   Existing callers keep normal negotiation. Reset clears the selection.

@@ -849,8 +849,49 @@ static void sweeps(void)
     }
 }
 
+/* The end of JM can arrive after the caller has switched to V.23.
+ * Also check a peer that sends its first preamble immediately. */
+static void half_startup(void)
+{
+    static const uint8_t data[] = { 0x00, 0xff, 0x55, 0xaa, 0x01, 0x80, 0x33, 0x44 };
+    uint8_t got[32];
+    v32line_cfg lc;
+    long saved = g_delay;
+    int slow, k, n;
+
+    g_delay = MS(67);
+    line_cfg(&lc, 10, -55, 12);
+    g_delay = saved;
+    v14_init(&c_dte); v14_init(&a_dte); begin(&lc);
+    start_orig(V8_MOD_V23HD, ORIG_V23_OPT_HALF);
+    start_answer(V8_MOD_V23HD, ANS_V23_OPT_HALF);
+    CHECK(to_data(20000) > 0);
+    run(MS(300));
+    CHECK_EQ_I(v14_read(&c_dte, got, sizeof got), 0);
+    CHECK_EQ_I(v14_read(&a_dte, got, sizeof got), 0);
+
+    for (slow = 0; slow <= 1; slow++) {
+        v23_cfg c;
+        v14_init(&c_dte); v14_init(&a_dte);
+        raw_cfg(&c, V23_HALF, V23_START_LISTEN, 0, slow, &c_dte);
+        v23_init(&PC, &c);
+        raw_cfg(&c, V23_HALF, V23_START_MARK, 1, slow, &a_dte);
+        v23_init(&PA, &c);
+        PA.quiet_wait = 1;
+        v14_write(&a_dte, data, sizeof data);
+        v23_rts(&PA, 1);
+        for (k = 0; k < MS(300); k++) {
+            v23_tick(&PC, v23_tick(&PA, 0));
+            if (!v14_tx_pending(&a_dte)) v23_rts(&PA, 0);
+        }
+        n = v14_read(&c_dte, got, sizeof got);
+        CHECK(n == (int)sizeof data && !memcmp(got, data, sizeof data));
+    }
+}
+
 int main(void)
 {
+    half_startup();
     v8_calls();
     half_duplex();
     no_v8();
