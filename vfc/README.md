@@ -531,7 +531,14 @@ pattern is 57 long, then reversed. From there (`vfc_ans.c` `rn_*`):
 - we stop the data and send our pattern (the answering role's two points,
   as our cleardown's, `vfc_rn_q`), its reversal, and our R (`r_ours`, the
   start-up's: the line has not been measured again) on until the caller's
-  E is heard;
+  E is heard.
+- After 150 R words (369 ms from the start of our answer), we check
+  whether the caller is still holding its request. If the last 128
+  symbols match, no reversal is in progress, we have no R and neither
+  end is clearing down, we repeat the answer once. We extend the initial
+  57 alternating symbols to 185 so a caller that missed the first
+  alternation can detect it before the reversal. The receiver keeps its
+  state and the original deadline.
 - our receiver, on 4-point decisions with the carrier loop on and the
   clock coasting (a held carrier has no transitions), waits for the
   caller's reversal (4 reversed symbols in a row), then reads its R and E
@@ -555,6 +562,13 @@ both ways move again (v90d holds V.42 and PPP while it runs),
 minute of data (V.90's rule), the fourth `V90M_END_RETRAIN_FAILED`.
 
 ### How far it is verified
+
+At 14400 bit/s and 50 ppm, `test_ans` models a caller requiring 128
+alternating symbols. It misses the first answer and resumes data both
+ways on the retry. A caller that holds the request and then goes silent
+still produces `VFCA_ERR_LOST`. The detector threshold is a simulation
+assumption. A recording can verify when the retry would be sent, but
+only a live call can establish how the remote modem responds.
 
 Against `sim/vfccall`'s Courier-like request (`vfccall_retrain`: its
 carrier alone; our alternation and R heard; its reversal, R and E; our E),

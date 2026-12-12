@@ -283,7 +283,7 @@ void vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn p
     v->s_late = 0; v->s_drops = 0; v->drop_bad = 0;
     vfc_msgrx_init(&v->msg);
     v->clock_ppm = 0; v->rockwell = 0;
-    v->rn_n = 0; v->rn_at = -1; v->rn_sym = 0; v->rn_e_at = -1;
+    v->rn_n = 0; v->rn_at = -1; v->rn_sym = 0; v->rn_retry = 0; v->rn_e_at = -1;
     v->rn_rx = 0; v->rn_q = 0; v->rn_rev = 0; v->rn_r = v->rn_e = 0; v->rn_win = 0; v->rn_bits = 0;
     /* our sequence 2 (6.2): 506 ones, the message, 36 ones, 01010101,
      * R x 36 and on (our rates: set when it begins), E x 4 (the caller's
@@ -401,7 +401,7 @@ static void rn_begin(vfc_ans_t *v, int32_t k)
     enter(v, VFCA_RN);
     v->rn_at = k;
     if (v->rn_n < UINT16_MAX) v->rn_n++;
-    v->rn_sym = 0; v->rn_e_at = -1;
+    v->rn_sym = 0; v->rn_retry = 0; v->rn_e_at = -1;
     v->rn_rx = 0; v->rn_rev = 0; v->rn_r = v->rn_e = 0; v->rn_win = 0; v->rn_bits = 0;
     v->rn_q = (uint8_t)(q->zr >= 0 ? (q->zi >= 0 ? 0u : 3u) : (q->zi >= 0 ? 1u : 2u));
 }
@@ -485,6 +485,19 @@ static int rn_push(vfc_ans_t *v)
 {
     uint32_t i = v->rn_sym;
     unsigned w;
+    /* A caller that missed our alternation can hold its request while
+     * we keep sending R. After 150 complete R words (369 ms from
+     * the start), offer the reversal once more if still on its pattern.
+     * Keep the original receive state and exchange deadline. */
+    if (i == VFC_CD_LEN && !v->rn_rx && !v->rn_rev && !v->rn_r &&
+        !v->clr && !v->far_cd && v->rx.pat_run >= VFC_RT_DET)
+        v->rn_retry = 1;
+    if (v->rn_retry) {
+        i -= VFC_CD_LEN;
+        /* Lead the ordinary preamble with another full detection
+         * interval of alternating points, preserving their parity. */
+        i = i < VFC_RT_DET ? (i & 1u) : i - VFC_RT_DET;
+    }
     if (i >= VFC_CD_PRE + VFC_CD_REV && (i - VFC_CD_PRE - VFC_CD_REV) % 8u == 0) {
         if (v->clr && !v->far_cd) {
             v->clr_sym = VFC_CD_DATA + VFC_CD_PRE + VFC_CD_REV;

@@ -141,7 +141,7 @@ static void rt_watch(vfccall_t *c)
     c->rt_px = x; c->rt_py = y;
     if (x * x + y * y >= 2 * 64 * 64 / 8 && pr < 0 && 2 * (pi < 0 ? -pi : pi) <= -pr) c->rt_alt++;
     else c->rt_alt = 0;
-    if (c->rt_alt < RT_ALT) return;
+    if (c->rt_alt < (c->rt_min_alt ? c->rt_min_alt : RT_ALT)) return;
     {
         unsigned q = c->rx.q.zr >= 0 ? (c->rx.q.zi >= 0 ? 0u : 3u) : (c->rx.q.zi >= 0 ? 1u : 2u);
         vfc_tdem_init(&c->rt_tdem, V34_GPA, q);

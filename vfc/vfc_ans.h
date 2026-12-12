@@ -252,8 +252,9 @@ typedef struct {
     uint8_t  rockwell;
     /* (0.9.0) the caller's retrain requests (VFCA_RN). rn_n: answered this
      * call; rn_at: the receiver's symbol of the last (-1 none). Our
-     * answer: rn_sym its symbols sent (vfc_rn_q's i), rn_e_at the first of
-     * our E (-1 not yet). The receiver: rn_rx 0 on its pattern (rn_q its
+     * answer: rn_sym counts symbols sent including any retry (rn_retry),
+     * rn_e_at indexes our first E in vfc_rn_q (-1 while waiting).
+     * The receiver: rn_rx 0 on its pattern (rn_q its
      * point), 1 its reversal heard (rn_rev: its reversed symbols in a
      * row, to 2) and its R and E read (rn_win the bits, the newest in bit
      * 63, rn_bits how many), 2 its data again; rn_r, rn_e its R and E (0
@@ -262,7 +263,7 @@ typedef struct {
     int32_t  rn_at;
     uint32_t rn_sym;
     int32_t  rn_e_at;
-    uint8_t  rn_rx, rn_q, rn_rev;
+    uint8_t  rn_rx, rn_q, rn_rev, rn_retry;
     uint16_t rn_r, rn_e;
     uint64_t rn_win;
     uint32_t rn_bits;
