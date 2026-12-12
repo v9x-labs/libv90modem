@@ -8,7 +8,7 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
-## Unreleased
+## 0.8.17 (2026-12-12)
 
 - V.34 startup now checks for a change in signal level between training
   and B1 on dense linear constellations without precoding. A WebTV call
