@@ -8,7 +8,7 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
-## Unreleased
+## 0.8.19 (2026-12-12)
 
 - V.FC answerers repeat the retrain response once with a longer
   alternating pattern if the caller is still holding its request after
