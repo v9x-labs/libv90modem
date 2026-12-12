@@ -23,6 +23,46 @@ static uint32_t fnv(uint32_t h, const void *p, size_t n)
 }
 
 /* ---- configuration and memory ---- */
+static void test_legacy(void)
+{
+    static const v90m_conn modes[] = { V90M_CONN_V22, V90M_CONN_V32, V90M_CONN_BELL212A };
+    int i;
+    CHECK_EQ_I(v90m_set_legacy(NULL, V90M_CONN_V22), V90M_EINVAL);
+    for (i = 0; i < 3; i++) {
+        v90m_cfg c;
+        v90m_t *a, *o;
+        v90m_state as, os;
+        int err, k;
+        uint8_t up[80], down[80];
+        memset(up, 0xff, sizeof up);
+        v90m_cfg_default(&c);
+        c.modulations = i == 1 ? V90M_MOD_V32BIS : V90M_MOD_V22;
+        if (i == 2) c.modulations |= V90M_MOD_BELL212A;
+        a = v90m_create(&c, &err);
+        CHECK_EQ_I(v90m_set_legacy(a, V90M_CONN_V34), V90M_EINVAL);
+        CHECK_EQ_I(v90m_set_legacy(a, modes[i]), V90M_OK);
+        c.role = V90M_ROLE_ORIGINATE;
+        if (i == 2) c.modulations = V90M_MOD_BELL212A;
+        o = v90m_create(&c, &err);
+        if (i != 2) CHECK_EQ_I(v90m_set_legacy(o, modes[i]), V90M_OK);
+        for (k = 0; k < 3000; k++) {
+            v90m_process_g711(a, up, down, sizeof down);
+            v90m_process_g711(o, down, up, sizeof up);
+            v90m_get_state(a, &as);
+            v90m_get_state(o, &os);
+            if (as.connected && os.connected) break;
+        }
+        CHECK(as.connected && os.connected);
+        CHECK_EQ_I(v90m_get_conn(a), modes[i]);
+        CHECK_EQ_I(v90m_get_conn(o), modes[i]);
+        CHECK_EQ_I(v90m_set_legacy(o, modes[i]), V90M_ESTATE);
+        CHECK_EQ_I(v90m_reset(o, &c), V90M_OK);
+        if (i != 2) CHECK_EQ_I(v90m_set_legacy(o, modes[i]), V90M_OK);
+        v90m_destroy(o);
+        v90m_destroy(a);
+    }
+}
+
 static void test_cfg(void)
 {
     v90m_cfg c; v90m_t *m; int err = 99, terbo_role;
@@ -2678,6 +2718,7 @@ static void test_opt_hst_xid(void)
 int main(void)
 {
     test_cfg();
+    test_legacy();
     test_errors();
     test_g711();
     test_call();

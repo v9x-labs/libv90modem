@@ -8,6 +8,15 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
+## Unreleased
+
+- Call `v90m_set_legacy` before the first sample to select V.22 at
+  1200 bit/s, plain V.32, or the dedicated Bell 212A answer tone.
+  Existing callers keep normal negotiation. Reset clears the selection.
+- An unset transmit callback sends idle ones. An unset receive callback
+  discards bits. This fixes a crash when monitoring a connection without
+  attaching a terminal.
+
 ## 0.8.17 (2026-12-12)
 
 - V.34 startup now checks for a change in signal level between training
