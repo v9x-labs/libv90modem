@@ -8,7 +8,7 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
-## Unreleased
+## 0.8.18 (2026-12-12)
 
 - A V.90 caller can accept an early Ri sequence after a complete learning
   pass. It checks the next six symbols before ending training so that
