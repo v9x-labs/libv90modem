@@ -855,8 +855,8 @@ typedef struct {
                                        Calling V.90 / V.92: never measured, used as given, 0 .. 511
                                        (-1 is taken as 0, more as 511). V.FC (either role): -1
                                        measured on our training 1, more than 4000 taken as 4000 */
-    v90m_getbit_fn getbit;
-    v90m_putbit_fn putbit;
+    v90m_getbit_fn getbit;          /* NULL sends idle ones */
+    v90m_putbit_fn putbit;          /* NULL discards received bits */
     v90m_event_fn  on_event;        /* may be NULL: poll v90m_get_state() instead */
     int            send_ci;         /* calling: send CI before the answer tone (V.8 7.1) */
     int            k56_shift;       /* EXPERIMENTAL (0.8.0). Answering K56flex: our first data symbol
@@ -911,6 +911,14 @@ v90m_t  *v90m_init(void *mem, size_t len, const v90m_cfg *cfg, int *err);
  * a value out of range), V90M_ENOTSUP, or V90M_ESTATE (from a callback of
  * m's), the modem left as it was. */
 int      v90m_reset(v90m_t *m, const v90m_cfg *cfg);
+
+/* Before the first sample, force V.22 or V.32 without bis negotiation.
+ * Offer only V90M_MOD_V22 or V90M_MOD_V32BIS respectively. For a dedicated
+ * Bell 212A answer tone offer V22 | BELL212A on the answering side.
+ * Returns V90M_OK, V90M_EINVAL for NULL or an incompatible offer,
+ * or V90M_ESTATE after start-up. Reset restores normal negotiation. */
+#define V90M_HAS_SET_LEGACY 1
+int      v90m_set_legacy(v90m_t *m, v90m_conn mode);
 void     v90m_destroy(v90m_t *m);           /* NULL is fine; from a callback: see the top */
 
 /* The line: n received samples in, n samples to send out. Any n, 1

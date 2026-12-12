@@ -50,7 +50,7 @@ static void bpf_reset(answer_t *a, const int16_t *taps)
 
 void ans_start_v22(answer_t *a)
 {
-    v22m_init(&a->v22, V22_ANSWERER, 1, a->cfg.level, a->cfg.getbit, a->cfg.putbit, a->cfg.user);
+    v22m_init(&a->v22, V22_ANSWERER, !(a->cfg.v8_opts & ANS_V8_OPT_LEGACY), a->cfg.level, a->cfg.getbit, a->cfg.putbit, a->cfg.user);
     bpf_reset(a, bell103_bpf);
     tonedet_init(&a->bell, BELL103_1270);
     tonedet_init(&a->v21mark, V21L_980);
@@ -161,6 +161,7 @@ void ans_start_v32(answer_t *a)
     c.echo_delay = a->echo_delay < 0 ? 0 : a->echo_delay;
     c.no_auto_retrain = 0;
     v32_init(&a->u.v32, &c);
+    if (a->cfg.v8_opts & ANS_V8_OPT_LEGACY) v32_set_v32(&a->u.v32);
     if (a->cfg.v8_opts & ANS_V8_OPT_V32_SLIP) v32_set_slip_repair(&a->u.v32, 1);
     ans_enter(a, ANS_V32); a->t = 0;
 }
@@ -225,7 +226,7 @@ static int16_t tick_v21(answer_t *a, int16_t rx)
 int answer_bell_tone(const answer_t *a)
 {
     return !a->connected && !a->used_v8 && (a->cfg.modes & ANS_MODE_BELL212A)
-           && a->v22.state == V22S_WAIT && a->t > MS(V22_BELL_MS);
+           && a->v22.state == V22S_WAIT && ((a->cfg.v8_opts & ANS_V8_OPT_LEGACY) || a->t > MS(V22_BELL_MS));
 }
 
 int answer_v21_mark(const answer_t *a) { return a->v21mark.blocks >= V21_MARK_BLOCKS; }

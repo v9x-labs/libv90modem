@@ -62,9 +62,15 @@ typedef char orig_check_k56c[sizeof(k56c_t) <= sizeof(v90a_t) ? 1 : -1];
 
 static void fail(orig_t *o, int why) { o->phase = ORIG_FAILED; o->connected = 0; o->end = why; o->t = 0; }
 
+static void init_v22(orig_t *o)
+{
+    v22m_init(&o->e.leg.v22, V22_CALLER, !(o->cfg.opts & ORIG_OPT_LEGACY),
+              o->cfg.level, o->cfg.getbit, o->cfg.putbit, o->cfg.user);
+}
+
 static void start_v22(orig_t *o)
 {
-    v22m_init(&o->e.leg.v22, V22_CALLER, 1, o->cfg.level, o->cfg.getbit, o->cfg.putbit, o->cfg.user);
+    init_v22(o);
     o->cd_run = 0;
     o->phase = ORIG_V22; o->t = 0;
 }
@@ -93,6 +99,7 @@ static void start_v32(orig_t *o)
     for (i = 1; i < top; i++) if (o->cfg.max_bps <= 0 || rate[i] <= o->cfg.max_bps) c.rates |= 1u << i;
     c.getbit = o->cfg.getbit; c.putbit = o->cfg.putbit; c.user = o->cfg.user;
     v32_init_call(&o->e.leg.v32, &c);
+    if (o->cfg.opts & ORIG_OPT_LEGACY) v32_set_v32(&o->e.leg.v32);
     if (o->cfg.opts & ORIG_OPT_V32_SLIP) v32_set_slip_repair(&o->e.leg.v32, 1);
 }
 
@@ -565,7 +572,7 @@ static int16_t tick_legacy(orig_t *o, int16_t rx)
     if (o->cfg.modes & V8_MOD_V22) {
         /* A.2.1.2: during Tc the V.22bis caller waits; then it hears
          * the unscrambled binary 1 for 155 ms once more */
-        if (v32 && o->tc == MS(TC_MS - 155)) v22m_init(&o->e.leg.v22, V22_CALLER, 1, o->cfg.level, o->cfg.getbit, o->cfg.putbit, o->cfg.user);
+        if (v32 && o->tc == MS(TC_MS - 155)) init_v22(o);
         if (!v32 || o->tc < 0 || o->tc >= MS(TC_MS - 155)) tx += v22m_tick(&o->e.leg.v22, rx);
         /* it is V.22bis once its caller has heard 155 ms of the
          * unscrambled binary 1 and left V22S_WAIT (its carrier flag
@@ -576,7 +583,7 @@ static int16_t tick_legacy(orig_t *o, int16_t rx)
                  * start of AA, or no AA at all: A.2.1.2, Tc (the
                  * V.22bis caller waits again, held) */
                 o->tc = 0;
-                v22m_init(&o->e.leg.v22, V22_CALLER, 1, o->cfg.level, o->cfg.getbit, o->cfg.putbit, o->cfg.user);
+                init_v22(o);
             } else {
                 /* AA stops (the V.32bis caller is left), 456 ms of
                  * silence, S1 (v22m) */
@@ -669,7 +676,7 @@ int16_t orig_tick(orig_t *o, int16_t rx)
         case V8O_RES_ANS:
             if (!v8_offer(o)) { start_bell_wait(o); break; }
             /* a pre-V.8 answerer: listen for which modulation it starts */
-            if (o->cfg.modes & V8_MOD_V22) v22m_init(&o->e.leg.v22, V22_CALLER, 1, o->cfg.level, o->cfg.getbit, o->cfg.putbit, o->cfg.user);
+            if (o->cfg.modes & V8_MOD_V22) init_v22(o);
             v21_rx_init(o);
             if (o->cfg.modes & ORIG_V23_MODES) {
                 /* V.23: the answerer's mark (ours to answer), or ANS for its end */

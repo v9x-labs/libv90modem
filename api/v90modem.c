@@ -16,6 +16,7 @@
 #include "../modem/pcmenc.h"
 #include "../modem/v14.h"
 #include "../modem/qc.h"
+#include "../modem/ans_scheme.h"
 #include "../modem/sup34.h"
 #include "../v90/v90_pcm.h"
 
@@ -304,6 +305,10 @@ static uint8_t v23_opts_of(const v90m_cfg *cfg)
                      | (rev ? ANS_V23_OPT_REV : 0) | (c > 0 && c < 1200 ? ANS_V23_OPT_600 : 0));
 }
 
+/* A host monitoring the carrier can leave the bit pump unconnected. */
+static int idle_bit(void *user) { (void)user; return 1; }
+static void discard_bit(void *user, int bit) { (void)user; (void)bit; }
+
 /* a checked cfg into m, whatever m held but owned */
 static void setup(v90m_t *m, const v90m_cfg *cfg_in)
 {
@@ -312,6 +317,8 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
     v90m_cfg c = *cfg_in;
     const v90m_cfg *cfg = &c;
     uint8_t owned = m->owned;
+    if (!c.getbit) c.getbit = idle_bit;
+    if (!c.putbit) c.putbit = discard_bit;
     c.modulations |= (unsigned)(c.options & 0xFFFF0000u);     /* (check_cfg took no other bit) */
     /* the code underneath expects zeroed memory before answer_init */
     memset(m, 0, sizeof *m);
@@ -416,6 +423,25 @@ static void setup(v90m_t *m, const v90m_cfg *cfg_in)
 
 static void hst_drop_ec(v90m_t *m);
 static void spec_end(v90m_t *m);
+
+int v90m_set_legacy(v90m_t *m, v90m_conn mode)
+{
+    unsigned mods;
+    if (!m) return V90M_EINVAL;
+    if (m->busy || (ORIGINATING(m) ? (m->u.o.phase != ORIG_V8 || m->u.o.ev.now)
+                                   : (m->u.a.phase != ANS_V8 || m->u.a.ev.now))) return V90M_ESTATE;
+    mods = m->cfg.modulations & V90M_MOD_ALL;
+    if (!((mode == V90M_CONN_V22 && mods == V90M_MOD_V22) ||
+          (mode == V90M_CONN_V32 && mods == V90M_MOD_V32BIS) ||
+          (mode == V90M_CONN_BELL212A && !ORIGINATING(m) && mods == (V90M_MOD_V22 | V90M_MOD_BELL212A))))
+        return V90M_EINVAL;
+    if (ORIGINATING(m)) m->u.o.cfg.opts |= ORIG_OPT_LEGACY;
+    else {
+        m->u.a.cfg.v8_opts |= ANS_V8_OPT_LEGACY;
+        if (mode == V90M_CONN_BELL212A) ans_start_v22(&m->u.a);
+    }
+    return V90M_OK;
+}
 
 int v90m_reset(v90m_t *m, const v90m_cfg *cfg)
 {
