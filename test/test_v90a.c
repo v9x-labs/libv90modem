@@ -38,6 +38,15 @@ static void run_for(vl_t *l, int64_t n) { int64_t e = l->k + n; while (l->k < e 
 static int32_t ms(int32_t t) { return t / 8; }
 #define DB10(x) (x) / 10, ((x) < 0 ? -(x) : (x)) % 10
 
+/* Replace just the fourth symbol of one DIL segment. */
+static uint8_t click(void *ctx, uint8_t in)
+{
+    vl_t *l = ctx;
+    (void)p34d_tick(&l->p34, (int16_t)v90_octet_linear(l->cfg.alaw, in));
+    l->dig = NULL;
+    return v90_pcm_octet(l->cfg.alaw, 75, 0);
+}
+
 int main(void)
 {
     vl_cfg c;
@@ -231,6 +240,28 @@ int main(void)
             }
         }
     }
+
+    /* A single negative impulse must not shorten normal learning. */
+    c = base();
+    vl_init(l, &c);
+    while (l->k < MS(20000) && !(l->p34.state == P34_DIL && l->p34.t == MS(300) + 3)) vl_tick(l);
+    CHECK_EQ_I(l->p34.state, P34_DIL);
+    l->dig = click; l->dig_user = l;
+    run_to(l, MS(30000), V90A_DATA);
+    CHECK(l->dig == NULL && l->va.dil_passes >= 8);
+    CHECK_EQ_I(l->va.state, V90A_DATA);
+
+    /* A digital peer switches to Ri about one pass into the DIL,
+     * before hearing our S/S-bar. Keep listening for it as usual. */
+    c = base();
+    vl_init(l, &c);
+    while (l->k < MS(20000) && !(l->p34.state == P34_DIL && l->p34.t >= MS(300))) vl_tick(l);
+    CHECK_EQ_I(l->p34.state, P34_DIL);
+    (void)v90tx_select(&l->p34.tx, V90TX_RI);
+    run_to(l, MS(30000), V90A_DATA);
+    CHECK(l->va.dil_passes >= 2 && l->va.dil_passes < 8);
+    CHECK_EQ_I(l->va.t_dil_end, l->va.t_ri);
+    CHECK_EQ_I(l->va.state, V90A_DATA);
 
     printf("time-outs: the digital modem silent from\n");
     {
