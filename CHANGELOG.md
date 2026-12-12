@@ -8,6 +8,15 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
+## 0.8.17 (2026-12-12)
+
+- V.34 startup now checks for a change in signal level between training
+  and B1 on dense linear constellations without precoding. A WebTV call
+  that failed B1 at 33,600 bit/s reached data mode in replay. The B1
+  acceptance criteria are unchanged.
+- `v90m-replay` accepts `--v23` and `--v34-tx-cap` to match the recording
+  host's V.8 menu and V.34 transmit rate limit.
+
 ## 0.8.16 (2026-12-11)
 
 - V.34 B1 (either role; answering V.90's V.34 upstream; answering x2):

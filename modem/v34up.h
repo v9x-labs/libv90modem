@@ -235,6 +235,9 @@ int      v34up_watch(v34up_t *u, int watch_dead, int watch_slow);
  * mse_limit are left as they are (the rate is the same). -1: alt cannot
  * be done (v34_params_init) */
 int      v34up_retry(v34up_t *u, const v34_cfg_t *alt);
+/* V.34 startup only, just after the first eight symbols of B1.
+ * Check for a level step and, if found, decode those symbols again. */
+void     v34up_b1_gain(v34up_t *u);
 /* One stored point (v34up_scale_in's) into the decoder, the loops not
  * updated: 1 when B1 is then complete and not yet decided (v34up_b1_in) */
 int      v34up_replay_sym(v34up_t *u, int16_t re, int16_t im);

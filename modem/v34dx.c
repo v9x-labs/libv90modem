@@ -589,6 +589,8 @@ static V90M_INLINE_ALWAYS void rx_symbol(v34dx_t *p, v34slip_t *sl)
         break;
     case RX_DATA: {
         int was_ready = p->up.rx_ready;
+        if (!was_ready && !p->in_reneg && p->up.vrx.nsteps == 4 && p->up.vrx.xd_w == 8)
+            v34up_b1_gain(&p->up);
         /* the error watch's symbols over the limit in a row, as they stood
          * before this one (an alarm clears them) */
         int32_t inrow = p->up.q_bad;
