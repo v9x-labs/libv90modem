@@ -10,6 +10,9 @@ this library's own answering modem, never against a real modem or server.
 
 ## Unreleased
 
+- A V.90 caller can accept an early Ri sequence after a complete learning
+  pass. It checks the next six symbols before ending training so that
+  a single corrupted symbol does not trigger the transition.
 - V.23 half-duplex callers check for a clear mark tone during the first
   300 ms after V.8. This rejects stray bytes from negotiation while
   allowing the peer to transmit immediately at 600 or 1200 bit/s.

@@ -208,6 +208,30 @@ void v90a__dil_finish(v90a_t *a)
     a->ds = D_DILEND;
 }
 
+/* Some digital peers send Ri before hearing our S/S-bar. A click can
+ * invert the fourth symbol, so keep learning normally until the next
+ * +++--- unit confirms the transition. Leave the first three references
+ * (identical in DIL and Ri) and remove only samples we counted. */
+static int early_ri(v90a_t *a)
+{
+    int32_t m = a->seg_m;
+    int32_t h = v90_ucode_linear(a->alaw, (unsigned)a->cfg.uinfo) * (1 << YF) / 2;
+    int k;
+    if (m - a->dil_m0 < V90DIL_PASS || a->ry[(m + 3) & 63] >= -h) return 0;
+    for (k = 0; k < 3; k++) if (a->ry[(m + k) & 63] <= h) return 0;
+    for (k = 6; k < 12; k++) if ((a->ry[(m + k) & 63] > 0) != (k < 9)) return 0;
+    for (k = 3; k < 11; k++) {
+        int i = (m + k) & 63;
+        if (a->cfg.slip_watch) {
+            int j = (m + k) & (V90A_SWR - 1);
+            if (!(a->swr_k[j] & V90A_SWR_ON)) continue;
+            a->swr_k[j] = 0;
+        }
+        v90dil_acc_sub(&a->acc, (m + k) % 6, a->dsu[i], a->dsp[i], a->ry[i]);
+    }
+    return v90dil_acc_min(&a->acc) >= 2;
+}
+
 static void dil_dec(v90a_t *a, const v90arx_dec_t *d)
 {
     int32_t m = d->m;
@@ -221,6 +245,15 @@ static void dil_dec(v90a_t *a, const v90arx_dec_t *d)
          * fifth of a sample in one pass) */
         if (a->acc_on && mn >= 2 && a->rx.hold) v90arx_hold(&a->rx, 0);
         if (a->acc_on && mn >= DIL_MIN) { v90a__dil_finish(a); if (a->state == V90A_ENDED) return; }
+    }
+    if (a->acc_on && !a->pcm && m == a->seg_m + 11 && early_ri(a)) {
+        v90a__dil_finish(a);
+        a->ri_m0 = a->dil_end = a->seg_m; a->t_ri = a->now;
+        a->hold_until = m + V90ARX_NB;
+        v90arx_hold(&a->rx, 1);
+        a->ri_units = 1;    /* the second unit, as in ri_dec */
+        a->ds = D_RI;
+        return;
     }
     /* the slip watch on: a symbol off by more than its level and far off
      * (8 sigma: the other sign, a slip the watch has yet to find, some 24
