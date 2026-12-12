@@ -358,20 +358,31 @@ int v34dx_slip(v34dx_t *p, int32_t rel)
 /* B1 that cannot be decoded: in a renegotiation the call was up (the far
  * end goes on in data mode, and hung up only once our carrier stopped).
  * The B1 of a renegotiation undecodable: a worse line, or a slip in it. Our
- * own renegotiation (not an up-step's, nor the far end's: a retrain, as
- * before): the drop now, a step under the B1 that failed, which
+ * own renegotiation (except an up-step or the retry below): the drop now, a step under the B1 that failed, which
  * renegotiates again; the B1 it brings awaited (DX_HOLD, v34up_hold: the old
  * B1 is not read again). A retrain, as before, was the far more fragile
  * answer on a slipping bearer (0.8.0 line E with PR #22); rate_down retrains
  * when there is no lower rate */
 static void b1_rule(v34dx_t *p)
 {
-    if (p->in_reneg && !(p->stop_note & DX_NOTE_FAR) && (!(p->up_flags & DX_UP_LAST) || (p->up_flags & DX_RN_FRAMES) || (p->up_flags2 & DX_RESYNC))) {
+    /* At full upstream rate on an asymmetric answer, a failed peer
+     * B1 can leave the peer already sending data. Request fresh training
+     * once, keeping the ceilings and withholding data until B1 passes. */
+    if (p->in_reneg && (p->stop_note & DX_NOTE_FAR) && p->cfg.answer &&
+        p->rx_rate == 33600 && p->tx_rate < p->rx_rate && !(p->up_flags2 & DX_B1_RETRY)) {
+        supnote(&p->note, SUPR_RESYNC, SUPA_RENEG_SAME, CEV_B1, 0);
+        p->in_reneg = 0;
+        p->up_flags2 |= DX_B1_RETRY | DX_RESYNC;
+        p->up_flags |= DX_HOLD; v34up_hold(&p->up);
+        start_reneg_tx(p);
+    }
+    else if (p->in_reneg && !(p->stop_note & DX_NOTE_FAR) && !(p->up_flags2 & DX_B1_RETRY) &&
+             (!(p->up_flags & DX_UP_LAST) || (p->up_flags & DX_RN_FRAMES) || (p->up_flags2 & DX_RESYNC))) {
         /* (in_reneg 0 first: the drop is a renegotiation of its own,
          * begun afresh, neg_reset) */
         p->in_reneg = 0; p->up_flags2 = 0; rate_down(p, 1, SUPR_B1_OURS_STEP); p->up_flags |= DX_HOLD; v34up_hold(&p->up);
     }
-    else if (p->in_reneg) {     /* (the far end's, or our up-step's) */
+    else if (p->in_reneg) {     /* peer, failed retry or our up-step */
         supnote(&p->note, SUPR_B1_FAR_RETRAIN, SUPA_RETRAIN, CEV_B1, 0); retrain(p, WHY_RX_ERRORS);
     }
     else { supnote(&p->note, SUPR_B1_FAIL, SUPA_GIVE_UP, CEV_B1, 0); fail(p, DX_ERR_B1); }

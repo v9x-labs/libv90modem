@@ -706,6 +706,39 @@ int main(void)
                (int)rx->up.vrx.b1_bits, (int)rx->up.vrx.b1_ok, (int)rx->up.par.map.P);
         report("data");
     }
+    /* An asymmetric link. The peer initiates renegotiation, then
+     * supplies only two good mapping frames in its second B1. */
+    mkcfg(&a, &c, 5, 1, 0, &CLEAN);
+    a.max_tx_rate = 28800;
+    sb_cfg(&a, &c, 0, 1, 2, 2);
+    pair_init(&a, &c, &CLEAN);
+    CHECK_EQ_I(pair_to_data(8000), 1);
+    pair_run(8000L * 20);
+    CHECK_EQ_I(P.a.tx_rate, 28800); CHECK_EQ_I(P.a.rx_rate, 33600);
+    CHECK_EQ_I(v34dx_renegotiate(&P.c, 0), 0);
+    pair_run(80);
+    CHECK_EQ_I(pair_to_data(3500), 1);
+    CHECK_EQ_I(P.c.tx_starts, 3);
+    CHECK(!(P.a.up_flags2 & DX_B1_RETRY));
+    sinks_reset(); pair_run(8000L * 3);
+    CHECK(P.a.state == DX_DATA && P.c.state == DX_DATA);
+    CHECK(P.ua.sink.n > 2 * P.a.rx_rate); CHECK(P.uc.sink.n > 2 * P.a.tx_rate);
+    CHECK_EQ_I(P.ua.sink.errs, 0); CHECK_EQ_I(P.uc.sink.errs, 0);
+    report("peer B1 retry");
+
+    /* Corrupt both attempts. The second failure must still retrain. */
+    sb_cfg(&a, &c, 0, 1, 2, 2);
+    pair_init(&a, &c, &CLEAN);
+    CHECK_EQ_I(pair_to_data(8000), 1);
+    pair_run(8000);
+    CHECK_EQ_I(v34dx_renegotiate(&P.c, 0), 0);
+    pair_run(80);
+    for (k = 0; k < 3500 && P.a.state < DX_RETRAIN; k++) {
+        if (P.a.up_flags2 & DX_B1_RETRY) SB_C.start = 3;
+        pair_run(8);
+    }
+    CHECK_EQ_I(P.c.tx_starts, 3);
+    CHECK_EQ_I(P.a.state, DX_RETRAIN); CHECK_EQ_I(P.a.retrain_ours, WHY_RX_ERRORS);
     SB_A.ones = SB_C.ones = 0;
     /* ---- what must end in a retrain ---- */
     {
