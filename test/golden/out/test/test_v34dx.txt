@@ -60,8 +60,9 @@
   call modem's B1 2 frames of ones         B1 533 of 1248 bits wrong: DX_ERR_B1
   answer modem's B1 2 frames of ones       B1 541 of 1248 bits wrong: DX_ERR_B1
   call modem's renegotiation B1 8 of ones  B1 307 of 1248 bits wrong, passed at 10 of 16 frames;  data                               3200 sym/s  A->C 31200 bit/s   93600 bits 0 errors   C->A 31200 bit/s   93600 bits 0 errors
+  peer B1 retry                      3429 sym/s  A->C 28800 bit/s   86419 bits 0 errors   C->A 33600 bit/s  100744 bits 0 errors
   Tone B in data mode: retrain after 61 ms
   Tone A 1 dB under its guard tone in data mode: retrain after 70 ms
   caller's signal lost in data mode: carrier lost after 522 ms
   as call modem after V.90 Phase 2   3200 sym/s  A->C 31200 bit/s   93600 bits 0 errors   C->A 28800 bit/s   86400 bits 0 errors
-v34dx: 981 checks, 0 failures
+v34dx: 1002 checks, 0 failures

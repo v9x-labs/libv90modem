@@ -524,6 +524,8 @@ static void vfc_report(const v90m_t *m)
         for (i = 0; i < s.n_rec && i < 6; i++) printf(" %06X", (unsigned)s.rec[i]);
         printf(", last %d bits %016llX, clock %+d ppm%s\n", s.win_bits, (unsigned long long)s.win, s.clock_ppm,
                s.rockwell ? " (a Rockwell's: ours at it)" : "");
+        if (s.post_ones || s.r_repeated)
+            printf("vfc: ones after records %d, rate delimiter repeated %d\n", s.post_ones, s.r_repeated);
     }
 }
 

@@ -130,6 +130,7 @@ enum {
                                        receiver out of step with them (0.7.7's watch, V34UP_FRAMES;
                                        0.8.0: a renegotiation at the same ceilings, whose B1 brings
                                        the decoder back in step, where 0.7.7 retrained) */
+#define DX_B1_RETRY    0x40         /* up_flags2: one repeat after a peer's failed B1, cleared at data */
 #define DX_RS_ENTRY    0x02         /* up_flags2: data mode came back from a resync of ours (bits 2:3:
                                        the resyncs running, each soon after the last: DX_RS_RUN) */
 #define DX_RS_RUN      3

@@ -59,6 +59,9 @@ typedef struct {
     vfc_mod_t  mod;
     vfc_trn_t  trn;
     vfc_seq2_t s2;
+    /* Test a caller waiting on ones for a fresh rate delimiter and two
+     * matching R words. Zero keeps the normal fixed schedule. */
+    unsigned wait_sync, syncs;
     const vfc_rate_t *rate;     /* its R's fastest and its E's (vfccall_rate) */
     vfc_tdem_t tdem;            /* our sequence 2's differential segment */
     uint64_t   win;             /* ... its bits, the newest in bit 63 */

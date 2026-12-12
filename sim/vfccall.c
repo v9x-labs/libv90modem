@@ -295,6 +295,9 @@ static void receive(vfccall_t *c, int16_t x)
                 c->win = (c->win >> 1) | ((uint64_t)((b >> i) & 1u) << 63);
                 if (++c->nbits < 64 + 23) continue;
                 e = (unsigned)(c->win >> 48);
+                if (c->wait_sync && (uint32_t)c->win == 0xAAFFFFFFu &&
+                    ((c->win >> 32) & 0xFFFFu) == e && vfc_rate_ok(e))
+                    c->syncs++;
                 if (((unsigned)(c->win >> 32) & 0xFFFFu) == e && ((unsigned)(c->win >> 16) & 0xFFFFu) == e
                     && ((unsigned)c->win & 0xFFFFu) == e && vfc_rate_e_bps((unsigned)e)) {
                     /* our E: data at its rate from the next symbol (an E on
@@ -420,7 +423,15 @@ int16_t vfccall_tick(vfccall_t *c, int16_t x)
         break;
     case 3:
         while (vfc_mod_want(&c->mod)) {
-            if (c->sym >= 1991u + (uint32_t)c->abs_n) { c->stage = 4; vfc_enc_init(&c->enc, &c->sh, c->rate, V34_GPC, c->get, c->user); break; }
+            uint32_t end = 1991u + (uint32_t)c->abs_n;
+            if (c->wait_sync) {
+                uint32_t pre = vfc_trn_pre(VFC_S2_LEN) + (uint32_t)c->abs_n;
+                if (c->syncs < c->wait_sync && c->s2.ones2 < 65534 &&
+                    c->sym == pre + (c->s2.ones1 + VFC_MSG_BITS + c->s2.ones2) / 2u)
+                    c->s2.ones2 += 2;
+                end = pre + vfc_seq2_len(&c->s2) / 2u;
+            }
+            if (c->sym >= end) { c->stage = 4; vfc_enc_init(&c->enc, &c->sh, c->rate, V34_GPC, c->get, c->user); break; }
             vfc_mod_push_q(&c->mod, trn_next(c, seq2_d(c, (int)c->sym)));
             c->sym++;
         }

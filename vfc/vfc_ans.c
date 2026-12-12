@@ -42,6 +42,10 @@
 #define E_AFTER_SW      3700    /* its zeros until our sequence 2 reaches it, its
                                    sequence 2 (1991 symbols) and E by then: a Courier's
                                    2700, and 1000 for a caller slower to start */
+/* Two WebTV calls sent 8 ones and 01010101 after record six, then
+ * 1600 symbols of ones before R. A stalled one sent only ones for
+ * 13030 symbols. Allow more than that normal pause before intervening. */
+#define R_WAIT_ONES     4096    /* bits, about 0.60 s */
 #define R_REPS          36      /* our R at least this often (6.2) */
 /* (0.8.12) a WebTV (its mark heard, vfc_ans_webtv on) trains AFTER our
  * training 1, in our silence, not over our zeros as a Courier does, and
@@ -282,6 +286,7 @@ void vfc_ans_init(vfc_ans_t *v, int gain_q12, v34_getbit_fn get, v34_putbit_fn p
     v->rx_data_at = -1; v->known_bad = 0;
     v->s_late = 0; v->s_drops = 0; v->drop_bad = 0;
     vfc_msgrx_init(&v->msg);
+    v->post_ones = v->r_repeat = 0;
     v->clock_ppm = 0; v->rockwell = 0;
     v->rn_n = 0; v->rn_at = -1; v->rn_sym = 0; v->rn_retry = 0; v->rn_e_at = -1;
     v->rn_rx = 0; v->rn_q = 0; v->rn_rev = 0; v->rn_r = v->rn_e = 0; v->rn_win = 0; v->rn_bits = 0;
@@ -551,6 +556,10 @@ static void rx_symbol(vfc_ans_t *v)
             v->win = (v->win >> 1) | ((uint64_t)bit << 63);
             if (v->rx_sw >= 0) {
                 if (v->webtv_t1 && !vfc_msgrx_done(&v->msg)) vfc_msgrx_bit(&v->msg, bit);
+                else if (v->webtv_on && v->msg.n == VFC_MSG_BLOCKS && !(v->post_ones & 0x8000u)) {
+                    if (!bit) v->post_ones |= 0x8000u;
+                    else if (v->post_ones < R_WAIT_ONES) v->post_ones++;
+                }
                 continue;
             }
             if (bit) { if (v->sw_ones < SW_ONES) v->sw_ones++; v->sw_zeros = 0; }
@@ -894,11 +903,22 @@ static int16_t tick_state(vfc_ans_t *v, int16_t rx)
         while (vfc_mod_want(&v->mod)) {
             uint32_t i = 2u * (v->sym >= vfc_trn_pre(VFC_S2_LEN) ? v->sym - vfc_trn_pre(VFC_S2_LEN) : 0u);
             int b1, b2;
+            i -= 2u * v->r_repeat;
             /* our R on, a block at a time, until the caller's E is heard
              * (its rate then ours: rx_symbol); E_AFTER_SW bounds it */
             if (!v->e_far && v->seq2.r_reps < UINT16_MAX
-                && i == (uint32_t)v->seq2.ones1 + VFC_MSG_BITS + v->seq2.ones2 + 8u + 16u * v->seq2.r_reps)
-                v->seq2.r_reps++;
+                && i == (uint32_t)v->seq2.ones1 + VFC_MSG_BITS + v->seq2.ones2 + 8u + 16u * v->seq2.r_reps) {
+                /* At a whole R boundary give a stalled WebTV one fresh
+                 * delimiter. Keep the scrambler, clock, offer and original
+                 * E deadline. A single zero after the records rules it out. */
+                if (!v->r_repeat && !v->r_far && v->post_ones == R_WAIT_ONES &&
+                    v->cf_n[0] && v->cf[0] == VFC_C0_WEBTV) {
+                    uint32_t after_msg = (uint32_t)v->seq2.ones1 + VFC_MSG_BITS;
+                    v->r_repeat = (uint16_t)((i - after_msg) / 2u);
+                    i = after_msg;
+                    v->seq2.r_reps = R_REPS;
+                } else v->seq2.r_reps++;
+            }
             b1 = vfc_seq2_bit(&v->seq2, i); b2 = vfc_seq2_bit(&v->seq2, i + 1);
             if (b1 < 0 || b2 < 0) {
                 /* data from the symbol after our E (14400: our symbol

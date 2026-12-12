@@ -845,6 +845,29 @@ lock check: one wrong hard decision moves it off the decoder's path, after
 which it counts most symbols, so it reads 0 only on a clean line (the bits
 are the Viterbi decoder's and stay right).
 
+## WebTV waiting after the message
+
+In two calls that reached data, the caller sent eight ones after record
+six, then `01010101`, 1600 symbols of ones, R 88C5 and E 004A. A third
+sent 13030 symbols of ones after the same six record headers. The answerer
+sent the same waveform on all three through the first rate offer. Continuing
+to repeat R alone did not get a response on the third call.
+
+With the WebTV adaptations enabled, the mark and matching C0, the
+answerer counts the initial ones after six complete records. Any zero
+ends the count. After 4096 bits (2048 symbols, longer than the observed
+pause), at the next complete R boundary, if neither R nor E has arrived,
+the answerer sends the 36 ones and `01010101` again, then the same R.
+The differential encoder and scrambler keep running. The original
+deadline and E validation apply. There is at most one repeat.
+
+`test_ans` exercises a simulated caller that waits for a fresh delimiter
+and two matching R words, and another that ignores both attempts.
+`VFC_START=1` in v90m-replay reports the count and the repeat. Replaying
+the three calls triggers the repeat only on the stalled call. A recording
+cannot respond to the changed waveform. The missed delimiter is a
+hypothesis pending a live test.
+
 ## A Rockwell caller's clock
 
 (0.9.0) A Rockwell V.FC modem runs at 30800/9 = 3422.22 baud on a

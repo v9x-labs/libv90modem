@@ -89,7 +89,7 @@ static int compare(const uint8_t *got, uint32_t n_got, uint32_t seed, uint32_t n
  * hear an S in our echo and the noise: VFCA_ERR_NO_S), and one with no E
  * (VFCA_ERR_NO_E at its switch + E_AFTER_SW_WEBTV) */
 enum { PEER_COURIER, PEER_WEBTV, PEER_NO_E, PEER_NO_SWITCH, PEER_WEBTV_OFF, PEER_MARK_OFF,
-       PEER_LATE, PEER_LATE_12, PEER_LATE_SILENT, PEER_LATE_NO_E,
+       PEER_LATE, PEER_LATE_12, PEER_LATE_SILENT, PEER_LATE_NO_E, PEER_RETRY, PEER_STUCK,
        PEER_PLAIN_LATE, PEER_PLAIN_LATE_OFF, PEER_DECOY, PEER_DECOY_OFF };
 /* (0.8.13) a caller in a Courier's layout and frames, no mark, that
  * trains after us and sends its E late (as D-Modem trains, on a local SIP
@@ -101,7 +101,7 @@ enum { PEER_COURIER, PEER_WEBTV, PEER_NO_E, PEER_NO_SWITCH, PEER_WEBTV_OFF, PEER
 static int plain_late(int peer) { return peer >= PEER_PLAIN_LATE; }
 static int adapt_off(int peer) { return peer == PEER_PLAIN_LATE_OFF || peer == PEER_DECOY_OFF; }
 #define LATE_ABS 18000
-static int late(int peer) { return peer == PEER_LATE || peer == PEER_LATE_12 || peer == PEER_LATE_SILENT || peer == PEER_LATE_NO_E; }
+static int late(int peer) { return peer == PEER_RETRY || peer == PEER_STUCK || peer == PEER_LATE || peer == PEER_LATE_12 || peer == PEER_LATE_SILENT || peer == PEER_LATE_NO_E; }
 typedef struct { const char *name; double echo_db, c_echo_db, noise, foff, ppm; int mulaw, delay, off3429, rate, max, peer; } call_case;
 
 /* the frame a WebTV sends after its C3 (sim/vfccall.c) */
@@ -109,7 +109,7 @@ typedef struct { const char *name; double echo_db, c_echo_db, noise, foff, ppm; 
 
 static void print_bits(uint32_t b) { int i; for (i = 0; i < 25; i++) putchar('0' + (int)((b >> i) & 1u)); }
 
-static void test_call(const call_case *cc)
+static void test_offer(const call_case *cc, unsigned expected_r)
 {
     static vfccall_t c;
     static vfc_ans_t v;
@@ -132,6 +132,11 @@ static void test_call(const call_case *cc)
     if (late(cc->peer)) {
         vfccall_late(&c, LATE_ABS);
         c.tx_gain = cc->peer == PEER_LATE_12 ? 1029 : 2053;    /* -12 dB, -6 dB */
+    }
+    if (cc->peer == PEER_RETRY || cc->peer == PEER_STUCK) {
+        vfccall_late(&c, 2174);
+        c.s2.ones2 = 8;
+        c.wait_sync = cc->peer == PEER_RETRY ? 2 : 3;
     }
     mute_caller = cc->peer == PEER_LATE_SILENT;
     c.rev800 = rev800;
@@ -274,7 +279,16 @@ static void test_call(const call_case *cc)
                probe_db10(v.s_peak, v.res_acc / v.res_n * 40) / 10.0,
                v.rx_data_at >= 0 ? (int)(v.rx_data_at - 1 - v.rx_sw) : -1, (unsigned)v.known_bad);
         CHECK(v.s_at > (8373 + 271) * 7 / 3);
-        if (cc->peer != PEER_LATE_NO_E) CHECK(v.rx_data_at - 1 - v.rx_sw > 3700 + 15000);
+        if (c.wait_sync) {
+            CHECK_EQ_I(c.syncs, 2);
+            CHECK_EQ_I(v.msg.n, 6);
+            if (cc->peer == PEER_STUCK) {
+                CHECK_EQ_I(v.state, VFCA_FAILED); CHECK_EQ_I(v.err, VFCA_ERR_NO_E);
+                CHECK_EQ_I(v.rx.q.nsym - 1, 7936 + 30001);
+                CHECK_EQ_I(v.r_far, 0); CHECK_EQ_I(v.e_far, 0); CHECK(data_n < 0);
+                return;
+            }
+        } else if (cc->peer != PEER_LATE_NO_E) CHECK(v.rx_data_at - 1 - v.rx_sw > 3700 + 15000);
         CHECK(v.known_bad < 10);
     }
     if (cc->peer == PEER_WEBTV || late(cc->peer)) printf("  its switch heard at our receiver's symbol %d\n", (int)v.rx_sw);
@@ -303,6 +317,7 @@ static void test_call(const call_case *cc)
     CHECK_EQ_I(v.e_far, vfc_e_of(want));
     CHECK(v.rate == want);
     CHECK(v.r_ours & want->bit);
+    if (expected_r) CHECK_EQ_I(v.r_ours, expected_r);
     {
         /* (0.9.0) the caller's clock as our receiver held it at our
          * sequence 2: its symbols 1e6 / (1 + ppm 1e-6) - 1e6 ppm longer
@@ -355,6 +370,8 @@ static void test_call(const call_case *cc)
     CHECK_EQ_I(bad_a, 0); CHECK_EQ_I(bad_c, 0);
     CHECK_EQ_I(v.rx.shell_bad, 0);
 }
+
+static void test_call(const call_case *cc) { test_offer(cc, 0); }
 
 /* (0.8.13) the caller's 800 Hz reversal (vfc_ans.c rev_tick), on its
  * own: an 800 Hz (amplitude amp) from REV_ON, reversed at rev (-1: none)
@@ -657,6 +674,22 @@ int main(void)
     test_rev();
     test_onset();
     for (i = 0; i < sizeof calls / sizeof calls[0]; i++) test_call(&calls[i]);
+    /* Isolate our offer on the same late, 14400-only caller and clock.
+     * This tests interoperability of the masks, not a physical DSP. */
+    {
+        call_case cc = { "late WebTV, full offer", 25, 25, -70, 0.0, -53, 0, 120, 0, 14400, 0, PEER_LATE };
+        test_offer(&cc, VFC_RATE_ALL);
+        cc.name = "late WebTV, matching offer";
+        cc.max = 14400;
+        test_offer(&cc, VFC_RATE_14400);
+        cc.max = 0;
+        cc.name = "late WebTV, misses first rate delimiter";
+        cc.peer = PEER_RETRY;
+        test_offer(&cc, VFC_RATE_ALL);
+        cc.name = "late WebTV, ignores both delimiters";
+        cc.peer = PEER_STUCK;
+        test_call(&cc);
+    }
     /* each rate over 14400, the caller set to it: a line with offsets and
      * our echo 20 dB down (none of the caller's: it has no canceller, and
      * 25 dB of its own echo is under what 19200 needs) */

@@ -72,9 +72,10 @@ static void test_cfg(void)
          * padding before or after them */
         CHECK_EQ_I(offsetof(v90m_vfc_start, s_late), offsetof(v90m_vfc_start, e_after_sw) + sizeof(int));
         /* (0.8.13) appended after e_after_sw, rec the last octets */
-        /* (0.9.0) clock_ppm and rockwell appended after rec, the last octets */
+        /* (0.9.0) clock_ppm and rockwell appended after rec */
         CHECK_EQ_I(offsetof(v90m_vfc_start, clock_ppm), offsetof(v90m_vfc_start, rec) + 6 * sizeof(uint32_t));
-        CHECK_EQ_I(offsetof(v90m_vfc_start, rockwell) + sizeof(int), sizeof(v90m_vfc_start));
+        CHECK_EQ_I(offsetof(v90m_vfc_start, rockwell) + sizeof(int), offsetof(v90m_vfc_start, post_ones));
+        CHECK_EQ_I(offsetof(v90m_vfc_start, r_repeated) + sizeof(int), sizeof(v90m_vfc_start));
         CHECK_EQ_I(offsetof(v90m_vfc_start, s_ms), offsetof(v90m_vfc_start, reserved0) + sizeof(int));
         for (role = 0; role < 2; role++) {
             v90m_cfg_default(&c);
@@ -846,7 +847,7 @@ static void ceilings(void)
 }
 
 /* ---- v90m_get_vfc_start (0.8.11): the start-up's diagnosis ---- */
-enum { SD_COURIER, SD_NO_E, SD_WEBTV, SD_MARK, SD_LATE };
+enum { SD_COURIER, SD_NO_E, SD_WEBTV, SD_MARK, SD_LATE, SD_RETRY };
 #define WEBTV_CX 0x1700E08u     /* the frame a WebTV sends after its C3 (sim/vfccall.c) */
 
 /* our answerer (with options) against sim/vfccall as peer says, to both
@@ -865,15 +866,19 @@ static void sd_run(unsigned options, int peer, v90m_vfc_start *st, v90m_diag *d)
     CHECK_EQ_I(err, V90M_OK);
     vfccall_init(&cl, v90m_async_getbit, v90m_async_putbit, cl_a);
     if (peer == SD_NO_E) cl.s2.e_reps = 0;
-    if (peer == SD_WEBTV || peer == SD_LATE) vfccall_webtv(&cl);
+    if (peer == SD_WEBTV || peer == SD_LATE || peer == SD_RETRY) vfccall_webtv(&cl);
     if (peer == SD_LATE) { vfccall_late(&cl, 18000); cl.tx_gain = 2053; }    /* (0.8.12) after us, -6 dB, its E 6 s late */
+    if (peer == SD_RETRY) {
+        vfccall_late(&cl, 2174); cl.tx_gain = 2053;
+        cl.s2.ones2 = 8; cl.wait_sync = 2;
+    }
     if (peer == SD_MARK) { cl.cx = WEBTV_CX; cl.cx_reps = 5; }
     for (k = 0; k < 8000L * 20 && !gone && !(connects && vfccall_data(&cl)); k++) step();
     CHECK_EQ_I(v90m_get_vfc_start(an, st, sizeof *st), (int)sizeof *st);
     v90m_get_diag(an, d);
     printf("  %s: %s at %.2f s; switch heard %d, R %04X, ours %04X (line %.1f dB), misses %d, our switch %d%s,"
            " the mark %d (C0 the WebTV's %d), last %d bits %016llX\n",
-           peer == SD_NO_E ? "no E" : peer == SD_WEBTV ? "a WebTV" : peer == SD_MARK ? "the mark" : peer == SD_LATE ? "a late WebTV" : "a Courier",
+           peer == SD_NO_E ? "no E" : peer == SD_WEBTV ? "a WebTV" : peer == SD_MARK ? "the mark" : peer == SD_LATE ? "a late WebTV" : peer == SD_RETRY ? "a stalled WebTV" : "a Courier",
            st->error ? v90m_err_name(st->error) : "data", k / 8000.0, st->rx_sw, (unsigned)st->r_far,
            (unsigned)st->r_ours, st->line_db10 / 10.0, st->known_bad, st->t1_sw,
            (options & V90M_OPT_NO_VFC_WEBTV_T1) ? " (V90M_OPT_NO_VFC_WEBTV_T1)" : "", st->webtv, st->c0_webtv,
@@ -887,6 +892,7 @@ static void sd_run(unsigned options, int peer, v90m_vfc_start *st, v90m_diag *d)
      * Rockwell's (test_ans has one); measured once our sequence 2 began */
     printf("    its clock %+d ppm, a Rockwell's %d\n", st->clock_ppm, st->rockwell);
     CHECK_EQ_I(st->rockwell, 0);
+    CHECK_EQ_I(st->r_repeated, peer == SD_RETRY);
     CHECK(st->clock_ppm > -100 && st->clock_ppm < 100);
 }
 static void sd_close(void)
@@ -961,6 +967,11 @@ static void start_diag(void)
     CHECK(st.s_ms > 2442 + 79 && st.s_ms < 2442 + 79 + 200);
     CHECK(st.s_dbm10 > st.res_dbm10 + 60 && st.s_dbm10 > -430);
     CHECK(st.e_after_sw > 18000 && st.e_after_sw < 30000);
+    sd_close();
+    sd_run(0, SD_RETRY, &st, &d);
+    CHECK_EQ_I(connects, 1); CHECK_EQ_I(st.error, 0);
+    CHECK_EQ_I(st.post_ones, 4096); CHECK_EQ_I(cl.syncs, 2);
+    CHECK_EQ_I(st.r_far, 0x88C5); CHECK_EQ_I(st.r_ours, 0xFFC5);
     sd_close();
     /* a WebTV (sim/vfccall's): its mark heard, our switch at its 7936 */
     sd_run(0, SD_WEBTV, &st, &d);
