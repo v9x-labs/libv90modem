@@ -8,6 +8,13 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
+## Unreleased
+
+- V.FC answerers repeat the retrain response once with a longer
+  alternating pattern if the caller is still holding its request after
+  369 ms. The original timeout and carrier loss rules still apply.
+  Recovery has been verified in simulation and awaits a live call.
+
 ## 0.8.18 (2026-12-12)
 
 - A V.90 caller can accept an early Ri sequence after a complete learning

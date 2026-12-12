@@ -26,11 +26,11 @@ typedef struct { src_t g; sink_t s; } io_t;
 static int io_get(void *u) { return src_bit(&((io_t *)u)->g); }
 static void io_put(void *u, int bit) { sink_bit(&((io_t *)u)->s, bit); }
 
-/* silent_t1: the caller's training 1 and all after it unheard (it runs on).
+/* mute_caller: silence the caller from training 1 or later (it runs on).
  * (0.8.13) decoy: once started (decoy_n 0), a burst over the caller's
  * line that looks like a training 1's start, S and S-bar, then DECOY_JUNK
  * symbols of no training (what a lock can be taken on and fail) */
-static int silent_t1;
+static int mute_caller;
 /* (0.8.13) the test caller's 800 Hz reversed this many samples before its
  * end (vfccall_t.rev800; 0 none) */
 static int rev800;
@@ -58,7 +58,7 @@ static double caller_tick(void *u, double rxd)
     long q = lrint(rxd);
     int16_t y = vfccall_tick(u, (int16_t)(q > 32767 ? 32767 : q < -32768 ? -32768 : q));
     y = (int16_t)(y + decoy_tick());
-    return silent_t1 && ((const vfccall_t *)u)->stage > 0 ? 0 : y;
+    return mute_caller && ((const vfccall_t *)u)->stage > 0 ? 0 : y;
 }
 
 static int compare(const uint8_t *got, uint32_t n_got, uint32_t seed, uint32_t n, int *checked)
@@ -133,7 +133,7 @@ static void test_call(const call_case *cc)
         vfccall_late(&c, LATE_ABS);
         c.tx_gain = cc->peer == PEER_LATE_12 ? 1029 : 2053;    /* -12 dB, -6 dB */
     }
-    silent_t1 = cc->peer == PEER_LATE_SILENT;
+    mute_caller = cc->peer == PEER_LATE_SILENT;
     c.rev800 = rev800;
     decoy_n = -1;
     if (plain_late(cc->peer)) {
@@ -517,7 +517,8 @@ static void test_onset(void)
  * side's bits from where its encoder started again (the sources run on:
  * found by a search for their LCG). e_none: its E with no rate, and its
  * carrier gone after it (as a Courier's): our VFCA_ERR_CLEARDOWN.
- * drop_bps: its rate for the retrain (0 its own) */
+ * drop_bps: its rate for the retrain (0 its own). min_alt: alternation
+ * required to hear us (0 default, UINT16_MAX holds until hangup) */
 #define RT_BITS 400000
 static uint8_t rt_got_a[RT_BITS], rt_got_c[RT_BITS];
 static uint8_t rt_src[RT_BITS];
@@ -541,7 +542,7 @@ static int rt_compare(const uint8_t *got, uint32_t n_got, uint32_t from, uint32_
     for (i = 25; from + i < n_got && p + i < RT_BITS; i++) { bad += got[from + i] != rt_src[p + i]; (*checked)++; }
     return bad;
 }
-static void test_retrain(const char *name, int bps, int e_none, int drop_bps)
+static void test_retrain(const char *name, int bps, int e_none, int drop_bps, uint16_t min_alt)
 {
     static vfccall_t c;
     static vfc_ans_t v;
@@ -558,13 +559,17 @@ static void test_retrain(const char *name, int bps, int e_none, int drop_bps)
     cio.g.s = 0xCA11u; cio.g.n = 0; cio.s.b = rt_got_c; cio.s.n = 0; cio.s.max = RT_BITS;
     vfccall_init(&c, io_get, io_put, &cio);
     vfccall_rate(&c, want);
+    if (min_alt) {
+        vfccall_webtv(&c);
+        c.rt_min_alt = min_alt;
+    }
     c.rt_e_none = (uint8_t)e_none; c.rt_bps = (uint16_t)drop_bps;
-    silent_t1 = 0; c.rev800 = 0; decoy_n = -1;
+    mute_caller = 0; c.rev800 = 0; decoy_n = -1;
     io.g.s = 0x5EED1u; io.g.n = 0; io.s.b = rt_got_a; io.s.n = 0; io.s.max = RT_BITS;
     vfc_ans_init(&v, 4096, io_get, io_put, &io);
     memset(&cfg, 0, sizeof cfg);
     cfg.loss_db = 6; cfg.delay = 160; cfg.near_db = 20; cfg.c_near_db = 300; cfg.far_db = cfg.c_far_db = 300;
-    cfg.noise_a_dbm0 = cfg.noise_c_dbm0 = -65; cfg.freq_offset = 1.5; cfg.ppm = 15; cfg.seed = 3;
+    cfg.noise_a_dbm0 = cfg.noise_c_dbm0 = -65; cfg.freq_offset = 1.5; cfg.ppm = min_alt ? 50 : 15; cfg.seed = 3;
     v32line_init(&line, &cfg);
     ansam_init(&ans, FS, 4000, 1);
     ansam_plain(&ans);
@@ -576,6 +581,8 @@ static void test_retrain(const char *name, int bps, int e_none, int drop_bps)
             if (vfc_ans_watch(&v, a_rx)) { vfc_ans_start(&v, &ans); started = 1; }
             continue;
         }
+        /* An unanswered request followed by silence must still fail. */
+        if (min_alt == UINT16_MAX && rn_n >= 0 && n - rn_n >= 1294 * 8) mute_caller = 1;
         a_tx = vfc_ans_tick(&v, a_rx);
         if (data_n < 0 && vfc_ans_data(&v) && vfccall_data(&c)) { data_n = n; end = n + 12 * FS; }
         /* its request 2 s into data */
@@ -599,6 +606,13 @@ static void test_retrain(const char *name, int bps, int e_none, int drop_bps)
      * modems' filters (74 ms here), within 80 ms */
     CHECK(rn_n > rt_n + 128 * 7 / 3 && rn_n - rt_n < 80 * 8);
     CHECK_EQ_I(v.rn_n, 1);
+    CHECK_EQ_I(v.rn_retry, min_alt != 0);
+    if (min_alt == UINT16_MAX) {
+        CHECK_EQ_I(v.state, VFCA_FAILED); CHECK_EQ_I(v.err, VFCA_ERR_LOST);
+        CHECK_EQ_I(v.rn_r, 0); CHECK_EQ_I(v.rn_e, 0);
+        CHECK_EQ_I(v.rn_e_at, -1); CHECK_EQ_I(back_a, -1);
+        return;
+    }
     CHECK_EQ_I(c.rt_r, v.r_ours);
     CHECK_EQ_I(v.rn_r, c.s2.r);
     if (e_none) {
@@ -706,9 +720,11 @@ int main(void)
                 || peers[i].peer == PEER_PLAIN_LATE) test_call(&peers[i]);
         rev800 = 0;
     }
-    test_retrain("at 28800", 28800, 0, 0);
-    test_retrain("at 14400", 14400, 0, 0);
-    test_retrain("a drop to 24000", 28800, 0, 24000);
-    test_retrain("its cleardown", 28800, 1, 0);
+    test_retrain("at 28800", 28800, 0, 0, 0);
+    test_retrain("at 14400", 14400, 0, 0, 0);
+    test_retrain("held request", 14400, 0, 0, VFC_RT_DET);
+    test_retrain("held until carrier loss", 14400, 0, 0, UINT16_MAX);
+    test_retrain("a drop to 24000", 28800, 0, 24000, 0);
+    test_retrain("its cleardown", 28800, 1, 0, 0);
     T_REPORT("vfc test_ans");
 }
