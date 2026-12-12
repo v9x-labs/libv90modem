@@ -77,6 +77,24 @@ contains the echo of what that modem sent. The replay's last line counts the
 samples where its transmit differs from the recording's; 0 until data mode
 (where the data were the recording modem's own) means it was set up right.
 
+### Replaying V.34 startup
+
+Match the recording host's V.8 offer and MP settings. For example, a
+linear host offering V.23 and V.FC with V.90 disabled and the V.34
+transmit cap enabled can be replayed with
+
+```sh
+build/v90m-replay -W -V -C --v23 --v34-tx-cap -r 3963 -u 48000 -s 0 startup.cap
+```
+
+Use the host's transmit RMS for `-r` and upstream limit for `-u`.
+`--v23` adds V.23 to the V.8 menu. `--v34-tx-cap` limits the answerer's
+offer to the caller's INFO1 projection and prints the projection, the
+caller's MP request and whether the limit applied. A different answer
+can change the echo that reaches the receiver during B1. Check the
+first differing transmit sample against the real length of the recording,
+excluding any silence padding in the last block.
+
 ## Proving a path transparent
 
 A modem call over VoIP works only where every G.711 octet one end sends

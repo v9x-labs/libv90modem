@@ -641,6 +641,26 @@ int main(void)
         CHECK_EQ_I(me->state, DX_FAILED); CHECK_EQ_I(me->error, DX_ERR_HANGUP);
     }
 
+    /* A clean caller that changes its level at B1 and holds that
+     * level in data mode. Scale the data constellation only. */
+    for (k = -1; k <= 1; k++) {
+        int gain;
+        mkcfg(&a, &c, 5, 1, 1, &CLEAN);
+        pair_init(&a, &c, &CLEAN);
+        while (P.c.txsig != DXS_DATA && P.n < 8000L * 8) pair_run(1);
+        CHECK_EQ_I(P.c.txsig, DXS_DATA);
+        gain = P.c.tx_dg;
+        P.c.tx_dg += k * gain / 16;
+        CHECK_EQ_I(pair_to_data(3000), 1);
+        CHECK_EQ_I(P.a.rx_rate, 33600);
+        if (!k) CHECK_EQ_I(P.a.up.gain, gain);
+        sinks_reset(); pair_run(16000);
+        CHECK_EQ_I(P.a.state, DX_DATA);
+        CHECK(P.ua.sink.n > 60000);
+        CHECK_EQ_I(P.ua.sink.errs, 0);
+        report(k < 0 ? "B1 level -6.25%" : k > 0 ? "B1 level +6.25%" : "B1 level unchanged");
+    }
+
     /* ---- a short B1 (0.8.16), either role: the far end's B1 ones for 8
      * of its mapping frames (at least half of any data frame), then other
      * bits to the frame's end, frame and superframe kept (a D-Modem build of

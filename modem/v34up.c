@@ -82,6 +82,56 @@ static void sure_set(v34up_t *u)
     u->rx.sure_e2 = (uint64_t)((int64_t)u->gain * u->gain / 16);
 }
 
+/* Some callers change level between E and B1. At 33600 a 6% drop
+ * moves the outer points by a whole cell, so decision-directed tracking
+ * cannot pull the gain back. Compare the first mapping frame against
+ * the known ones of B1 before the Viterbi decoder releases any bits.
+ * |re| + |im| is unchanged by quadrant rotations, including those due
+ * to the initial differential and trellis states. */
+static int b1_level(int re, int im)
+{
+    return (re < 0 ? -re : re) + (im < 0 ? -im : im);
+}
+
+void v34up_b1_gain(v34up_t *u)
+{
+    v34_rx_t *rx = &u->vrx;
+    v34_tx_t ref;
+    v34_pt_t x[8];
+    int level[8];
+    int i, got = 0, want = 0, scale, error = 0;
+    if (u->par.precode || u->par.cfg.nonlinear || u->par.map.L < 512) return;
+    v34_tx_init(&ref, &u->par, NULL, NULL);
+    for (i = 0; i < 8; i++) {
+        v34_pt_t pt;
+        v34_tx_symbol(&ref, &pt, NULL);
+        x[i].re = rx->xd[i][0]; x[i].im = rx->xd[i][1];
+        got += b1_level(x[i].re, x[i].im);
+        level[i] = b1_level(pt.re, pt.im);
+        want += level[i];
+    }
+    /* Each reference coordinate is an odd multiple of V34_ONE, so
+     * want is positive. got <= 16 * 32768. Q10 ratio. Leave ordinary level variation to the equaliser.
+     * Require a consistent step of 4 to 10%, with mean absolute
+     * residual below a quarter of the point spacing (2 * V34_ONE). */
+    scale = (got * 1024 + want / 2) / want;
+    if (scale < 922 || scale > 1126 || (scale > 983 && scale < 1065)) return;
+    for (i = 0; i < 8; i++) {
+        int d = b1_level(x[i].re, x[i].im) - level[i] * scale / 1024;
+        error += d < 0 ? -d : d;
+    }
+    if (error >= 4 * V34_ONE) return;
+
+    u->gain = (u->gain * scale + 512) / 1024;
+    sure_set(u);
+    v34_rx_init(rx, &u->par, rx->put, rx->user);
+    for (i = 0; i < 8; i++) {
+        x[i].re = clip16(x[i].re * 1024 / scale);
+        x[i].im = clip16(x[i].im * 1024 / scale);
+        v34_rx_put(rx, x[i], NULL);
+    }
+}
+
 int v34up_data_begin(v34up_t *u, const v34_cfg_t *c, v34_putbit_fn put, void *user)
 {
     int32_t d;
