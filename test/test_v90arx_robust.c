@@ -329,7 +329,10 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IONBF, 0);
 #ifdef SIGALRM
     signal(SIGALRM, on_alarm);
-    alarm(600);
+    /* 20 s on the host, 400 s under qemu armv7; under ARMv5's soft float
+     * (CI's nightly) past 600 s with no hang (run 48914036000), so an
+     * hour: a hang still ends long before the job's limit */
+    alarm(3600);
 #endif
     if (!only || only == 1) zeros();
     if (!only || only == 2) tones();
