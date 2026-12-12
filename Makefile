@@ -458,11 +458,16 @@ test-api: $(addprefix $(BUILD)/api_,$(API_TESTS))
 	@mkdir -p $(BUILD)/log/api; fail=0; for t in $(API_TESTS); do \
 	   $(abspath $(BUILD))/api_$$t > $(BUILD)/log/api/$$t.log 2>&1 || fail=1; cat $(BUILD)/log/api/$$t.log; \
 	 done; [ $$fail -eq 0 ]
-# ARM_SKIP's lines arm/api_<test> leave that program out (tools/ports-slow.txt)
+# ARM_SKIP's lines arm/api_<test> leave that program out (tools/ports-slow.txt).
+# PAR at a time through tools/par-run.sh (logs in $(BUILD)/arm_api_log), and
+# under PAR_SHARD=K/N only the K-th share of them, as check-arm's programs:
+# one after another they took 55 min under qemu-s390x and over 3 h 30 min
+# under ARMv5 in every CI share (0.8.16)
 test-api-arm: $(addprefix $(BUILD)/arm/api_,$(API_TESTS))
-	@fail=0; for t in $(API_TESTS); do \
+	@progs=; for t in $(API_TESTS); do \
 	   if [ -n "$(ARM_SKIP)" ] && grep -qxF "arm/api_$$t" "$(ARM_SKIP)"; then echo "test-api-arm: api_$$t skipped (ARM_SKIP)"; continue; fi; \
-	   $(QEMU) $(abspath $(BUILD))/arm/api_$$t || fail=1; done; [ $$fail -eq 0 ]
+	   progs="$$progs $(abspath $(BUILD))/arm/api_$$t"; done; \
+	 PAR=$(PAR) tools/par-run.sh $(abspath $(BUILD))/arm_api_log "$(QEMU)" "" $$progs
 
 # the subdirectories build in their own build/ unless BUILD names another place
 SUB_BUILD = $(if $(filter build,$(BUILD)),build,$(abspath $(BUILD))/$$d)

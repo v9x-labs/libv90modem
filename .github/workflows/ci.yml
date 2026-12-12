@@ -1,8 +1,10 @@
 name: CI
 
 on:
+  # a branch's CI is its pull request's (a push run as well ran every job
+  # twice); a branch with no pull request can be run by hand
   push:
-    branches: ['**']
+    branches: [main]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -12,6 +14,16 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch or pull request cancels the run still going
+# for the older one. Main, the tags and the nightly each get a group of their
+# own run (run_id), so every merge keeps its run (a merge's CI is read
+# afterwards; a shared group would drop a pending one). A tag runs ARMv5
+# only: main's push of the same commit runs the rest, and two full runs at
+# once slowed both past their limits (0.8.16).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'schedule') && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 env:
   # the recordings of real calls are private: the replay proof is skipped
   V90M_NO_RECS: '1'
@@ -19,7 +31,7 @@ env:
 jobs:
   host:
     name: host (${{ matrix.cc }})
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -49,7 +61,7 @@ jobs:
 
   ubsan:
     name: host, undefined behaviour trapped (clang)
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -61,56 +73,103 @@ jobs:
       - name: HST link lifetimes under AddressSanitizer
         run: make -j"$(nproc)" CC=clang check-asan-hstlink
 
-  armv7hf:
-    name: armv7hf under qemu, output against the host's
-    if: github.event_name != 'schedule'
+  # armv7hf and s390x (big-endian) under qemu: the short suite, less the
+  # slowest programs, in four shares each (tools/par-run.sh PAR_SHARD,
+  # balanced by tools/test-times.txt). One job each took 1 h 48 min to past
+  # 2 h by 0.8.16 (s390x cancelled at 120 minutes, runs 48797887984 and
+  # 48797907897, no failure). Each share uploads its arm_log; qemu-cmp
+  # joins the four and compares every program with the host's short run.
+  qemu:
+    name: ${{ matrix.target }} under qemu (share ${{ matrix.share }} of 4)
+    if: github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [armv7hf, s390x]
+        share: [1, 2, 3, 4]
+        include:
+          - target: armv7hf
+            pkgs: gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user-static
+            cc: arm-linux-gnueabihf-gcc
+            qemu: qemu-arm-static
+            extra: ''
+          - target: s390x
+            pkgs: gcc-s390x-linux-gnu libc6-dev-s390x-cross qemu-user-static
+            cc: s390x-linux-gnu-gcc
+            qemu: qemu-s390x-static
+            extra: -DTEST_FORCE_SHORT
     steps:
       - uses: actions/checkout@v4
       - name: Install the cross compiler and qemu
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user-static
-      - name: make check-arm (short suite, less the slowest programs)
+          sudo apt-get install -y ${{ matrix.pkgs }}
+      - name: make check-arm (this share of the short suite)
         run: |
-          make -j"$(nproc)" check-arm ARM_CC=arm-linux-gnueabihf-gcc QEMU=qemu-arm-static \
-            PAR="$(nproc)" BUILD=build/a7 ARM_SKIP=tools/ports-slow.txt
-      - name: Its output against the host's short suite (built here)
-        run: tools/short-cmp.sh build/short build/a7 tools/ports-slow.txt
+          PAR_SHARD=${{ matrix.share }}/4 make -j"$(nproc)" check-arm ARM_CC=${{ matrix.cc }} \
+            QEMU=${{ matrix.qemu }} PAR="$(nproc)" BUILD=build/t \
+            EXTRA_CPPFLAGS="${{ matrix.extra }}" ARM_SKIP=tools/ports-slow.txt
+      # a tar: the logs' names hold ':' (test_x:3.log), which an artifact
+      # cannot
+      - name: Its logs, for qemu-cmp
+        run: tar -C build/t -cf arm_log.tar arm_log
+      - name: Keep them
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm_log-${{ matrix.target }}-${{ matrix.share }}
+          path: arm_log.tar
+          retention-days: 3
 
-  s390x:
-    name: s390x (big-endian) under qemu, output against the host's
-    if: github.event_name != 'schedule'
+  qemu-cmp:
+    name: ${{ matrix.target }} under qemu, output against the host's
+    needs: qemu
+    if: github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [armv7hf, s390x]
     steps:
       - uses: actions/checkout@v4
-      - name: Install the cross compiler and qemu
+      - name: The four shares' logs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: arm_log-${{ matrix.target }}-*
+          path: shares
+      - name: Joined into one arm_log
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-s390x-linux-gnu libc6-dev-s390x-cross qemu-user-static
-      - name: make check-arm (short suite, less the slowest programs)
-        run: |
-          make -j"$(nproc)" check-arm ARM_CC=s390x-linux-gnu-gcc QEMU=qemu-s390x-static \
-            PAR="$(nproc)" BUILD=build/s390x EXTRA_CPPFLAGS=-DTEST_FORCE_SHORT \
-            ARM_SKIP=tools/ports-slow.txt
-      - name: Its output against the host's short suite (built here)
-        run: tools/short-cmp.sh build/short build/s390x tools/ports-slow.txt
+          mkdir -p build/t/arm_log
+          n=0
+          for d in shares/arm_log-${{ matrix.target }}-*; do
+            mkdir -p "$d/x" && tar -C "$d/x" -xf "$d/arm_log.tar"
+            cp -R "$d/x/arm_log"/. build/t/arm_log/
+            cat "$d/x/arm_log/entries.txt" >> build/t/entries.all
+            n=$((n + 1))
+          done
+          [ "$n" -eq 4 ] || { echo "qemu-cmp: $n shares' logs, not 4"; exit 1; }
+          mv build/t/entries.all build/t/arm_log/entries.txt
+          echo "$(wc -l < build/t/arm_log/entries.txt) runs from $n shares"
+      - name: Every program's output against the host's short suite (built here)
+        run: tools/short-cmp.sh build/short build/t tools/ports-slow.txt
 
   armv5:
-    name: ARMv5 under qemu (short tests, share ${{ matrix.share }} of 3; nightly, tags, manual)
+    name: ARMv5 under qemu (short tests, share ${{ matrix.share }} of 6; nightly, tags, manual)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     # One job took 3 h 50 min to 4 h 21 min in 0.7.4's nightlies and ran
     # past 300 minutes with 0.7.5 (tag run 46214621360, cancelled with no
     # failure). Three jobs, each a third of the programs balanced by
     # tools/test-times.txt (tools/par-run.sh PAR_SHARD); each builds all.
+    # Three shares ran past 200 minutes on the 0.8.15 and 0.8.16 tags
+    # (cancelled with no failure), so six from 0.8.16 on.
     strategy:
       fail-fast: false
       matrix:
-        share: [1, 2, 3]
-    timeout-minutes: 200
+        share: [1, 2, 3, 4, 5, 6]
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       - name: Install the cross compiler and qemu
@@ -122,11 +181,11 @@ jobs:
         run: make check-fixed FIXED_CC=arm-linux-gnueabi-gcc BUILD=build/fixed
       - name: make check-arm
         # armel: ARMv5T, soft float, like the ARM926 the library was measured on
-        run: PAR_SHARD=${{ matrix.share }}/3 make -j"$(nproc)" check-arm ARM_CC=arm-linux-gnueabi-gcc QEMU=qemu-arm-static PAR="$(nproc)"
+        run: PAR_SHARD=${{ matrix.share }}/6 make -j"$(nproc)" check-arm ARM_CC=arm-linux-gnueabi-gcc QEMU=qemu-arm-static PAR="$(nproc)"
 
   win32:
     name: win32 (mingw, build only)
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

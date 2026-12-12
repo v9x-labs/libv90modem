@@ -208,15 +208,20 @@ target builds in `build/cost-check/<target>`; the counts are in
 
 ## The CI
 
-`.github/workflows/ci.yml`, on every push and pull request: host gcc and
+`.github/workflows/ci.yml`, on every push to main and every pull request
+(another branch by hand, `gh workflow run CI --ref BRANCH`): host gcc and
 clang (`make check`, the golden files, the bench hashes, the split-case
 check, an install and the example built with pkg-config), `check-ubsan`
 and the HST link's ASan lifetimes, armv7hf under qemu against the host's
 short set, s390x (big-endian) under qemu the same way, and a win32 (mingw)
-build. The first ARMv5 share also runs `check-fixed`. Nightly, on tags and
-by hand: the ARMv5 suite under
-qemu, as three jobs that each run a third of the programs, balanced by
-`tools/test-times.txt` (`PAR_SHARD=K/3`, tools/par-run.sh). The replay proof is skipped there (`V90M_NO_RECS=1`): the recordings
+build. armv7hf and s390x each run as four shares (`PAR_SHARD=K/4`), whose
+logs one job per target joins and compares with the host's short set
+(tools/short-cmp.sh). A newer push to a branch or pull request cancels
+the older run; main keeps every run. A tag runs only ARMv5, since main's
+push of the same commit runs the rest. The first ARMv5 share also runs
+`check-fixed`. Nightly, on tags and by hand: the ARMv5 suite under
+qemu, as six jobs that each run a sixth of the programs, balanced by
+`tools/test-times.txt` (`PAR_SHARD=K/6`, tools/par-run.sh). The replay proof is skipped there (`V90M_NO_RECS=1`): the recordings
 are private, so `make verify` on a machine that has them is the gate.
 
 ## `make check-arm`
