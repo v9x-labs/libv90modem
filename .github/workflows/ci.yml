@@ -111,12 +111,15 @@ jobs:
           PAR_SHARD=${{ matrix.share }}/4 make -j"$(nproc)" check-arm ARM_CC=${{ matrix.cc }} \
             QEMU=${{ matrix.qemu }} PAR="$(nproc)" BUILD=build/t \
             EXTRA_CPPFLAGS="${{ matrix.extra }}" ARM_SKIP=tools/ports-slow.txt
-      - name: Keep its logs for qemu-cmp
-        if: always()
+      # a tar: the logs' names hold ':' (test_x:3.log), which an artifact
+      # cannot
+      - name: Its logs, for qemu-cmp
+        run: tar -C build/t -cf arm_log.tar arm_log
+      - name: Keep them
         uses: actions/upload-artifact@v4
         with:
           name: arm_log-${{ matrix.target }}-${{ matrix.share }}
-          path: build/t/arm_log
+          path: arm_log.tar
           retention-days: 3
 
   qemu-cmp:
@@ -139,12 +142,16 @@ jobs:
       - name: Joined into one arm_log
         run: |
           mkdir -p build/t/arm_log
+          n=0
           for d in shares/arm_log-${{ matrix.target }}-*; do
-            cp -R "$d"/. build/t/arm_log/
-            cat "$d/entries.txt" >> build/t/arm_log/entries.all
+            mkdir -p "$d/x" && tar -C "$d/x" -xf "$d/arm_log.tar"
+            cp -R "$d/x/arm_log"/. build/t/arm_log/
+            cat "$d/x/arm_log/entries.txt" >> build/t/entries.all
+            n=$((n + 1))
           done
-          mv build/t/arm_log/entries.all build/t/arm_log/entries.txt
-          echo "$(wc -l < build/t/arm_log/entries.txt) runs from $(ls -d shares/*/ | wc -l) shares"
+          [ "$n" -eq 4 ] || { echo "qemu-cmp: $n shares' logs, not 4"; exit 1; }
+          mv build/t/entries.all build/t/arm_log/entries.txt
+          echo "$(wc -l < build/t/arm_log/entries.txt) runs from $n shares"
       - name: Every program's output against the host's short suite (built here)
         run: tools/short-cmp.sh build/short build/t tools/ports-slow.txt
 
