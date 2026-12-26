@@ -296,9 +296,23 @@ typedef struct {
     /* echo */
     ec_t       ec;
     int        ec_mu;
+    uint8_t    ec_at;               /* data mode: the canceller's taps ec_track() moves next */
+    int64_t    sk_es, sk_ss;        /* data mode, SKEW_BLK symbols: sum of error * slope, of slope^2 */
+    int32_t    sk_acc;              /* ... eq.up_skew with 8 more fractional bits */
+    int16_t    sk_n;
+    int16_t    lv_n;                /* data mode, LV_BLK symbols (level_check): how many so far, */
+    int32_t    lv_sum, lv_last;     /* ... their sum, the mean of the block before */
+    int32_t    bh_err, bh_slow;     /* data mode (base_held): mean error, 256 = half a spacing, Q10; slow mean of base_q4, Q11 */
+    int16_t    bh_n, bh_held;       /* ... symbols the slow mean has had, symbols the baseline has been held */
     ec_tail_t  et;                  /* the echo's slow tail, the codec's offset */
+    ec_tail2_t et2;                 /* linear receive: the rest of that tail, */
+    ec_keep_t  jd_keep;             /* ... and in Jd (jd_learn) the canceller as the last quiet block left it, */
+    int64_t    jd_pw;               /* ... the residual's power, smoothed over 32 samples, times 64, */
+    uint32_t   jd_ref, jd_avg;      /* ... TRN1d's noise, the noise since (Q4) */
+    int16_t    jd_blk;              /* ... quiet blocks so far; -1 = not learning */
     ecdly_t    ecd;                 /* what we sent; ecd.delay is the echo delay in use, given or measured */
     int32_t    base_q4;             /* data mode: the baseline under the caller's symbols, Q4 */
+    int32_t    alt_q4;              /* ... and what lies under them with alternating sign (alt_step), Q4 */
     union {
         int16_t up_eq_q14[V92D_EQ_TAPS];    /* with up_equalized */
         int16_t up_skew;            /* without: how late the caller's samples are taken, in

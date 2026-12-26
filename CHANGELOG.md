@@ -8,6 +8,33 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
+## Unreleased
+
+`v90m_mem_size()` is 512 octets more, under `V90M_MEM_SIZE` as before.
+
+- V.92: in data mode the echo canceller and the timing correction follow the
+  line, on the error of each decision. Both stayed as the start-up left them.
+  The error grew during a call, until the upstream rate fell.
+- V.92: the echo canceller learns on in Jd, while the caller is silent, with two
+  more parts for the slow tail of the echo, and the upstream is planned on the
+  noise measured there. It was planned on the end of TRN1d, where most of that
+  noise was echo not yet learnt, the more so the louder we send. What we send
+  and when has not changed.
+- V.92: after a burst of noise the baseline follower could settle a whole
+  number of point spacings off. The error then looked small and every bit was
+  wrong until a retrain some 15 s later (`V90M_RULE_V92_GARBLED`). While the
+  decisions are guesses the baseline is now held where it was before. Should it
+  still settle wrong, the mean of the caller's symbols shows it, and it is put
+  right within a second.
+- V.92: in data mode a component at 4000 Hz, an error that changes sign with
+  every symbol, is followed as the baseline is. It took up to half of the margin
+  in some start-ups with a CX93001, and B1u was then received with errors
+  (`V92D_ERR_B1`, V.90 after the retrain).
+- V.92: the prefilter sent to the caller has 64 taps, not 128. A CX93001 does
+  not hold coefficient 64 at the zero it is sent, and what it puts there
+  disturbs data mode near 48000 bit/s.
+- Recordings of two such calls with a Conexant CX93001 are new test fixtures.
+
 ## 0.10.3 (2026-12-26)
 
 Fixes for answered V.92 and V.90 calls, and one for V.42. Programs built
