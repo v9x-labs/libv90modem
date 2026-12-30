@@ -643,7 +643,7 @@ static int top_up(v14_t *d, int q, int total)
     return q;
 }
 
-static void probes(void)
+static void level_step(void)
 {
     static uint8_t got[8192];
     v32line_cfg lc;
@@ -677,6 +677,15 @@ static void probes(void)
                    step ? "8 dB step" : "no step", n, bad);
             CHECK_EQ_I(n, 600); CHECK_EQ_I(bad, 0);
         }
+}
+
+static void long_page(void)
+{
+    static uint8_t got[8192];
+    v32line_cfg lc;
+    v23_cfg c;
+    int k, n;
+    for (k = 0; k < (int)sizeof big; k++) big[k] = (uint8_t)('A' + k % 26);
 
     printf("half duplex: the far end's page of 1800 octets (15 s) while we hold RTS with a key queued\n");
     {
@@ -701,6 +710,12 @@ static void probes(void)
                k == 1 && got[n] == 'X');
         CHECK(PC.state != V23S_FAILED); CHECK_EQ_I(n, 1800); CHECK(k == 1 && got[n] == 'X');
     }
+}
+
+static void quiet_call(void)
+{
+    v32line_cfg lc;
+    v23_cfg c;
 
     printf("half duplex: a call heard both ways, then 70 s with nobody sending (a page being read)\n");
     {
@@ -719,6 +734,13 @@ static void probes(void)
         CHECK(PC.state != V23S_FAILED); CHECK(PA.state != V23S_FAILED);
         CHECK(half_turn(&PA, &a_dte, &c_dte, down_text, 0, &m));
     }
+}
+
+static void busy_line(void)
+{
+    v32line_cfg lc;
+    v23_cfg c;
+    int k;
 
     printf("half duplex: a line busy now and then (2100 Hz, 5 ms in 50) and never a carrier, RTS held\n");
     {
@@ -731,7 +753,13 @@ static void probes(void)
         printf("  our turn waited %.1f s: state %d, end %d\n", k / (double)FS, PA.state, PA.end);
         CHECK_EQ_I(PA.state, V23S_FAILED); CHECK_EQ_I(PA.end, V23_END_LOST);
     }
+}
 
+static void gone_silent(void)
+{
+    v32line_cfg lc;
+    v23_cfg c;
+    int k;
 
     printf("asymmetric: the far end goes silent in data mode on a noisy line (the reviewer's probe)\n");
     {
@@ -750,6 +778,13 @@ static void probes(void)
             CHECK_EQ_I(PC.state, V23S_FAILED); CHECK_EQ_I(PC.end, V23_END_LOST); CHECK(k <= 1000);
         }
     }
+}
+
+static void never_heard(void)
+{
+    v32line_cfg lc;
+    v23_cfg c;
+    int k;
 
     printf("half duplex fallback never heard, a V.25 calling tone repeated (0.6 s in 2.4 s) for 180 s\n");
     {
@@ -766,6 +801,14 @@ static void probes(void)
             CHECK_EQ_I(PA.state, V23S_FAILED); CHECK_EQ_I(PA.end, V23_END_NO_CARRIER); CHECK(k <= 62); CHECK_EQ_I(PA.connected, 0);
         }
     }
+}
+
+static void speech(void)
+{
+    static uint8_t got[8192];
+    v32line_cfg lc;
+    int k, n;
+
     printf("half duplex without V.8 (the answerer's V.23 alone): 30 s of speech on the line\n");
     {
         long conn = 0;
@@ -814,12 +857,10 @@ static int of3(double loss, double noise, double echo, int mode1, int half)
     return ok;
 }
 
-static void sweeps(void)
+/* our ends send 3000 RMS, -14.5 dBm0 */
+static void sweep_loss(void)
 {
-    /* our ends send 3000 RMS, -14.5 dBm0 */
     static const double loss[] = { 0, 10, 20, 26, 30, 36, 42 };
-    static const double noise[] = { -60, -50, -45, -40, -35, -30 };
-    static const double echo[] = { 12, 6, 0 };
     unsigned i;
     int a, m1, h;
 
@@ -832,12 +873,28 @@ static void sweeps(void)
         if (loss[i] <= 26) { CHECK_EQ_I(a, 3); CHECK_EQ_I(m1, 3); CHECK_EQ_I(h, 3); }
         if (loss[i] >= 36) { CHECK_EQ_I(a, 0); CHECK_EQ_I(m1, 0); CHECK_EQ_I(h, 0); }
     }
+}
+
+static void sweep_echo(void)
+{
+    static const double echo[] = { 12, 6, 0 };
+    unsigned i;
+    int a, m1;
+
     printf("  our own signal's echo (20 dB loss: the far end's arrives 20 dB down, plus the echo's own loss):\n");
     for (i = 0; i < sizeof echo / sizeof echo[0]; i++) {
         a = of3(20, -300, echo[i], 0, 0); m1 = of3(20, -300, echo[i], 1, 0);
         printf("    echo %2.0f dB down: mode 2 %d, mode 1 %d\n", echo[i], a, m1);
         CHECK_EQ_I(a, 3); CHECK_EQ_I(m1, 3);
     }
+}
+
+static void sweep_noise(void)
+{
+    static const double noise[] = { -60, -50, -45, -40, -35, -30 };
+    unsigned i;
+    int a, m1, h;
+
     printf("  noise at each receiver (10 dB loss: the far end at -24.5 dBm0; echo 12 dB down, asymmetric):\n");
     for (i = 0; i < sizeof noise / sizeof noise[0]; i++) {
         a = of3(10, noise[i], 12, 0, 0); m1 = of3(10, noise[i], 12, 1, 0); h = of3(10, noise[i], 300, 0, 1);
@@ -889,18 +946,29 @@ static void half_startup(void)
     }
 }
 
-int main(void)
+/* the cases of the ARM runner (SPLIT_TESTS) */
+#define NCASES 19
+int main(int argc, char **argv)
 {
-    half_startup();
-    v8_calls();
-    half_duplex();
-    no_v8();
-    others_kept();
-    calling_tone();
-    half_line();
-    hiss();
-    hang_resume();
-    probes();
-    sweeps();
+    const int only = t_case_arg(argc, argv, NCASES);
+    if (T_CASE(only, 1)) half_startup();
+    if (T_CASE(only, 2)) v8_calls();
+    if (T_CASE(only, 3)) half_duplex();
+    if (T_CASE(only, 4)) no_v8();
+    if (T_CASE(only, 5)) others_kept();
+    if (T_CASE(only, 6)) calling_tone();
+    if (T_CASE(only, 7)) half_line();
+    if (T_CASE(only, 8)) hiss();
+    if (T_CASE(only, 9)) hang_resume();
+    if (T_CASE(only, 10)) level_step();
+    if (T_CASE(only, 11)) long_page();
+    if (T_CASE(only, 12)) quiet_call();
+    if (T_CASE(only, 13)) busy_line();
+    if (T_CASE(only, 14)) gone_silent();
+    if (T_CASE(only, 15)) never_heard();
+    if (T_CASE(only, 16)) speech();
+    if (T_CASE(only, 17)) sweep_loss();
+    if (T_CASE(only, 18)) sweep_echo();
+    if (T_CASE(only, 19)) sweep_noise();
     T_REPORT("v23call");
 }
