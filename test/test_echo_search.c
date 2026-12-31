@@ -126,7 +126,8 @@ static void data_ok(void)
 /* towards: 0 the path from us grows by (an ATA's buffer), 1 the path to us
  * (packets lost, by < 0, or repeated) */
 typedef struct { const char *name; int n; struct { double t; int by, towards; } m[6]; } event_t;
-static const event_t EV[] = {
+#define N_EV 13
+static const event_t EV[N_EV] = {
     { "jump -160", 1, { { 0, -160, 0 } } }, { "jump +76", 1, { { 0, 76, 0 } } }, { "jump +199", 1, { { 0, 199, 0 } } },
     { "jump +44", 1, { { 0, 44, 0 } } }, { "jump -83", 1, { { 0, -83, 0 } } }, { "jump +80", 1, { { 0, 80, 0 } } },
     { "jump -160, and back 0.4 s later", 2, { { 0, -160, 0 }, { 0.4, 160, 0 } } },
@@ -157,23 +158,21 @@ static void event_run(const event_t *ev, double far_a, int *stopped)
            *stopped / 8000.0, bad / 8000.0);
 }
 
-int main(void)
+/* events from to to - 1 of EV */
+static void events(double far_a, unsigned from, unsigned to)
 {
-    static const double strong[2] = { 0.06, 0.2 };
     line34_cfg lc;
-    v34dx_echo_t e0, e;
-    unsigned k, f;
-    long t;
+    unsigned k;
     int rx0, tx0, stopped;
 
-    for (f = 0; f < 2; f++) for (k = 0; k < sizeof EV / sizeof EV[0]; k++) {
+    for (k = from; k < to; k++) {
         const event_t *ev = &EV[k];
         int lost = 1, i;
         for (i = 0; i < ev->n; i++) if (!ev->m[i].towards) lost = 0;
-        line_cfg(&lc, strong[f]);
+        line_cfg(&lc, far_a);
         if (!up(&lc)) continue;
         rx0 = A.rx_bitrate; tx0 = A.bitrate;
-        event_run(ev, strong[f], &stopped);
+        event_run(ev, far_a, &stopped);
         CHECK_EQ_I(A.retrains, 0);
         if (ev->n == 1 || ev->m[1].t > 1) CHECK(S->finds >= ev->n);      /* (gone and back: it need not) */
         CHECK_EQ_I(A.rx_bitrate, rx0); CHECK_EQ_I(A.bitrate, tx0);
@@ -181,6 +180,12 @@ int main(void)
         if (lost) { CHECK_EQ_I(A.v34.dx.n_reneg, 0); CHECK_EQ_I(stopped, 0); }
         data_ok();
     }
+}
+
+static void loss_3429(void)
+{
+    line34_cfg lc;
+    int rx0, tx0, stopped;
 
     /* at 3429 baud no lost packet is whole symbols (skipped(), sup34.c): the
      * receiver cannot be put back, and the search renegotiates at the same
@@ -197,12 +202,20 @@ int main(void)
         data_ok();
     }
     sr3429 = 0;
+}
+
+static void slips(int at_3429)
+{
+    line34_cfg lc;
+    unsigned k;
+    int rx0, tx0, stopped;
 
     /* the bearer slips by a sample or two: the echo is that far off, which no
      * training takes off (up to 0.10.6 it counted as stayed: the resync's B1
      * failed, and the rate went to 7200 to 14400). Now the canceller
      * follows, and the resync brings the same rate back */
-    for (sr3429 = 0; sr3429 < 2; sr3429++) for (k = 0; k < 4; k++) {
+    sr3429 = at_3429;
+    for (k = 0; k < 4; k++) {
         static const int by[4] = { -2, -1, 1, 2 };
         event_t ev = { "slip of the path to us", 1, { { 0, 0, 1 } } };
         ev.m[0].by = by[k];
@@ -216,6 +229,13 @@ int main(void)
         data_ok();
     }
     sr3429 = 0;
+}
+
+static void without_search(void)
+{
+    line34_cfg lc;
+    unsigned k;
+    int stopped;
 
     /* the A/B: the same jump, and a loss, with the rules alone (no search
      * at either end). Printed, and what the rules do checked loosely: the
@@ -232,6 +252,13 @@ int main(void)
         data_ok();
     }
     a_search = o_search = 1;
+}
+
+static void far_end_does_not_look(void)
+{
+    line34_cfg lc;
+    unsigned k;
+    int rx0, tx0;
 
     /* the path from us grows by whole symbols and the echo with it, as a
      * jitter buffer does: the far end's receiver stays locked, but out of
@@ -253,10 +280,17 @@ int main(void)
         data_ok();
         o_search = 1;
     }
+}
+
+static void clocks(unsigned from, unsigned to)
+{
+    line34_cfg lc;
+    unsigned k;
+    int rx0;
 
     /* a far end's clock that differs by as much as V.34 allows, and the loss
      * anywhere in the 0.3 s between two snapshots of the receiver */
-    for (k = 0; k < 8; k++) {
+    for (k = from; k < to; k++) {
         line_cfg(&lc, 0.06);
         lc.ppm = k & 1 ? 90 : -90;
         if (!up(&lc)) continue;
@@ -268,6 +302,14 @@ int main(void)
         CHECK_EQ_I(A.retrains, 0); CHECK_EQ_I(A.v34.dx.n_reneg, 0); CHECK_EQ_I(S->finds, 1); CHECK_EQ_I(A.rx_bitrate, rx0);
         data_ok();
     }
+}
+
+static void snapshots(void)
+{
+    line34_cfg lc;
+    unsigned k;
+    long t;
+    int rx0;
 
     /* a snapshot of the receiver taken after the loss and before its error shows */
     for (k = 0; k < 4; k++) {
@@ -297,6 +339,15 @@ int main(void)
         CHECK_EQ_I(A.retrains, 0); CHECK_EQ_I(A.v34.dx.n_reneg, 1); CHECK_EQ_I(A.rx_bitrate, rx0);
         data_ok();
     }
+}
+
+static void renegotiations(void)
+{
+    static const double strong[2] = { 0.06, 0.2 };
+    line34_cfg lc;
+    unsigned f;
+    long t;
+    int rx0;
 
     /* the far end renegotiates just after the jump, before we have found it, and
      * in its course the ATA puts part of it back */
@@ -330,6 +381,13 @@ int main(void)
         CHECK_EQ_I(A.retrains, 0); CHECK(S->finds >= 1); CHECK(A.rx_bitrate >= rx0 - 2400);
         data_ok();
     }
+}
+
+static void noise(void)
+{
+    line34_cfg lc;
+    unsigned k;
+    int rx0;
 
     /* noise: the echo is where it was, and the search moves nothing. A
      * short burst costs no retrain; noise that stays, a lower rate (the
@@ -348,6 +406,15 @@ int main(void)
         CHECK(A.retrains <= 1); CHECK_EQ_I(S->finds, 0); CHECK(A.rx_bitrate < rx0); CHECK(A.rx_bitrate >= 9600);
         data_ok();
     }
+}
+
+static void cleardown_and_near(void)
+{
+    line34_cfg lc;
+    v34dx_echo_t e0, e;
+    long t;
+    int rx0;
+
     /* the program's cleardown while the search runs */
     line_cfg(&lc, 0.06);
     if (up(&lc)) {
@@ -374,6 +441,15 @@ int main(void)
         CHECK_EQ_I(A.rx_bitrate, rx0);
         data_ok();
     }
+}
+
+static void soft_modem(void)
+{
+    line34_cfg lc;
+    v34dx_echo_t e0, e;
+    long t;
+    int rx0;
+
     /* as a soft modem behind an ATA: the near canceller finds the ATA's echo, and
      * there is no far one */
     line_cfg(&lc, 0.06);
@@ -397,6 +473,15 @@ int main(void)
         data_ok();
     }
     io_unknown = 0;
+}
+
+static void packet_and_far(void)
+{
+    line34_cfg lc;
+    unsigned k, f;
+    long t;
+    int rx0, tx0, stopped;
+
     /* the path to us one packet longer (an ATA late with one, then steady), its
      * slot filled with silence by the host, while a search begun on noise just
      * before runs: the step starts it again, and the gap says where to look
@@ -438,5 +523,28 @@ int main(void)
         }
         CHECK(k < 10);
     }
+}
+
+/* the cases of the ARM runner (SPLIT_TESTS) */
+#define NCASES 16
+int main(int argc, char **argv)
+{
+    const int only = t_case_arg(argc, argv, NCASES);
+    if (T_CASE(only, 1)) events(0.06, 0, 7);
+    if (T_CASE(only, 2)) events(0.06, 7, N_EV);
+    if (T_CASE(only, 3)) events(0.2, 0, 7);
+    if (T_CASE(only, 4)) events(0.2, 7, N_EV);
+    if (T_CASE(only, 5)) loss_3429();
+    if (T_CASE(only, 6)) slips(0);
+    if (T_CASE(only, 7)) slips(1);
+    if (T_CASE(only, 8)) without_search();
+    if (T_CASE(only, 9)) far_end_does_not_look();
+    if (T_CASE(only, 10)) clocks(0, 8);
+    if (T_CASE(only, 11)) snapshots();
+    if (T_CASE(only, 12)) renegotiations();
+    if (T_CASE(only, 13)) noise();
+    if (T_CASE(only, 14)) cleardown_and_near();
+    if (T_CASE(only, 15)) soft_modem();
+    if (T_CASE(only, 16)) packet_and_far();
     T_REPORT("echo_search");
 }

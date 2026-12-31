@@ -215,7 +215,7 @@ TESTS    := test_g711 test_noise test_filt test_resamp test_channel test_v21 tes
 # the slowest programs, split by case: `prog --cases` prints the count, `prog N`
 # runs case N alone, no argument all of them (tools/split-check.sh); the ARM
 # runner (check-arm) runs each case as its own job
-SPLIT_TESTS := test_p34 test_orig_v92 test_orig_seeds test_orig_bell test_hstcall test_ans_hstxid test_v34_3429 test_v34_27xx test_v90_3429 test_orig_retrain test_sres
+SPLIT_TESTS := test_p34 test_orig_v92 test_orig_seeds test_orig_bell test_hstcall test_ans_hstxid test_v34_3429 test_v34_27xx test_v90_3429 test_orig_retrain test_sres test_v23call test_echo_search test_v92a
 # the API's likewise (arm/api_test_line_events:N; the longest took most of
 # an ARMv5 share's four hours alone); vfc and fax have their own SPLIT
 SPLIT_API_TESTS := test_line_events

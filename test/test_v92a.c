@@ -75,7 +75,7 @@ static int clock_rate(double ppm, int missing)
     return sum / seeds;
 }
 
-int main(void)
+static void a_call(void)
 {
     vl_cfg c;
     vl_t *l = &L;
@@ -193,6 +193,13 @@ int main(void)
         CHECK_EQ_I(l->v92d.state, V92D_FAILED);
         CHECK_EQ_I(l->v92d.error, V92D_ERR_CLEARDOWN);
     }
+}
+
+static void cleardown_far(void)
+{
+    vl_cfg c;
+    vl_t *l = &L;
+
     printf("cleardown by the digital modem\n");
     c = base(); c.seed = 2;
     vl_init(l, &c);
@@ -219,6 +226,12 @@ int main(void)
         printf("  downstream: %" PRId64 " bits sent, %" PRId64 " not received\n", l->down.sent, l->down.sent - l->down.got);
         CHECK_EQ_I(l->down.sent - l->down.got, 0);
     }
+}
+
+static void cleardown_no_ack(void)
+{
+    vl_cfg c;
+    vl_t *l = &L;
 
     printf("cleardown by the digital modem, whose acknowledge never reaches us\n");
     c = base(); c.seed = 2;
@@ -243,6 +256,12 @@ int main(void)
         CHECK(t_cpd >= 0);
         CHECK(l->k - t_cpd > MS(100) && l->k - t_cpd < MS(100) + l->va.p2.rtd + MS(100));
     }
+}
+
+static void cleardown_retrain(void)
+{
+    vl_cfg c;
+    vl_t *l = &L;
 
     printf("our cleardown (CPu), answered by a retrain of the digital modem's (R3)\n");
     c = base(); c.seed = 4;
@@ -273,6 +292,12 @@ int main(void)
         CHECK(!entered_p2);
         CHECK(l->k - t0 <= MS(2000));
     }
+}
+
+static void no_v92(void)
+{
+    vl_cfg c;
+    vl_t *l = &L;
 
     printf("the digital modem without V.92: V.90\n");
     c = base(); c.v92 = 0; c.seed = 3;
@@ -292,6 +317,12 @@ int main(void)
         CHECK(l->down.got - d0 > 2 * 40000);
         CHECK_EQ_I(l->down.fails + l->up.fails - f0, 0);
     }
+}
+
+static void click(void)
+{
+    vl_cfg c;
+    vl_t *l = &L;
 
     /* A click: 50 units added to one A/D sample in data mode. The
      * decision-feedback equaliser carries this line's low-frequency tail in
@@ -330,73 +361,102 @@ int main(void)
         CHECK(l->up.got - u0 > 2 * 24000);
         CHECK_EQ_I(l->down.fails + l->up.fails - f0, 0);
     }
+}
+
+static const struct { const char *name; int at; int err; double lo, hi; } T[] = {
+    /* at: 0 the start of its Phase 3, 1 Sd-bar heard, 2 our Su, 3 Jp', 4 Ri-bar, 5 data */
+    { "the start of Phase 3 (no Sd): 2000 ms from Ja", 0, V90A_ERR_SD, 1950, 2200 },
+    { "TRN1d learnt (no Jd): 4500 ms from Ja's end", 1, V90A_ERR_JD, 4300, 5500 },
+    { "our Su (no Jp)", 2, V90A_ERR_JP, 0, 6000 },
+    { "Jp' (no DIL)", 3, V90A_ERR_DIL, 0, 6000 },
+    { "Ri-bar (no CPd): 20 s from INFO1a", 4, V90A_ERR_PHASE4, 0, 21000 },
+    { "data mode: carrier lost", 5, V90A_ERR_CARRIER, 0, 1200 },
+};
+#define NT ((int)(sizeof T / sizeof T[0]))
+/* each limit twice: with the retrains used up it ends the call, and
+ * says which limit it was; the first time it is a retrain (9.3.2.4,
+ * 9.3.2.7, 9.4.2), begun at the same moment, whose Phase 2 the
+ * silent digital modem does not answer: the end 8 s later */
+
+static void timeouts_end(void)
+{
+    vl_cfg c;
+    vl_t *l = &L;
+    int i;
 
     printf("time-outs: the digital modem silent from\n");
-    {
-        static const struct { const char *name; int at; int err; double lo, hi; } T[] = {
-            /* at: 0 the start of its Phase 3, 1 Sd-bar heard, 2 our Su, 3 Jp', 4 Ri-bar, 5 data */
-            { "the start of Phase 3 (no Sd): 2000 ms from Ja", 0, V90A_ERR_SD, 1950, 2200 },
-            { "TRN1d learnt (no Jd): 4500 ms from Ja's end", 1, V90A_ERR_JD, 4300, 5500 },
-            { "our Su (no Jp)", 2, V90A_ERR_JP, 0, 6000 },
-            { "Jp' (no DIL)", 3, V90A_ERR_DIL, 0, 6000 },
-            { "Ri-bar (no CPd): 20 s from INFO1a", 4, V90A_ERR_PHASE4, 0, 21000 },
-            { "data mode: carrier lost", 5, V90A_ERR_CARRIER, 0, 1200 },
-        };
-        /* each limit twice: with the retrains used up it ends the call, and
-         * says which limit it was; the first time it is a retrain (9.3.2.4,
-         * 9.3.2.7, 9.4.2), begun at the same moment, whose Phase 2 the
-         * silent digital modem does not answer: the end 8 s later */
-        const int nt = (int)(sizeof T / sizeof T[0]);
-        int i;
-        for (i = 0; i < nt; i++) {
-            int32_t from = -1;
-            uint32_t ref;
-            c = base(); c.seed = (uint32_t)(10 + i);
-            vl_init(l, &c);
-            l->va.rt_recent = V90A_MAX_RETRAINS;
-            while (l->k < MS(50000) && l->va.state != V90A_ENDED) {
-                vl_tick(l);
-                if (from < 0) {
-                    if (silent_from(&l->va, T[i].at)) { from = (int32_t)l->k; l->dmute = 1; }
-                }
+    for (i = 0; i < NT; i++) {
+        int32_t from = -1;
+        uint32_t ref;
+        c = base(); c.seed = (uint32_t)(10 + i);
+        vl_init(l, &c);
+        l->va.rt_recent = V90A_MAX_RETRAINS;
+        while (l->k < MS(50000) && l->va.state != V90A_ENDED) {
+            vl_tick(l);
+            if (from < 0) {
+                if (silent_from(&l->va, T[i].at)) { from = (int32_t)l->k; l->dmute = 1; }
             }
-            ref = T[i].at == 0 ? l->va.t_ja : T[i].at == 1 ? l->va.t_ja_end : T[i].at == 4 ? l->va.t_info1a : (uint32_t)from;
-            printf("  %-48s ended %d, error %d, %d ms after %s\n", T[i].name, l->va.state, l->va.error,
-                   (int)ms(clk_diff(l->va.now, ref)), T[i].at == 0 ? "Ja" : T[i].at == 1 ? "the end of Ja" : T[i].at == 4 ? "INFO1a" : "the silence");
-            CHECK_EQ_I(l->va.state, V90A_ENDED);
-            CHECK_EQ_I(l->va.error, T[i].err);
-            CHECK(ms(clk_diff(l->va.now, ref)) >= T[i].lo && ms(clk_diff(l->va.now, ref)) <= T[i].hi);
         }
-        for (i = 0; i < nt; i++) {
-            uint32_t ref = 0, rt_at = 0;
-            int32_t at, end;
-            c = base(); c.seed = (uint32_t)(10 + i);
-            vl_init(l, &c);
-            while (l->k < MS(60000) && l->va.state != V90A_ENDED) {
-                vl_tick(l);
-                if (!l->dmute && silent_from(&l->va, T[i].at)) { l->dmute = 1; ref = l->va.now; }
-                if (l->va.retrains == 0) ref = T[i].at == 0 ? l->va.t_ja : T[i].at == 1 ? l->va.t_ja_end : T[i].at == 4 ? l->va.t_info1a : ref;
-                else if (!rt_at) rt_at = l->va.now;
-            }
-            at = ms(clk_diff(rt_at, ref)); end = ms(clk_diff(l->va.now, rt_at));
-            printf("  %-48s a retrain %d ms after %s, unanswered: error %d %d ms on\n", T[i].name, (int)at, T[i].at == 0 ? "Ja" : T[i].at == 1 ? "the end of Ja" : T[i].at == 4 ? "INFO1a" : "the silence", l->va.error, (int)end);
-            CHECK_EQ_I(l->va.retrains, 1); CHECK_EQ_I(l->va.retrains_ours, 1);
-            CHECK(at >= T[i].lo && at <= T[i].hi);
-            CHECK_EQ_I(l->va.state, V90A_ENDED);
-            CHECK_EQ_I(l->va.error, T[i].err == V90A_ERR_CARRIER ? V90A_ERR_CARRIER : V90A_ERR_PHASE2);
-            CHECK(end >= 8000 && end < 8200);
-        }
+        ref = T[i].at == 0 ? l->va.t_ja : T[i].at == 1 ? l->va.t_ja_end : T[i].at == 4 ? l->va.t_info1a : (uint32_t)from;
+        printf("  %-48s ended %d, error %d, %d ms after %s\n", T[i].name, l->va.state, l->va.error,
+               (int)ms(clk_diff(l->va.now, ref)), T[i].at == 0 ? "Ja" : T[i].at == 1 ? "the end of Ja" : T[i].at == 4 ? "INFO1a" : "the silence");
+        CHECK_EQ_I(l->va.state, V90A_ENDED);
+        CHECK_EQ_I(l->va.error, T[i].err);
+        CHECK(ms(clk_diff(l->va.now, ref)) >= T[i].lo && ms(clk_diff(l->va.now, ref)) <= T[i].hi);
     }
-    printf("Phase 2's clock measurement missing\n");
-    {
-        static const double ppm[2] = { 30, 4 };
-        int i;
-        for (i = 0; i < 2; i++) {
-            int with = clock_rate(ppm[i], 0), without = clock_rate(ppm[i], 1);
-            printf("  line of +%d ppm, mean downstream rate of 8 calls: %d bit/s with it, %d without\n", (int)ppm[i], with, without);
-            CHECK(without >= with - 1333);      /* a step: 8000 / 6 bit/s */
-        }
-    }
+}
 
+static void timeouts_retrain(void)
+{
+    vl_cfg c;
+    vl_t *l = &L;
+    int i;
+
+    for (i = 0; i < NT; i++) {
+        uint32_t ref = 0, rt_at = 0;
+        int32_t at, end;
+        c = base(); c.seed = (uint32_t)(10 + i);
+        vl_init(l, &c);
+        while (l->k < MS(60000) && l->va.state != V90A_ENDED) {
+            vl_tick(l);
+            if (!l->dmute && silent_from(&l->va, T[i].at)) { l->dmute = 1; ref = l->va.now; }
+            if (l->va.retrains == 0) ref = T[i].at == 0 ? l->va.t_ja : T[i].at == 1 ? l->va.t_ja_end : T[i].at == 4 ? l->va.t_info1a : ref;
+            else if (!rt_at) rt_at = l->va.now;
+        }
+        at = ms(clk_diff(rt_at, ref)); end = ms(clk_diff(l->va.now, rt_at));
+        printf("  %-48s a retrain %d ms after %s, unanswered: error %d %d ms on\n", T[i].name, (int)at, T[i].at == 0 ? "Ja" : T[i].at == 1 ? "the end of Ja" : T[i].at == 4 ? "INFO1a" : "the silence", l->va.error, (int)end);
+        CHECK_EQ_I(l->va.retrains, 1); CHECK_EQ_I(l->va.retrains_ours, 1);
+        CHECK(at >= T[i].lo && at <= T[i].hi);
+        CHECK_EQ_I(l->va.state, V90A_ENDED);
+        CHECK_EQ_I(l->va.error, T[i].err == V90A_ERR_CARRIER ? V90A_ERR_CARRIER : V90A_ERR_PHASE2);
+        CHECK(end >= 8000 && end < 8200);
+    }
+}
+
+/* line i of two; the heading goes with the first */
+static void clock_missing(int i)
+{
+    static const double ppm[2] = { 30, 4 };
+    int with = clock_rate(ppm[i], 0), without = clock_rate(ppm[i], 1);
+    if (i == 0) printf("Phase 2's clock measurement missing\n");
+    printf("  line of +%d ppm, mean downstream rate of 8 calls: %d bit/s with it, %d without\n", (int)ppm[i], with, without);
+    CHECK(without >= with - 1333);      /* a step: 8000 / 6 bit/s */
+}
+
+/* the cases of the ARM runner (SPLIT_TESTS) */
+#define NCASES 10
+int main(int argc, char **argv)
+{
+    const int only = t_case_arg(argc, argv, NCASES);
+    if (T_CASE(only, 1)) a_call();
+    if (T_CASE(only, 2)) cleardown_far();
+    if (T_CASE(only, 3)) cleardown_no_ack();
+    if (T_CASE(only, 4)) cleardown_retrain();
+    if (T_CASE(only, 5)) no_v92();
+    if (T_CASE(only, 6)) click();
+    if (T_CASE(only, 7)) timeouts_end();
+    if (T_CASE(only, 8)) timeouts_retrain();
+    if (T_CASE(only, 9)) clock_missing(0);
+    if (T_CASE(only, 10)) clock_missing(1);
     T_REPORT("v92a");
 }
