@@ -8,7 +8,13 @@ change is listed here. Rebuild against the new header with every version;
 "Simulation and own answerer only" means: tried against simulated lines and
 this library's own answering modem, never against a real modem or server.
 
-## Unreleased
+## 0.10.9 (2026-12-31)
+
+Three fixes: a V.34 or other V.42 call no longer ends when the far end sends a
+destructive break, a V.90 caller gets the upstream rate its line allows, and a
+V.92 renegotiation keeps to the time the standard sets. Programs
+built against 0.9.x and 0.10.x keep working: no struct changes size and the
+shared library is still `libv90modem.so.0.9`. There are no new options.
 
 Error control (V.42):
 
@@ -18,7 +24,8 @@ Error control (V.42):
   number, which we took for a protocol error. A USR Courier ended a V.34 call
   so on our bench. Such a frame is now dropped, and our data waits for the
   answer to a poll sent behind the acknowledgement: one round trip after such a
-  break. Tried in simulation, not yet with a real modem.
+  break. The break itself was tried in simulation only; ordinary V.34 and V.92
+  calls with a USR Courier run as before.
 
 V.92, answering:
 
@@ -32,7 +39,8 @@ V.90, answering:
 - Fixed: the upstream rate our first MP names could come out one step too low,
   depending on where the end of TRN2d fell between two centring updates of the
   equaliser. The training now spreads these updates over the symbols, as data
-  mode does.
+  mode does. With a Rockwell RCV56DPF on an HT802, 31200 bit/s in 5 of 5 calls
+  instead of 2 of 5; a USR Courier has 31200 with and without it.
 
 Building:
 
